@@ -226,7 +226,9 @@ When `CIRCUIT_OPEN` is reached, the intended operator action is to inspect the s
 
 ## 8. Hosting technology decision gate
 
-No hosting option is selected in this draft. Compare at least:
+The **production hosting option remains undecided**. For one bounded disposable timing prototype only, select a manually launched independent Python supervisor process paired with a local Windows named pipe. The prototype uses no Windows service or scheduled-task registration and does not launch Ryze. The pipe must have a verified explicit DACL, reject remote clients, and use one first instance; if the chosen Python binding cannot enforce those controls, stop rather than fall back to default pipe security. See the [Windows synthetic prototype plan](./stage-3-wp4-windows-prototype-plan-2026-11-29.md). This prototype choice does not select the eventual production host.
+
+Compare at least:
 
 | Option | Potential strengths | Risks/questions to test |
 |---|---|---|

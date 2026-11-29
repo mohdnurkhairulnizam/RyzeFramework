@@ -50,7 +50,7 @@ Use a staged disposable profile first. Require a manifest and checksum for every
 
 Compare Windows Task Scheduler, an independent Python supervisor, and another Windows-compatible service boundary. Select only after testing heartbeat intervals, bounded retries, restart-loop protection, restricted permissions, diagnostic preservation, owner notification, and recovery-incident recording.
 
-The detailed proposal is [`stage-3-wp4-independent-watchdog-design-2026-11-29.md`](./stage-3-wp4-independent-watchdog-design-2026-11-29.md). It is a design draft for owner review only; it does not authorize implementation, installation, service registration, or runtime recovery.
+The detailed proposal is [`stage-3-wp4-independent-watchdog-design-2026-11-29.md`](./stage-3-wp4-independent-watchdog-design-2026-11-29.md). For a bounded disposable timing prototype only, the current recommendation is a manually launched independent Python supervisor with a local Windows named pipe; production hosting remains undecided. The [prototype plan and draft authorization request](./stage-3-wp4-windows-prototype-plan-2026-11-29.md) and [Windows/Linux comparison template](./evidence/stage-3-wp4-windows-timing-results-template-2026-11-29.json) are prepared. Neither document records owner approval or authorizes a run, implementation, installation, service registration, or runtime recovery.
 
 ### 3.5 Acceptance evidence
 
