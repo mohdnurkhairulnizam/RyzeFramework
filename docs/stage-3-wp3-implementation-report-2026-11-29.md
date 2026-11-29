@@ -29,20 +29,22 @@ No live database, profile, credential, `.env`, private backup, Telegram session,
 | TypeScript check (`pnpm run check`) | PASS | Sandbox |
 | Local build (`pnpm run build:local`) | PASS | Sandbox; existing non-fatal large-chunk warning remains |
 | Synthetic SQLite helper smoke test | PASS | Linux sandbox; newly created temp-only synthetic database, identical pre/post fingerprint, cleaned up |
-| PowerShell 5.1 runner | NOT RUN | No PowerShell runtime is available in this sandbox; target-Windows evidence is still required |
-| `git diff --cached --check` | PASS | Final staged patch; 17 authorized files |
+| PowerShell 5.1 runner | FAIL CLOSED — owner-reported attempt | Executed on Windows PowerShell 5.1 in the disposable checkout; focused Vitest and synthetic SQLite pre-check passed, but manifest validation did not reach PASS |
+| `git diff --check` | PASS | Initial 17-file implementation patch and the separately checked six-file Windows-compatibility follow-up |
 
-The prior known-good preservation failure-injection test is a pure transition-model test. The Windows runner adds a separate temporary pointer simulation, but it has not been executed here. Neither result demonstrates a real deployment, restore, activation, Windows filesystem behavior, or live SQLite behavior.
+The owner-reported Windows attempt exited with code 1 and emitted `runStatus=FAIL`, `reasonCode=runner_failed_closed`, `manifestValidation=NOT_RUN`, and `sqlitePrePostCheck=NOT_RUN`. Focused Vitest passed, the synthetic SQLite pre-fingerprint passed, and the temporary workspace was cleaned; failure injection, predecessor retention, pointer simulation, and SQLite post-check were not run. The failure occurred during candidate manifest inventory/validation. The most likely cause is Windows line-ending conversion of the `.txt` fixtures, whose manifest hashes and byte lengths are exact; the repository did not previously pin those fixtures to LF. A fixture-scoped `.gitattributes` now enforces LF, and the runner emits a sanitized `failurePhase` on future attempts to aid diagnosis. Retest is pending; no target-Windows PASS is claimed.
+
+The prior known-good preservation failure-injection test is a pure transition-model test. The runner's pointer simulation is synthetic only and neither result demonstrates a real deployment, restore, activation, or live SQLite behavior.
 
 ## Target-Windows follow-up
 
-On the disposable Windows checkout with its existing Node/pnpm dependencies installed, open Windows PowerShell 5.1 in the repository root and run:
+On a fresh disposable Windows checkout at the corrected commit, with its Node/pnpm dependencies installed, open Windows PowerShell 5.1 in the repository root and run:
 
 ```powershell
 .\scripts\windows\Run-WP3-Synthetic-Deployment.ps1
 ```
 
-Do not change execution policy if the command is blocked; stop and report that condition. A successful run should write sanitized results to `docs/evidence/stage-3-wp3-synthetic-checkpoint-2026-11-29.json` with `runStatus=PASS`, `manifestValidation=PASS`, `failureInjection=PASS`, `priorRevisionRetainedAfterFailure=true`, `promotionRollback=PASS_POINTER_SIMULATION`, `sqlitePrePostCheck=PASS_SYNTHETIC_UNCHANGED`, and all private/live/production access flags false. The run must clean its generated temp workspace. Review the output before recording it as target-Windows evidence.
+The owner authorized a one-time process-scoped execution-policy bypass for the prior attempt only; this does not authorize a persistent policy change or a later bypass. Follow the current owner-approved invocation for any retry, and stop if the runner is blocked. A successful run should write sanitized results to `docs/evidence/stage-3-wp3-synthetic-checkpoint-2026-11-29.json` with `runStatus=PASS`, `manifestValidation=PASS`, `failureInjection=PASS`, `priorRevisionRetainedAfterFailure=true`, `promotionRollback=PASS_POINTER_SIMULATION`, `sqlitePrePostCheck=PASS_SYNTHETIC_UNCHANGED`, and all private/live/production access flags false. The run must clean its generated temp workspace. Review the output before recording it as target-Windows evidence.
 
 ## Preserved gates and non-claims
 

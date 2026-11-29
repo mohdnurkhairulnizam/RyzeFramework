@@ -13,6 +13,7 @@ $evidencePath = Join-Path $repoRoot 'docs\evidence\stage-3-wp3-synthetic-checkpo
 $labRoot = $null
 $runStatus = 'FAIL'
 $reasonCode = 'runner_failed_closed'
+$failurePhase = 'preflight'
 $focusedTestsStatus = 'NOT_RUN'
 $manifestStatus = 'NOT_RUN'
 $failureInjectionStatus = 'NOT_RUN'
@@ -53,6 +54,7 @@ try {
 
   $pnpmCmd = (Get-Command pnpm.cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source
   if (-not $pnpmCmd) { throw 'pnpm.cmd is required to run the focused WP-3 Vitest suite.' }
+  $failurePhase = 'focused_vitest'
   Push-Location $repoRoot
   try {
     & $pnpmCmd exec vitest run server/wp3DeploymentPlan.test.ts | Out-Null
@@ -62,6 +64,7 @@ try {
     Pop-Location
   }
 
+  $failurePhase = 'manifest_metadata'
   $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
   $knownGood = Get-Content -LiteralPath $knownGoodMetadataPath -Raw | ConvertFrom-Json
   $sourceRevision = [string]$manifest.sourceRevision
@@ -78,6 +81,7 @@ try {
     throw 'WP-3 synthetic manifest or predecessor metadata failed closed.'
   }
 
+  $failurePhase = 'temp_workspace_setup'
   $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
   $labRoot = Join-Path $tempRoot ('RyzeWP3Synthetic-' + [guid]::NewGuid().ToString('N'))
   $resolvedLabRoot = [IO.Path]::GetFullPath($labRoot)
@@ -120,6 +124,7 @@ try {
   $syntheticSqliteAccessed = $true
   $sqliteBeforeHash = [string]$sqliteBefore.sha256
 
+  $failurePhase = 'candidate_manifest_inventory'
   $observed = @{}
   foreach ($file in (Get-ChildItem -LiteralPath $candidateRoot -Recurse -File)) {
     $relativePath = $file.FullName.Substring($candidateRoot.Length).TrimStart('\').Replace('\', '/')
@@ -167,6 +172,7 @@ try {
   }
   $manifestStatus = 'PASS'
 
+  $failurePhase = 'predecessor_validation'
   $priorRelease = Join-Path $priorRoot 'app\release.txt'
   if (-not (Test-Path -LiteralPath $priorRelease -PathType Leaf)) { throw 'Known-good synthetic predecessor is missing.' }
   $priorFileHash = (Get-FileHash -LiteralPath $priorRelease -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -181,6 +187,7 @@ try {
   $activeRevisionPath = Join-Path $labRoot 'active.revision'
   Set-Content -LiteralPath $activeRevisionPath -Value $priorRevision -Encoding ASCII
 
+  $failurePhase = 'pointer_simulation'
   Copy-Item -LiteralPath $candidateRoot -Destination $stagingRoot -Recurse -Force
   try {
     throw 'Injected synthetic failure before activation pointer update.'
@@ -203,6 +210,7 @@ try {
       (Get-FileHash -LiteralPath $priorRelease -Algorithm SHA256).Hash.ToLowerInvariant() -ne $priorFileHash) {
     throw 'Synthetic rollback verification failed.'
   }
+  $failurePhase = 'sqlite_postcheck'
   Push-Location $repoRoot
   try {
     $sqliteAfterJson = & $nodeCmd $sqliteProbePath fingerprint $sqlitePath
@@ -220,6 +228,7 @@ try {
   $promotionRollbackStatus = 'PASS_POINTER_SIMULATION'
   $runStatus = 'PASS'
   $reasonCode = 'synthetic_fixture_validated'
+  $failurePhase = 'complete'
 } catch {
   $runStatus = 'FAIL'
   $reasonCode = 'runner_failed_closed'
@@ -238,6 +247,7 @@ try {
     workPackage = 'WP-3'
     runStatus = $runStatus
     reasonCode = $reasonCode
+    failurePhase = $failurePhase
     environment = 'Windows PowerShell 5.1; disposable synthetic temp workspace'
     focusedVitest = $focusedTestsStatus
     sourceRevision = if ($sourceRevision) { $sourceRevision } else { $null }

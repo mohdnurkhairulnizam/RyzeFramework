@@ -8,7 +8,7 @@
     "scopeDocument": "docs/stage-3-wp3-implementation-authorization-2026-11-29.md"
   },
   "implementationStatus": "BOUNDED_REPOSITORY_SYNTHETIC_SLICE_IMPLEMENTED",
-  "acceptanceStatus": "PENDING_DISPOSABLE_WINDOWS_RUN",
+  "acceptanceStatus": "PENDING_DISPOSABLE_WINDOWS_RETRY_AFTER_FIXTURE_LINE_ENDING_FIX",
   "sandboxValidation": {
     "focusedVitest": {
       "status": "PASS",
@@ -31,12 +31,19 @@
     }
   },
   "targetWindows": {
-    "powershell51Runner": "NOT_RUN_SANDBOX_HAS_NO_POWERSHELL_RUNTIME",
+    "environment": "Owner-reported Windows PowerShell 5.1 disposable checkout",
+    "powershell51Runner": "EXECUTED_FAIL_CLOSED",
+    "runnerExitCode": 1,
+    "focusedVitest": "PASS_OWNER_REPORTED",
     "manifestValidation": "NOT_RUN",
+    "failurePhase": "CANDIDATE_MANIFEST_VALIDATION_INFERRED_FROM_EMITTED_STATUS",
     "failureInjection": "NOT_RUN",
     "priorRevisionRetention": "NOT_RUN",
     "promotionRollback": "NOT_RUN",
-    "syntheticSqlitePrePost": "NOT_RUN",
+    "syntheticSqlitePrecheck": "PASS_OWNER_REPORTED",
+    "syntheticSqlitePostcheck": "NOT_RUN",
+    "temporaryWorkspaceCleaned": "PASS_OWNER_REPORTED",
+    "diagnosis": "Candidate fixture byte-count/hash mismatch is most consistent with Windows line-ending conversion; the follow-up pins synthetic text fixtures to LF and adds sanitized runner failurePhase reporting for retry.",
     "targetWindowsPassClaimed": false
   },
   "safetyBoundary": {
@@ -49,6 +56,9 @@
     "providerRuntimeAccessed": false,
     "runtimeActivationStarted": false,
     "productionMutationAttempted": false,
+    "syntheticWorkspaceMutationAttempted": true,
+    "syntheticSqliteAccessed": true,
+    "temporaryWorkspaceCleaned": true,
     "mempalaceMode": "disabled",
     "sqliteAuthorityChanged": false
   },
