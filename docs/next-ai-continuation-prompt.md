@@ -58,7 +58,7 @@ Preserve the distinction between independently run sandbox evidence, owner-repor
 ## Current gate status at this checkpoint
 
 - Stage 1: **PARTIAL — closed for sequencing, not complete**. Preserve its original criteria and historical self-test.
-- Stage 2: **active and not complete**. Gate 2 implementation is complete; Gate 3 owner-facing synthetic acceptance is complete for its tested scope; Gate 4 is passed only for the approved synthetic evaluation; Gate 5 is passed only for the documented disposable synthetic Windows scope. Generated Markdown summary delivery is **PASS — owner-reported** for the exact bounded request; target-Windows automatic retention remains open.
+- Stage 2: **active and not complete**. Gate 1 retention is **ONGOING / OPEN**. Gate 2 repository/synthetic implementation is PASS, but the first disposable-Windows package run failed closed with `missing_entry` because Windows omitted one empty directory metadata entry. The corrected replacement package is ready; Gate 2 remains **RETRY REQUIRED / NOT CLOSED**. Gate 3 evidence synchronization is prepared but not frozen. Gate 4 WP-3 design/authorization review is prepared; WP-3 implementation remains unauthorized.
 - MemPalace Gate 0 architecture review: **PASS**.
 - MemPalace Gate 1 provider-neutral contract harness: **PASS**.
 - Linux pinned MemPalace MCP replay: **PASS**.
@@ -68,18 +68,17 @@ Preserve the distinction between independently run sandbox evidence, owner-repor
 - Disposable MCP restart/rehydration: **PASS**.
 - Disposable provider-unavailable SQLite outbox retention and replay: **PASS**.
 - Disposable deletion reconciliation: **PASS** after explicit approval; deleted `fixture-1`, retained `fixture-2`.
-- Final repository validation on the pushed head: `pnpm run check` PASS, 26 test files/87 tests PASS, `pnpm run build:local` PASS, `git diff --check` PASS.
+- Final repository validation on the pushed head `42abb8418b21bb144abaa74c730e2756e1a7771c`: focused WP-2 tests 14/14 PASS, full Vitest 31 files/125 tests PASS, `pnpm run check` PASS, `pnpm run build:local` PASS with the existing non-fatal chunk warning, and `git diff --check` PASS.
 - Live or production projection: **NOT APPROVED and NOT PERFORMED**.
 - Stage 3 WP-1 Protected Skill Registry: **bounded metadata/validation slice authorized and implemented; runtime activation not authorized**. The specification, authorization, and implementation report are `docs/stage-3-wp1-protected-skill-registry-spec-2026-11-29.md`, `docs/stage-3-wp1-implementation-authorization-2026-11-29.md`, and `docs/stage-3-wp1-implementation-report-2026-11-29.md`. Do not activate autonomous mutation, dynamic code loading, automatic promotion, watchdogs, or unrestricted file creation.
 
 ## Immediate next work
 
-1. Read `docs/mempalace-production-integration-gate.md` and design any remaining work as a separately reviewed, reversible gate.
-2. Keep the live routers SQLite-only until a new explicit owner approval authorizes a specific production manifest, namespace, provider revision, batch size, and lease.
-3. If proposing controlled production projection, first produce a new exact dry-run manifest and request owner approval. Do not reuse the disposable canary approval.
-4. Before any live projection, add/verify health/status reporting, canonical SQLite fingerprint capture, export/restore evidence, resource limits, rollback/discard procedure, and fail-closed approval/hash checks required by the production gate.
-5. Preserve the remaining Stage 1 residuals and Stage 2 open items, including target-Windows automatic 30-day expiry verification. The narrow generated-summary capability is owner-reported PASS, but it is not general file creation.
-6. Treat Stage 3 runtime activation and Stage 4 as future work unless separately authorized. The authorized WP-1 slice is limited to SQLite metadata, fail-closed validation, read-only inspection, redaction, and fixture evidence; it does not authorize execution or promotion.
+1. Give the owner the replacement package `RyzeFramework-Windows-WP2-20261129-42abb84.zip` and checksum `e6d7f22037546d89719e4e58f61d262d0e3bff268ae55a24083f9fb481cceb72`; request only the validator rerun.
+2. Do not mark Gate 2 PASS until target Windows returns `validation=PASS` and `reasonCode=validated` with zero forbidden, unlisted, and hash mismatches.
+3. After Gate 2 passes, synchronize the Stage 2 signoff matrix, checkpoint JSON, handoff, and WP-2 report; keep Gate 1 retention separate and open.
+4. Keep the live routers SQLite-only and MemPalace disabled by default. Do not reuse prior production or disposable approvals for a new projection.
+5. Do not implement WP-3. Wait for separate exact owner authorization after reviewing `docs/stage-3-wp3-design-review-2026-11-29.md` and `docs/stage-3-wp3-implementation-authorization-2026-11-29.md`.
 
 ## Validation and Git rules
 

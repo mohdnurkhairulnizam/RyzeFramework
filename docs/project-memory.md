@@ -208,3 +208,14 @@ The owner directed: Gate 1 retention testing remains ongoing; Gate 2 WP-2 dispos
 Gate 1 is **ONGOING / OPEN**. The one-day disposable-Windows retention test still requires final expiry, startup/hourly sweep, current-file retention, and post-test SQLite evidence. Gate 2 is **PENDING EXTERNAL EXECUTION**: WP-2 repository/synthetic implementation passed, but the Windows validator has not been run from this Linux sandbox. Gate 3 is prepared but final Stage 2 baseline freeze remains pending those external evidence rows. Gate 4 WP-3 design and authorization documents are prepared; WP-3 implementation is not authorized.
 
 The WP-3 boundary excludes restore/deployment mutation until exact approval, skill execution or promotion, watchdog installation, normal-profile changes, MemPalace activation, derived search, provider authority changes, private data, credentials, Telegram sessions, live databases, backups, and `.env` files. SQLite remains authoritative and MemPalace remains optional/rebuildable with `RYZE_MEMPALACE_MODE=disabled` and `RYZE_MEMPALACE_SEARCH_DERIVED=false`.
+
+
+## Current checkpoint — corrected WP-2 Windows package — 29 November 2026
+
+The first owner-run WP-2 package returned `validation=FAIL`, `reasonCode=missing_entry`, `entryCount=316`, with zero forbidden entries, zero unlisted entries, and zero hash mismatches. The result was isolated to an empty directory metadata entry omitted by Windows ZIP extraction; it was not a forbidden-content, hash, profile-access, or live-data violation.
+
+Commit `42abb8418b21bb144abaa74c730e2756e1a7771c` corrects the validator to tolerate an omitted empty directory entry while retaining mandatory file presence, exact file size, SHA-256 verification, forbidden-content checks, and unlisted-entry checks. The regression suite now passes 14 focused WP-2 tests; the full suite passes 31 files/125 tests; TypeScript, local build, and `git diff --check` pass.
+
+Replacement package: `RyzeFramework-Windows-WP2-20261129-42abb84.zip`; SHA-256 `e6d7f22037546d89719e4e58f61d262d0e3bff268ae55a24083f9fb481cceb72`; source revision `42abb8418b21bb144abaa74c730e2756e1a7771c`. Linux re-extraction returned `validation=PASS`, `reasonCode=validated`, 317 manifest entries, and zero forbidden, unlisted, or hash-mismatch entries. Gate 2 remains retry-required until this result is reproduced on target Windows.
+
+Gate 1 retention remains ONGOING/OPEN. Gate 3 evidence freeze remains prepared but pending Gate 1 and Gate 2. WP-3 remains design-only and unauthorized for implementation. SQLite remains authoritative; MemPalace remains optional/rebuildable with `RYZE_MEMPALACE_MODE=disabled` and `RYZE_MEMPALACE_SEARCH_DERIVED=false`.

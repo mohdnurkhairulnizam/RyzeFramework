@@ -475,3 +475,12 @@ Gate 3 evidence synchronization is prepared in `stage-2-signoff-matrix-2026-11-2
 Gate 4 WP-3 design/authorization review is prepared in `stage-3-wp3-design-review-2026-11-29.md` and `stage-3-wp3-implementation-authorization-2026-11-29.md`. WP-3 implementation is **NOT AUTHORIZED**. Restore mutation, deployment mutation, skill execution/promotion, watchdog installation, MemPalace activation, derived search, and normal-profile changes remain excluded.
 
 SQLite remains authoritative; `RYZE_MEMPALACE_MODE=disabled` and `RYZE_MEMPALACE_SEARCH_DERIVED=false` remain the safe defaults. Stage 1 remains PARTIAL; Stage 2 remains ACTIVE / NOT COMPLETE; origin Stage 3 runtime activation remains NOT STARTED / UNAUTHORIZED.
+
+
+### WP-2 corrected package checkpoint — 29 November 2026
+
+The first owner-run WP-2 package returned `validation=FAIL`, `reasonCode=missing_entry`, and `entryCount=316`, with zero forbidden entries, zero unlisted entries, and zero hash mismatches. No normal profile, live database, private backup, or Telegram session was accessed. The discrepancy was isolated to an empty directory metadata entry omitted by Windows ZIP extraction.
+
+Commit `42abb8418b21bb144abaa74c730e2756e1a7771c` corrects the validator and adds a regression test. Focused WP-2 tests pass 14/14; full Vitest passes 31 files/125 tests; TypeScript, local build, and `git diff --check` pass. The replacement package is `RyzeFramework-Windows-WP2-20261129-42abb84.zip`, SHA-256 `e6d7f22037546d89719e4e58f61d262d0e3bff268ae55a24083f9fb481cceb72`. Linux re-extraction returns `validation=PASS`, `reasonCode=validated`, with 317 manifest entries and zero forbidden, unlisted, or hash-mismatch entries.
+
+Gate 1 retention remains **ONGOING / OPEN**. Gate 2 remains **RETRY REQUIRED / NOT CLOSED** until the replacement package returns target-Windows `validation=PASS` and `reasonCode=validated`. Gate 3 remains prepared but not frozen. Gate 4 WP-3 design/authorization review remains prepared; WP-3 implementation remains unauthorized. SQLite remains authoritative, MemPalace remains optional/rebuildable and disabled, and no private data or live projection was used.

@@ -6,12 +6,26 @@
   "gate1Retention": {
     "status": "ONGOING",
     "targetWindowsEvidence": "PENDING",
-    "memplaceMode": "disabled",
+    "mempalaceMode": "disabled",
     "derivedSearch": false
   },
   "gate2Wp2Windows": {
-    "status": "PENDING_EXTERNAL_EXECUTION",
+    "status": "RETRY_REQUIRED_AFTER_PACKAGE_CORRECTION",
     "repositorySyntheticImplementation": "PASS",
+    "firstWindowsAttempt": {
+      "status": "FAIL",
+      "reasonCode": "missing_entry",
+      "entryCount": 316,
+      "forbiddenEntryCount": 0,
+      "unlistedEntryCount": 0,
+      "hashMismatchCount": 0
+    },
+    "replacementPackage": {
+      "file": "RyzeFramework-Windows-WP2-20261129-42abb84.zip",
+      "sha256": "e6d7f22037546d89719e4e58f61d262d0e3bff268ae55a24083f9fb481cceb72",
+      "sourceRevision": "42abb8418b21bb144abaa74c730e2756e1a7771c",
+      "linuxReextraction": "PASS"
+    },
     "normalProfileAccessed": false,
     "liveDatabaseAccessed": false,
     "privateBackupAccessed": false,
