@@ -1,6 +1,6 @@
 # Stage 3 WP-3 implementation report — 29 November 2026
 
-**Status:** Bounded repository/synthetic slice implemented; disposable-Windows acceptance pending<br>
+**Status:** Bounded repository/synthetic slice implemented; disposable-Windows synthetic acceptance PASS — owner-reported, exact scope only<br>
 **Owner authorization:** Exact-scope confirmation received 29 November 2026 at 19:26 +08:00<br>
 **Gate 1:** ONGOING / OPEN<br>
 **Stage 2:** ACTIVE / NOT COMPLETE; baseline not frozen<br>
@@ -29,22 +29,22 @@ No live database, profile, credential, `.env`, private backup, Telegram session,
 | TypeScript check (`pnpm run check`) | PASS | Sandbox |
 | Local build (`pnpm run build:local`) | PASS | Sandbox; existing non-fatal large-chunk warning remains |
 | Synthetic SQLite helper smoke test | PASS | Linux sandbox; newly created temp-only synthetic database, identical pre/post fingerprint, cleaned up |
-| PowerShell 5.1 runner | FAIL CLOSED — owner-reported attempt | Executed on Windows PowerShell 5.1 in the disposable checkout; focused Vitest and synthetic SQLite pre-check passed, but manifest validation did not reach PASS |
+| PowerShell 5.1 runner | PASS — owner-reported, disposable synthetic scope | Corrected commit `7a72e8f`; `failurePhase=complete`, manifest, failure injection, pointer simulation, and unchanged synthetic SQLite checks passed; temp workspace cleaned |
 | `git diff --check` | PASS | Initial 17-file implementation patch and the separately checked six-file Windows-compatibility follow-up |
 
-The owner-reported Windows attempt exited with code 1 and emitted `runStatus=FAIL`, `reasonCode=runner_failed_closed`, `manifestValidation=NOT_RUN`, and `sqlitePrePostCheck=NOT_RUN`. Focused Vitest passed, the synthetic SQLite pre-fingerprint passed, and the temporary workspace was cleaned; failure injection, predecessor retention, pointer simulation, and SQLite post-check were not run. The failure occurred during candidate manifest inventory/validation. The most likely cause is Windows line-ending conversion of the `.txt` fixtures, whose manifest hashes and byte lengths are exact; the repository did not previously pin those fixtures to LF. A fixture-scoped `.gitattributes` now enforces LF, and the runner emits a sanitized `failurePhase` on future attempts to aid diagnosis. Retest is pending; no target-Windows PASS is claimed.
+The first owner-reported Windows attempt exited with code 1 and emitted `runStatus=FAIL`, `reasonCode=runner_failed_closed`, `manifestValidation=NOT_RUN`, and `sqlitePrePostCheck=NOT_RUN`. Focused Vitest and the synthetic SQLite pre-check passed, the temp workspace was cleaned, but failure injection, predecessor retention, pointer simulation, and SQLite post-check were not reached. The candidate `.txt` fixture bytes were the likely issue; the repository now pins them to LF and the runner emits a sanitized `failurePhase`. The owner then reran the corrected commit `7a72e8f` in Windows PowerShell 5.1 using the separately authorized process-scoped execution-policy override. That run emitted `runStatus=PASS`, `reasonCode=synthetic_fixture_validated`, `failurePhase=complete`, `manifestValidation=PASS`, `failureInjection=PASS`, `priorRevisionRetainedAfterFailure=true`, `promotionRollback=PASS_POINTER_SIMULATION`, `sqlitePrePostCheck=PASS_SYNTHETIC_UNCHANGED`, identical pre/post SQLite fingerprints, and `temporaryWorkspaceCleaned=true`. This is **PASS — owner-reported for disposable synthetic Windows validation only**.
 
 The prior known-good preservation failure-injection test is a pure transition-model test. The runner's pointer simulation is synthetic only and neither result demonstrates a real deployment, restore, activation, or live SQLite behavior.
 
 ## Target-Windows follow-up
 
-On a fresh disposable Windows checkout at the corrected commit, with its Node/pnpm dependencies installed, open Windows PowerShell 5.1 in the repository root and run:
+The owner ran the following from the fresh disposable checkout at commit `7a72e8f` after installing its Node/pnpm dependencies:
 
 ```powershell
 .\scripts\windows\Run-WP3-Synthetic-Deployment.ps1
 ```
 
-The owner authorized a one-time process-scoped execution-policy bypass for the prior attempt only; this does not authorize a persistent policy change or a later bypass. Follow the current owner-approved invocation for any retry, and stop if the runner is blocked. A successful run should write sanitized results to `docs/evidence/stage-3-wp3-synthetic-checkpoint-2026-11-29.json` with `runStatus=PASS`, `manifestValidation=PASS`, `failureInjection=PASS`, `priorRevisionRetainedAfterFailure=true`, `promotionRollback=PASS_POINTER_SIMULATION`, `sqlitePrePostCheck=PASS_SYNTHETIC_UNCHANGED`, and all private/live/production access flags false. The run must clean its generated temp workspace. Review the output before recording it as target-Windows evidence.
+The second process-scoped execution-policy override was explicitly authorized for that retry only; no persistent policy change was made. The runner generated sanitized evidence at `docs/evidence/stage-3-wp3-synthetic-checkpoint-2026-11-29.json`. The submitted console output confirms the expected synthetic checks and cleanup. Any future execution-policy override requires fresh explicit authorization. This pointer simulation is not a real deployment or restore; the result does not authorize runtime activation or production changes.
 
 ## Preserved gates and non-claims
 

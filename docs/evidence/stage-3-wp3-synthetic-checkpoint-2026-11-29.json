@@ -8,7 +8,7 @@
     "scopeDocument": "docs/stage-3-wp3-implementation-authorization-2026-11-29.md"
   },
   "implementationStatus": "BOUNDED_REPOSITORY_SYNTHETIC_SLICE_IMPLEMENTED",
-  "acceptanceStatus": "PENDING_DISPOSABLE_WINDOWS_RETRY_AFTER_FIXTURE_LINE_ENDING_FIX",
+  "acceptanceStatus": "PASS_OWNER_REPORTED_DISPOSABLE_WINDOWS_SYNTHETIC_SCOPE_ONLY",
   "sandboxValidation": {
     "focusedVitest": {
       "status": "PASS",
@@ -32,19 +32,22 @@
   },
   "targetWindows": {
     "environment": "Owner-reported Windows PowerShell 5.1 disposable checkout",
-    "powershell51Runner": "EXECUTED_FAIL_CLOSED",
-    "runnerExitCode": 1,
-    "focusedVitest": "PASS_OWNER_REPORTED",
-    "manifestValidation": "NOT_RUN",
-    "failurePhase": "CANDIDATE_MANIFEST_VALIDATION_INFERRED_FROM_EMITTED_STATUS",
-    "failureInjection": "NOT_RUN",
-    "priorRevisionRetention": "NOT_RUN",
-    "promotionRollback": "NOT_RUN",
-    "syntheticSqlitePrecheck": "PASS_OWNER_REPORTED",
-    "syntheticSqlitePostcheck": "NOT_RUN",
-    "temporaryWorkspaceCleaned": "PASS_OWNER_REPORTED",
-    "diagnosis": "Candidate fixture byte-count/hash mismatch is most consistent with Windows line-ending conversion; the follow-up pins synthetic text fixtures to LF and adds sanitized runner failurePhase reporting for retry.",
-    "targetWindowsPassClaimed": false
+    "testedSourceCommit": "7a72e8f",
+    "executionPolicyOverride": "ONE_ADDITIONAL_PROCESS_SCOPED_BYPASS_EXPLICITLY_AUTHORIZED",
+    "powershell51Runner": "PASS_OWNER_REPORTED",
+    "runnerExitCode": 0,
+    "failurePhase": "complete",
+    "focusedVitest": "PASS",
+    "manifestValidation": "PASS",
+    "failureInjection": "PASS",
+    "priorRevisionRetainedAfterFailure": true,
+    "promotionRollback": "PASS_POINTER_SIMULATION",
+    "syntheticSqlitePrePostCheck": "PASS_SYNTHETIC_UNCHANGED",
+    "sqlitePreFingerprintSha256": "8a03ef06834c48668e59e23ba52fd37e575ee20072310a5b5e896bce3ac38607",
+    "sqlitePostFingerprintSha256": "8a03ef06834c48668e59e23ba52fd37e575ee20072310a5b5e896bce3ac38607",
+    "temporaryWorkspaceCleaned": true,
+    "targetWindowsPassClaimed": true,
+    "acceptanceScope": "Disposable synthetic fixture and temp-workspace validation only; not a real Ryze deployment, restore, activation, or live SQLite check."
   },
   "safetyBoundary": {
     "normalProfileAccessed": false,
