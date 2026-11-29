@@ -2,7 +2,7 @@
 
 ## Decision recorded
 
-The owner directed proceeding with the Stage 3 transition procedure and approved this separate design checkpoint and work-package review. This records approval to **prepare and review the origin blueprint Stage 3 design**. A later exact owner authorization now permits only the bounded WP-1 metadata/validation slice described in the authorization record. It does not authorize autonomous skill mutation, watchdog installation, automatic rollback, unrestricted file creation, or any MemPalace authority change.
+The owner directed proceeding with the Stage 3 transition procedure and approved this separate design checkpoint and work-package review. This records approval to **prepare and review the origin blueprint Stage 3 design**. Subsequent exact owner authorizations cover only the bounded WP-1 metadata/validation slice, WP-2 repository/synthetic and package-validation scope, and WP-3 repository/synthetic implementation plus disposable-Windows synthetic runner. They do not authorize autonomous skill mutation, watchdog installation, runtime activation, live restore/rollback, unrestricted file creation, or any MemPalace authority change.
 
 Stage 2 remains **active/not complete**. The owner explicitly deferred the target-Windows one-day retention evidence; that deferral is recorded as **OWNER-DEFERRED / OPEN**, not as a PASS. Design preparation may continue under this exception, but no Stage 2 closure is claimed.
 
@@ -41,6 +41,8 @@ Use prepare → validate → activate → health-check → retain/rollback state
 
 Compare Windows Task Scheduler, an independent Python supervisor, and another Windows-compatible service boundary. Select only after testing heartbeat interval, bounded retries, restart-loop protection, restricted permissions, crash detection, and service recovery.
 
+The detailed proposal is [`stage-3-wp4-independent-watchdog-design-2026-11-29.md`](./stage-3-wp4-independent-watchdog-design-2026-11-29.md). It is a draft for owner review; it does not authorize implementation or runtime actions.
+
 ### WP-5 — Diagnostics and owner notification
 
 Define sanitized incident fields, diagnostic preservation limits, owner notification channels, incident IDs, recovery outcome, and idempotent retry behavior. Do not store secrets, Telegram sessions, database contents, or private document content in incident evidence.
@@ -57,11 +59,11 @@ Define sanitized incident fields, diagnostic preservation limits, owner notifica
 ## Approval state
 
 - Planning approval: **OWNER-DIRECTED — approved for preparation and design review**.
-- WP-1 through WP-5 design review: **COMPLETE — individually reviewed at design level**.
+- WP-1 through WP-5 high-level design review: **COMPLETE**; detailed WP-4 specification is **DRAFT — OWNER REVIEW PENDING**.
 - WP-1 implementation approval: **AUTHORIZED; bounded metadata/validation slice complete**.
 - WP-2 implementation approval: **AUTHORIZED; repository/synthetic slice complete; disposable source-package validation PASS — owner-reported for exact WinPathFix1 package**.
-- WP-3 implementation approval: **PENDING; design/authorization review prepared, no implementation authorized**.
-- WP-4 through WP-5 implementation approval: **PENDING separate design and implementation authorization**.
+- WP-3: **BOUNDED REPOSITORY/SYNTHETIC IMPLEMENTATION COMPLETE; DISPOSABLE-WINDOWS SYNTHETIC ACCEPTANCE PASS — OWNER-REPORTED; no runtime activation authorized**.
+- WP-4 implementation approval: **PENDING owner review of detailed design and separate exact implementation authorization**. WP-5 detailed design and implementation approval remain **PENDING**.
 - Stage 3 planning: **PROCEEDING BY OWNER DIRECTION**; runtime activation remains **NOT STARTED**.
 - Stage 2 closure prerequisite: **target-Windows retention evidence OPEN**.
 

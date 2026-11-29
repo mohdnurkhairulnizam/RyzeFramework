@@ -50,6 +50,8 @@ Use a staged disposable profile first. Require a manifest and checksum for every
 
 Compare Windows Task Scheduler, an independent Python supervisor, and another Windows-compatible service boundary. Select only after testing heartbeat intervals, bounded retries, restart-loop protection, restricted permissions, diagnostic preservation, owner notification, and recovery-incident recording.
 
+The detailed proposal is [`stage-3-wp4-independent-watchdog-design-2026-11-29.md`](./stage-3-wp4-independent-watchdog-design-2026-11-29.md). It is a design draft for owner review only; it does not authorize implementation, installation, service registration, or runtime recovery.
+
 ### 3.5 Acceptance evidence
 
 Every Stage 3 work package must distinguish repository tests, synthetic tests, disposable-Windows tests, and owner-reported operational evidence. No watchdog or autonomous skill claim may be inferred from the existing MemPalace projection tests.
