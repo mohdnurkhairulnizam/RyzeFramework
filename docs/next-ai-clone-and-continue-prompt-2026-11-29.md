@@ -44,21 +44,19 @@ Preserve the distinction between repository/sandbox evidence, owner-reported dis
 
 - Stage 1 remains **PARTIAL — closed for sequencing, not complete**.
 - Gate 1 retention remains **ONGOING / OPEN**. Do not claim a retention PASS.
-- Gate 2 WP-2 repository and synthetic implementation is complete. The first Windows run failed closed with `validation=FAIL`, `reasonCode=missing_entry`, `entryCount=316`, while forbidden, unlisted, and hash-mismatch counts were all zero. This was isolated to an empty directory metadata entry omitted by Windows ZIP extraction.
+- Gate 2 WP-2 repository/synthetic implementation is complete, and disposable source-package validation is **PASS — owner-reported for the exact WinPathFix1 package**. Earlier attempts failed due to an omitted empty-directory entry and then a Windows case-insensitive `TODO.md`/`todo.md` collision; those failures remain historical and are not the accepted result.
 - The corrected implementation is pushed at commit `42abb8418b21bb144abaa74c730e2756e1a7771c`.
-- Replacement package: `RyzeFramework-Windows-WP2-20261129-42abb84.zip`.
-- Replacement package SHA-256: `e6d7f22037546d89719e4e58f61d262d0e3bff268ae55a24083f9fb481cceb72`.
-- Linux re-extraction of the replacement package returned `validation=PASS`, `reasonCode=validated`, 317 manifest entries, zero forbidden entries, zero unlisted entries, and zero hash mismatches.
-- Gate 2 remains **RETRY REQUIRED / NOT CLOSED** until the owner reruns the validator on target Windows and obtains `validation=PASS` and `reasonCode=validated`.
-- Gate 3 evidence synchronization is prepared but the final Stage 2 baseline is not frozen.
+- Accepted package: `RyzeFramework-Windows-WP2-20261129-42abb84-WinPathFix1.zip`; SHA-256 `df26a5912d377f0b1263ee2e27e7eef7553ccd046a7fc486c1861efcf614a50d`; package ID `ryze-stage3-wp2-source-20261129-42abb84-winpathfix1`; source revision `42abb8418b21bb144abaa74c730e2756e1a7771c`.
+- Owner supplied Windows PowerShell 5.1 output: `validation=PASS`, `reasonCode=validated`, 317 entries, zero forbidden/unlisted/hash mismatches; mutation, normal-profile, live-database, private-backup and Telegram-session access all false; MemPalace disabled; temporary workspace cleaned.
+- Gate 2 WP-2 disposable package validation is **PASS for this exact package and scope**. Gate 1 retention remains **ONGOING / OPEN**; Stage 2 is **ACTIVE / NOT COMPLETE**; Gate 3 evidence is prepared but the baseline is not frozen pending Gate 1.
 - Gate 4 WP-3 design and authorization review is prepared. WP-3 implementation is **not authorized**.
 - SQLite remains authoritative. MemPalace is optional/rebuildable, `RYZE_MEMPALACE_MODE=disabled`, and `RYZE_MEMPALACE_SEARCH_DERIVED=false`.
 
-## Immediate task
+## Current continuation boundary
 
-Give the owner the replacement ZIP and checksum, then instruct the owner to rerun only the existing Windows validator against the explicitly extracted disposable source-package directory. Do not ask for or use private data, live databases, credentials, `.env` files, Telegram sessions, backups, or private memory content.
+No further WP-2 Windows rerun is pending for this exact package. Preserve the owner-reported result as bounded evidence only; do not ask for or use private data, live databases, credentials, `.env` files, Telegram sessions, backups, or private memory content.
 
-Do not mark Gate 2 PASS from Linux evidence. After the owner supplies a target-Windows PASS, update the WP-2 report, Stage 3 gate checkpoint JSON, handoff, and Stage 2 signoff matrix. Keep Gate 1 separate and ongoing. Do not begin WP-3 implementation without a new exact owner authorization.
+Keep Gate 1 separate and **ONGOING / OPEN**; do not close Stage 2 or freeze the baseline from this package result. Do not begin WP-3 implementation without separate exact owner authorization. SQLite remains authoritative, MemPalace stays disabled by default, and WP-3 remains unimplemented.
 
 For code changes, run:
 

@@ -10,7 +10,8 @@
     "derivedSearch": false
   },
   "gate2Wp2Windows": {
-    "status": "RETRY_REQUIRED_AFTER_PACKAGE_CORRECTION",
+    "status": "PASS",
+    "evidenceClass": "OWNER_REPORTED_DISPOSABLE_WINDOWS",
     "repositorySyntheticImplementation": "PASS",
     "firstWindowsAttempt": {
       "status": "FAIL",
@@ -20,11 +21,54 @@
       "unlistedEntryCount": 0,
       "hashMismatchCount": 0
     },
+    "unacceptedValidatorPathAttempt": {
+      "status": "NOT_ACCEPTED_VALIDATOR_NOT_FOUND",
+      "reason": "An earlier command pointed to the wrapper under an incorrect local repository-root path; no validator result was produced.",
+      "acceptedAsPackageEvidence": false
+    },
     "replacementPackage": {
       "file": "RyzeFramework-Windows-WP2-20261129-42abb84.zip",
       "sha256": "e6d7f22037546d89719e4e58f61d262d0e3bff268ae55a24083f9fb481cceb72",
       "sourceRevision": "42abb8418b21bb144abaa74c730e2756e1a7771c",
       "linuxReextraction": "PASS"
+    },
+    "caseCollisionAttempt": {
+      "status": "NOT_ACCEPTED_INCOMPLETE_EXTRACTION",
+      "extraction": "FAIL",
+      "caseInsensitiveCollision": ["TODO.md", "todo.md"],
+      "validatorOutput": {
+        "validation": "FAIL",
+        "reasonCode": "missing_entry",
+        "entryCount": 316,
+        "forbiddenEntryCount": 0,
+        "unlistedEntryCount": 0,
+        "hashMismatchCount": 0
+      },
+      "acceptedAsPackageEvidence": false
+    },
+    "acceptedWindowsPortableRetryPackage": {
+      "file": "RyzeFramework-Windows-WP2-20261129-42abb84-WinPathFix1.zip",
+      "sha256": "df26a5912d377f0b1263ee2e27e7eef7553ccd046a7fc486c1861efcf614a50d",
+      "packageId": "ryze-stage3-wp2-source-20261129-42abb84-winpathfix1",
+      "sourceRevision": "42abb8418b21bb144abaa74c730e2756e1a7771c",
+      "manifestEntries": 317,
+      "packageOnlyPathChange": "TODO.md -> TODO-stage1-installer-progress.md",
+      "targetWindowsValidation": {
+        "platform": "Windows PowerShell 5.1",
+        "validation": "PASS",
+        "reasonCode": "validated",
+        "entryCount": 317,
+        "forbiddenEntryCount": 0,
+        "unlistedEntryCount": 0,
+        "hashMismatchCount": 0,
+        "mutationAttempted": false,
+        "normalProfileAccessed": false,
+        "liveDatabaseAccessed": false,
+        "privateBackupAccessed": false,
+        "telegramSessionAccessed": false,
+        "mempalaceMode": "disabled",
+        "temporaryWorkspaceCleaned": true
+      }
     },
     "normalProfileAccessed": false,
     "liveDatabaseAccessed": false,
@@ -32,7 +76,7 @@
     "telegramSessionAccessed": false
   },
   "gate3EvidenceFreeze": {
-    "status": "PREPARED_PENDING_GATE1_AND_GATE2_EVIDENCE",
+    "status": "PREPARED_PENDING_GATE1_RETENTION_EVIDENCE",
     "sqliteAuthoritative": true
   },
   "gate4Wp3": {
