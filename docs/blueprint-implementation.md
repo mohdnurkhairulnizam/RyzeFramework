@@ -169,7 +169,7 @@ This section supersedes stale current-status wording above where it conflicts wi
 - Branch: `feature/mempalace-production-gate`.
 - Stage 1: **PARTIAL — closed for sequencing, not complete**.
 - Stage 2: **ACTIVE / NOT COMPLETE**. Generated Markdown summary delivery is **PASS — owner-reported**. The target-Windows disposable automatic-retention test remains **OPEN**.
-- Stage 3: **prepared at design level; implementation not started**.
+- Stage 3: **WP-1 bounded metadata/validation slice complete; runtime implementation not started**.
 - SQLite remains authoritative. MemPalace is optional, rebuildable, and not a source of truth.
 - `RYZE_MEMPALACE_MODE=disabled` and `RYZE_MEMPALACE_SEARCH_DERIVED=false` remain the safe defaults.
 
@@ -185,7 +185,7 @@ The detailed specification is [`stage-3-wp1-protected-skill-registry-spec-2026-1
 
 The safe first implementation slice is registry schema/migration, fail-closed invariant validation, owner-scoped read-only inspection, and fixture-only lifecycle tests. It must not load arbitrary code, mutate its own record, promote a revision, install a watchdog, or change live MemPalace behavior. The existing `ryze_skills` XP/domain table remains separate and must not be repurposed as the protected registry.
 
-Design review: **PASS for planning**. Exact owner authorization is now **RECEIVED** for the bounded metadata/validation slice; implementation evidence is in [`stage-3-wp1-implementation-report-2026-11-29.md`](./stage-3-wp1-implementation-report-2026-11-29.md). Runtime activation, execution, promotion, watchdog work, and MemPalace authority remain unauthorized. No Stage 3 completion claim is made.
+Design review: **PASS for planning**. Exact owner authorization was **RECEIVED**, and the bounded metadata/validation slice is now **COMPLETE**; implementation evidence is in [`stage-3-wp1-implementation-report-2026-11-29.md`](./stage-3-wp1-implementation-report-2026-11-29.md). Focused WP-1 tests passed 7 tests; full Vitest passed 30 files/111 tests; TypeScript and local build passed. Runtime activation, execution, promotion, watchdog work, and MemPalace authority remain unauthorized. No Stage 3 completion claim is made.
 
 ## Current validation/evidence boundary
 

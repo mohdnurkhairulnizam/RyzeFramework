@@ -393,13 +393,13 @@ The generated-summary fixes were bounded intent recognition, same-chat source re
 
 ### Stage 3 transition and WP-1
 
-The Stage 3 transition procedure and separate design checkpoint are prepared. The owner has authorized and the repository has implemented the bounded WP-1 metadata/validation slice; runtime activation remains unauthorized. The detailed design is `docs/stage-3-wp1-protected-skill-registry-spec-2026-11-29.md`; the implementation plan is `docs/stage-3-wp1-implementation-plan-2026-11-29.md`; and evidence is `docs/stage-3-wp1-implementation-report-2026-11-29.md`.
+The Stage 3 transition procedure and separate design checkpoint are prepared. The owner authorized and the repository completed the bounded WP-1 metadata/validation slice; runtime activation remains unauthorized. The detailed design is `docs/stage-3-wp1-protected-skill-registry-spec-2026-11-29.md`; the implementation plan is `docs/stage-3-wp1-implementation-plan-2026-11-29.md`; and evidence is `docs/stage-3-wp1-implementation-report-2026-11-29.md`.
 
 The safe future implementation slice is an owner-scoped, SQLite-authoritative registry schema/migration, fail-closed lifecycle and permission validation, read-only inspection, and fixture-only tests. It must not load arbitrary code, mutate its own record, promote a revision, install a watchdog, or change live MemPalace behavior. The existing `ryze_skills` XP/domain table remains separate and is not repurposed.
 
 The requested eight-repository Stage 3 research is recorded in `docs/stage-3-research-architectural-enhancement-2026-11-29.md`. Its recommendation is no wholesale integration: adapt SkillOpt, promptfoo/Inspect evaluation patterns, and possibly WinSW as a process-host boundary; study the other orchestration runtimes without creating a parallel authority.
 
-Implementation approval for the bounded slice is complete; Stage 3 runtime work beyond metadata/validation is not started and remains separately gated.
+Implementation approval and bounded-slice completion are recorded. Stage 3 runtime work beyond metadata/validation is not started and remains separately gated.
 
 ### Safety boundaries
 
@@ -407,13 +407,30 @@ SQLite remains authoritative. MemPalace is optional, rebuildable, disabled by de
 
 ### Exact next gate
 
-The retention gate has now been explicitly owner-deferred, without being passed. The bounded WP-1 metadata/validation slice is authorized and implemented; the next exact gate is review of `docs/stage-3-wp1-implementation-report-2026-11-29.md`. This checkpoint does not authorize Stage 3 runtime execution or production MemPalace projection.
+The retention gate has now been explicitly owner-deferred, without being passed. WP-1 is complete for its authorized metadata/validation scope. The next exact gate is preparation and separate authorization of the next bounded Stage 3 work package; this checkpoint does not authorize Stage 3 runtime execution or production MemPalace projection.
 
 
 ## WP-1 implementation checkpoint — 29 November 2026
 
 The owner explicitly authorized the exact bounded scope in `docs/stage-3-wp1-implementation-authorization-2026-11-29.md`. The first implementation slice added a separate SQLite-authoritative protected registry migration/table, immutable metadata contracts, fail-closed lifecycle and approval validators, owner-scoped read-only inspection, metadata-only API boundary labels, redacted export support, and fixture-only tests. The existing `ryze_skills` XP/domain table remains separate and unchanged.
 
-Repository evidence is recorded in `docs/stage-3-wp1-implementation-report-2026-11-29.md`: focused WP-1 tests passed 6 tests; full Vitest passed 30 files/110 tests; `pnpm run check` passed; `pnpm run build:local` passed with the existing non-fatal chunk warning; temporary SQLite migration compatibility passed; and `git diff --check` passed.
+Repository evidence is recorded in `docs/stage-3-wp1-implementation-report-2026-11-29.md`: focused WP-1 tests passed 7 tests, including nested forbidden-key rejection and recursive export redaction; full Vitest passed 30 files/111 tests; `pnpm run check` passed; `pnpm run build:local` passed with the existing non-fatal chunk warning; temporary SQLite migration compatibility passed; and `git diff --check` passed. The hardening and documentation update were pushed in commit `d1762bf`.
 
-This checkpoint does not claim target-Windows acceptance, Stage 2 closure, Stage 3 completion, executable skill loading, promotion, watchdog work, MemPalace activation, derived search, provider writes, automatic capture, or production-data testing. The next decision is review of this bounded slice; any activation, execution, deployment, watchdog, or MemPalace integration requires separate authorization.
+This checkpoint does not claim target-Windows acceptance, Stage 2 closure, Stage 3 completion, executable skill loading, promotion, watchdog work, MemPalace activation, derived search, provider writes, automatic capture, or production-data testing. Any activation, execution, deployment, watchdog, or MemPalace integration requires separate authorization.
+
+### WP-1 completion and evidence matrix — 29 November 2026
+
+WP-1 Protected Skill Registry is **COMPLETE for the exact authorized bounded metadata/validation scope**. Completion means the protected registry schema, immutable metadata model, fail-closed validators, owner-scoped read-only inspection, fixture-only tests, and recursive export redaction are implemented and locally verified. It does not mean origin-blueprint Stage 3 is complete or that any skill can execute.
+
+| Evidence area | Result | Evidence | Boundary / interpretation |
+|---|---|---|---|
+| Separate registry storage | **PASS** | `ryze_skill_registry_revisions`; additive migration `0008_protected_skill_registry.sql`; temporary SQLite compatibility check | SQLite remains authoritative; existing `ryze_skills` was not repurposed |
+| Immutable metadata and lifecycle rules | **PASS** | Fail-closed field, transition, approval, immutability, rollback, and evidence validators | Metadata validation only; no activation or execution |
+| Owner-scoped inspection API | **PASS** | `ryze.skillRegistryInspection` and owner-scoped repository queries | Read-only; response is metadata-only, `executable=false`, `promotionEnabled=false` |
+| Metadata/export boundary | **PASS after review fix** | Recursive forbidden-key detection, bounded contracts, recursive redaction; nested-secret regression coverage | Forbidden nested keys/payload-like values are rejected and removed; no executable content is exported |
+| Fixture-only lifecycle tests | **PASS** | 7 focused tests in `server/skillRegistry.test.ts` | Fixtures reach `validated`; none are activated, executed, promoted, or connected to MemPalace |
+| Repository validation | **PASS** | Full Vitest: 30 files/111 tests; `pnpm run check`; `pnpm run build:local`; `git diff --check` | Sandbox/repository evidence, not target-Windows or live Telegram acceptance |
+| WP-1 source checkpoint | **PASS** | Commit `d1762bf` pushed to `origin/feature/mempalace-production-gate`; working tree clean | No force-push or merge; branch remains the active feature branch |
+| Stage 2 status | **OPEN / ACTIVE** | Automatic-retention gate is owner-deferred | WP-1 does not close Stage 2 |
+| Stage 3 runtime status | **NOT STARTED / UNAUTHORIZED** | No dynamic loading, execution, promotion, watchdog, or autonomous mutation | Requires a separate work-package authorization |
+| MemPalace status | **UNCHANGED** | `RYZE_MEMPALACE_MODE=disabled`; `RYZE_MEMPALACE_SEARCH_DERIVED=false` | Optional rebuildable projection; no registry authority or runtime integration |
