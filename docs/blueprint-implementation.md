@@ -185,7 +185,7 @@ The detailed specification is [`stage-3-wp1-protected-skill-registry-spec-2026-1
 
 The safe first implementation slice is registry schema/migration, fail-closed invariant validation, owner-scoped read-only inspection, and fixture-only lifecycle tests. It must not load arbitrary code, mutate its own record, promote a revision, install a watchdog, or change live MemPalace behavior. The existing `ryze_skills` XP/domain table remains separate and must not be repurposed as the protected registry.
 
-Design review: **PASS for planning**. Implementation approval: **PENDING Stage 2 closure and separate exact owner authorization**. No Stage 3 runtime claim is made.
+Design review: **PASS for planning**. Exact owner authorization is now **RECEIVED** for the bounded metadata/validation slice; implementation evidence is in [`stage-3-wp1-implementation-report-2026-11-29.md`](./stage-3-wp1-implementation-report-2026-11-29.md). Runtime activation, execution, promotion, watchdog work, and MemPalace authority remain unauthorized. No Stage 3 completion claim is made.
 
 ## Current validation/evidence boundary
 

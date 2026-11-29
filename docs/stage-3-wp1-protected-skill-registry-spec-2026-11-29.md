@@ -2,7 +2,7 @@
 
 ## Status
 
-**Design reviewed and prepared; implementation not started.** This specification translates origin blueprint sections 3.2–3.5 into a bounded Ryze design. It does not enable autonomous skill mutation, dynamic code loading, automatic promotion, or production deployment.
+**Design reviewed; bounded metadata/validation implementation authorized.** This specification translates origin blueprint sections 3.2–3.5 into a bounded Ryze design. It does not enable autonomous skill mutation, dynamic code loading, automatic promotion, or production deployment.
 
 Stage 2 remains active/not complete until the target-Windows one-day retention evidence is closed or explicitly owner-deferred.
 
@@ -132,6 +132,6 @@ The WP-1 implementation gate requires:
 ## 8. Current approval state
 
 - Design review: **PASS — owner-directed planning/design review**.
-- Implementation: **NOT STARTED**.
-- Individual implementation approval: **PENDING Stage 2 closure and a separate exact implementation approval**.
-- Stage 2 retention gate: **OPEN**.
+- Implementation: **BOUNDED SLICE IN PROGRESS / REPORT PREPARED**.
+- Individual implementation approval: **AUTHORIZED for the exact metadata/validation boundary; runtime activation remains unauthorized**.
+- Stage 2 retention gate: **OWNER-DEFERRED / OPEN, not passed**.

@@ -393,13 +393,13 @@ The generated-summary fixes were bounded intent recognition, same-chat source re
 
 ### Stage 3 transition and WP-1
 
-The Stage 3 transition procedure and separate design checkpoint are prepared. WP-1 Protected Skill Registry has been reviewed at design level, but implementation has **not started**. The detailed design is `docs/stage-3-wp1-protected-skill-registry-spec-2026-11-29.md`; the initial implementation plan and task breakdown is `docs/stage-3-wp1-implementation-plan-2026-11-29.md`.
+The Stage 3 transition procedure and separate design checkpoint are prepared. The owner has authorized and the repository has implemented the bounded WP-1 metadata/validation slice; runtime activation remains unauthorized. The detailed design is `docs/stage-3-wp1-protected-skill-registry-spec-2026-11-29.md`; the implementation plan is `docs/stage-3-wp1-implementation-plan-2026-11-29.md`; and evidence is `docs/stage-3-wp1-implementation-report-2026-11-29.md`.
 
 The safe future implementation slice is an owner-scoped, SQLite-authoritative registry schema/migration, fail-closed lifecycle and permission validation, read-only inspection, and fixture-only tests. It must not load arbitrary code, mutate its own record, promote a revision, install a watchdog, or change live MemPalace behavior. The existing `ryze_skills` XP/domain table remains separate and is not repurposed.
 
 The requested eight-repository Stage 3 research is recorded in `docs/stage-3-research-architectural-enhancement-2026-11-29.md`. Its recommendation is no wholesale integration: adapt SkillOpt, promptfoo/Inspect evaluation patterns, and possibly WinSW as a process-host boundary; study the other orchestration runtimes without creating a parallel authority.
 
-Implementation approval remains pending Stage 2 closure and separate exact owner authorization. Stage 3 runtime work is not started.
+Implementation approval for the bounded slice is complete; Stage 3 runtime work beyond metadata/validation is not started and remains separately gated.
 
 ### Safety boundaries
 
@@ -407,4 +407,13 @@ SQLite remains authoritative. MemPalace is optional, rebuildable, disabled by de
 
 ### Exact next gate
 
-The retention gate has now been explicitly owner-deferred, without being passed. The next exact gate is separate owner authorization for the bounded WP-1 registry slice described in `docs/stage-3-wp1-implementation-authorization-2026-11-29.md`. This documentation checkpoint does not start Stage 3 runtime execution and does not authorize production MemPalace projection.
+The retention gate has now been explicitly owner-deferred, without being passed. The bounded WP-1 metadata/validation slice is authorized and implemented; the next exact gate is review of `docs/stage-3-wp1-implementation-report-2026-11-29.md`. This checkpoint does not authorize Stage 3 runtime execution or production MemPalace projection.
+
+
+## WP-1 implementation checkpoint — 29 November 2026
+
+The owner explicitly authorized the exact bounded scope in `docs/stage-3-wp1-implementation-authorization-2026-11-29.md`. The first implementation slice added a separate SQLite-authoritative protected registry migration/table, immutable metadata contracts, fail-closed lifecycle and approval validators, owner-scoped read-only inspection, metadata-only API boundary labels, redacted export support, and fixture-only tests. The existing `ryze_skills` XP/domain table remains separate and unchanged.
+
+Repository evidence is recorded in `docs/stage-3-wp1-implementation-report-2026-11-29.md`: focused WP-1 tests passed 6 tests; full Vitest passed 30 files/110 tests; `pnpm run check` passed; `pnpm run build:local` passed with the existing non-fatal chunk warning; temporary SQLite migration compatibility passed; and `git diff --check` passed.
+
+This checkpoint does not claim target-Windows acceptance, Stage 2 closure, Stage 3 completion, executable skill loading, promotion, watchdog work, MemPalace activation, derived search, provider writes, automatic capture, or production-data testing. The next decision is review of this bounded slice; any activation, execution, deployment, watchdog, or MemPalace integration requires separate authorization.

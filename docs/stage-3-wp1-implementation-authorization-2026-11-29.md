@@ -1,10 +1,10 @@
 # Stage 3 WP-1 implementation authorization boundary
 
 **Date prepared:** 29 November 2026  
-**Status:** Awaiting separate exact owner authorization  
+**Status:** AUTHORIZED — exact owner authorization received
 **Stage 2 retention:** Owner-deferred, not passed; Stage 2 remains active/not complete
 
-This document defines the exact scope for the first WP-1 implementation slice. It is an authorization proposal, not an authorization by itself.
+This document defines the exact scope for the first WP-1 implementation slice. The owner authorized this exact scope and its exclusions in the current conversation. Implementation evidence is recorded in [`stage-3-wp1-implementation-report-2026-11-29.md`](./stage-3-wp1-implementation-report-2026-11-29.md).
 
 ## Proposed authorized scope
 
@@ -51,7 +51,7 @@ The authorized slice must finish with:
 
 ## Authorization decision
 
-Owner decision required in a separate explicit message:
+Owner decision recorded in a separate explicit message:
 
 ```text
 Authorize WP-1 implementation scope exactly as specified in
@@ -59,4 +59,4 @@ Authorize WP-1 implementation scope exactly as specified in
 including the exclusions and evidence requirements.
 ```
 
-Until that exact decision is received, the repository remains at **WP-1 design/preparation only**.
+That exact decision was received; the repository may proceed with the bounded WP-1 metadata/validation implementation only. The repository remains at **WP-1 runtime activation not authorized**.

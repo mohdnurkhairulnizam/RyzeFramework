@@ -439,3 +439,12 @@ If the worker is paused, select **Resume** and send a new test message. If the w
 ## Provider fault self-test
 
 In **Settings**, select **Run provider fault self-test**. Ryze locally simulates timeout, HTTP 429/rate-limit, provider refusal, and malformed-response cases. Use **Copy** to copy the report for support. This check does not contact FreeLLMAPI, read API keys, change `.env`, send Telegram messages, or prove live-provider behavior.
+
+
+## WP-1 Protected Skill Registry inspection
+
+The authorized first WP-1 slice is metadata and validation only. The protected registry is SQLite-authoritative and separate from the existing `ryze_skills` XP/domain table. The owner-authenticated `ryze.skillRegistryInspection` query exposes only owner-scoped metadata and labels every response `metadataOnly`, `executable: false`, and `promotionEnabled: false`. It has no mutation, execution, promotion, watchdog, or MemPalace authority.
+
+For a local authenticated dashboard session, inspect the route through the application's tRPC client or the browser network panel. A normal empty result is expected until a future owner-controlled registry preparation flow exists. Do not insert records into a live database for this checkpoint. Fixture tests are the accepted evidence and reach `validated` only; no skill is activated or executed.
+
+WP-1 validation evidence is recorded in `docs/stage-3-wp1-implementation-report-2026-11-29.md`. Stage 2 remains active/not complete because automatic retention is owner-deferred, not passed. Any future activation, executable loading, promotion, deployment, watchdog, or MemPalace integration requires separate authorization.

@@ -28,6 +28,8 @@ import {
   updateRyzeIdentity,
   createSystemMemory,
   listSystemMemory,
+  listSkillRegistryRevisions,
+  getSkillRegistryRevision,
 } from "../db";
 import { storagePut } from "../storage";
 import { deleteUserFile } from "../fileRetention";
@@ -342,6 +344,23 @@ export async function runOpenCodeChat(
 
 export const ryzeRouter = router({
   dashboard: protectedProcedure.query(({ ctx }) => getDashboard(ctx.user.id)),
+  skillRegistryInspection: protectedProcedure
+    .input(z.object({ skillId: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80).optional(), revisionId: z.string().trim().max(160).optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const records = input?.revisionId
+        ? await getSkillRegistryRevision(ctx.user.id, input.revisionId)
+        : await listSkillRegistryRevisions(ctx.user.id, input?.skillId);
+      return {
+        boundary: {
+          metadataOnly: true,
+          executable: false,
+          promotionEnabled: false,
+          sqliteAuthoritative: true,
+          mempalaceAuthority: false,
+        },
+        records: Array.isArray(records) ? records : records ? [records] : [],
+      };
+    }),
   integrationStatus: protectedProcedure.query(() => getIntegrationStatus()),
   configureFreeLlmApi: protectedProcedure
     .input(z.object({

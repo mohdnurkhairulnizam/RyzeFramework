@@ -10,6 +10,7 @@ export type PortableExport = {
   identityRevisions?: unknown[];
   systemMemory?: unknown[];
   skills: unknown[];
+  skillRegistry?: unknown[];
   files: unknown[];
   localization: {
     runtime: "Python 3.10+ or Node 20+";

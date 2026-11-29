@@ -24,6 +24,7 @@ import {
   ryzeIdentityRevisions,
   ryzeSystemMemory,
   ryzeMemoryProjectionOutbox,
+  ryzeSkillRegistryRevisions,
   type User,
   users,
 } from "../drizzle/schema";
@@ -32,6 +33,7 @@ import { buildPortableExport } from "./ryzeExport";
 import { filterOwnedRecords, requireOwnedRecord } from "./ryzeOwnership";
 import { FILE_RETENTION_MS } from "../shared/fileRetention";
 import { ensureStage2SchemaCompatibility } from "./stage2SchemaCompatibility";
+import { redactSkillRegistryRevision, type SkillRegistryRevision } from "./skillRegistry";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _sqlite: Database.Database | null = null;
@@ -615,6 +617,44 @@ export async function awardSkill(userId: number, domain: string, success: boolea
   await db.update(ryzeSkills).set({ xp, level: 1 + Math.floor(xp / 100), successCount: existing[0].successCount + (success ? 1 : 0), failCount: existing[0].failCount + (success ? 0 : 1), updatedAt: new Date() }).where(eq(ryzeSkills.id, existing[0].id));
 }
 
+function parseRegistryJson<T>(value: string, field: string, fallback: T): T {
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    throw new Error(`Protected skill registry ${field} is malformed; inspection failed closed.`);
+  }
+}
+
+function toSkillRegistryRevision(row: typeof ryzeSkillRegistryRevisions.$inferSelect): SkillRegistryRevision {
+  return {
+    ...row,
+    permissions: parseRegistryJson(row.permissions, "permissions", [] as SkillRegistryRevision["permissions"]),
+    dependencies: parseRegistryJson(row.dependencies, "dependencies", [] as string[]),
+    inputContract: parseRegistryJson(row.inputContract, "inputContract", {}),
+    outputContract: parseRegistryJson(row.outputContract, "outputContract", {}),
+  };
+}
+
+export async function listSkillRegistryRevisions(userId: number, skillId?: string) {
+  const db = await requireDb();
+  const filters = [eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`)];
+  if (skillId) filters.push(eq(ryzeSkillRegistryRevisions.skillId, skillId));
+  const rows = await db.select().from(ryzeSkillRegistryRevisions)
+    .where(and(...filters))
+    .orderBy(desc(ryzeSkillRegistryRevisions.updatedAt), desc(ryzeSkillRegistryRevisions.createdAt));
+  return rows.map(row => redactSkillRegistryRevision(toSkillRegistryRevision(row)));
+}
+
+export async function getSkillRegistryRevision(userId: number, revisionId: string) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.id, revisionId),
+    eq(ryzeSkillRegistryRevisions.userId, userId),
+    eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+  )).limit(1);
+  return row ? redactSkillRegistryRevision(toSkillRegistryRevision(row)) : null;
+}
+
 export async function saveFileMetadata(userId: number, input: { taskId?: string; storageKey: string; originalName: string; mimeType: string; byteSize: number; category: string; source: "upload" | "generated"; telegramOrigin?: { chatId: string; senderId: string; messageId: string }; sourceFileId?: string; sourceContentHash?: string; generatorLabel?: string }) {
   const db = await requireDb();
   const id = `file_${nanoid(14)}`;
@@ -746,7 +786,7 @@ export function scopeDashboardData<
   };
 }
 
-export function buildUserScopedExport(userId: number, dashboard: any, stage2?: { identity?: unknown; identityRevisions?: unknown[]; systemMemory?: unknown[] }) {
+export function buildUserScopedExport(userId: number, dashboard: any, stage2?: { identity?: unknown; identityRevisions?: unknown[]; systemMemory?: unknown[]; skillRegistry?: unknown[] }) {
   const scoped = scopeDashboardData(userId, dashboard);
   return buildPortableExport({
     settings: scoped.settings,
@@ -758,15 +798,16 @@ export function buildUserScopedExport(userId: number, dashboard: any, stage2?: {
     identityRevisions: stage2?.identityRevisions,
     systemMemory: stage2?.systemMemory,
     skills: scoped.skills,
+    skillRegistry: stage2?.skillRegistry ?? [],
     files: scoped.files,
   });
 }
 
 export async function exportUserSandbox(userId: number) {
-  const [dashboard, identity, identityRevisions, systemMemory] = await Promise.all([
-    getDashboard(userId), ensureRyzeIdentity(userId), listIdentityRevisions(userId), listSystemMemory(userId),
+  const [dashboard, identity, identityRevisions, systemMemory, skillRegistry] = await Promise.all([
+    getDashboard(userId), ensureRyzeIdentity(userId), listIdentityRevisions(userId), listSystemMemory(userId), listSkillRegistryRevisions(userId),
   ]);
-  return buildUserScopedExport(userId, dashboard, { identity, identityRevisions, systemMemory });
+  return buildUserScopedExport(userId, dashboard, { identity, identityRevisions, systemMemory, skillRegistry });
 }
 
 export async function upsertWorkerHeartbeat(userId: number, input: {

@@ -77,4 +77,4 @@ Every Stage 3 work package must distinguish repository tests, synthetic tests, d
 
 The requested eight-repository Stage 3 research is recorded in [`stage-3-research-architectural-enhancement-2026-11-29.md`](./stage-3-research-architectural-enhancement-2026-11-29.md). Its recommendation is to preserve Ryze's existing execution and authority boundaries, adapt only selected evaluation, skill-proposal, process-supervision, and orchestration patterns, and implement WP-1 metadata/validation first. The report does not authorize dependency installation or Stage 3 runtime activation.
 
-**Current transition status:** Stage 3 readiness prepared; retention evidence owner-deferred; WP-1 implementation requires separate exact authorization and remains not started.
+**Current transition status:** Stage 3 readiness prepared; retention evidence owner-deferred; the exact WP-1 metadata/validation slice is authorized and implemented with report pending review. Stage 3 runtime activation remains not started and unauthorized.

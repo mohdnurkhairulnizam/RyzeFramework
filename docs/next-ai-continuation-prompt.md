@@ -70,7 +70,7 @@ Preserve the distinction between independently run sandbox evidence, owner-repor
 - Disposable deletion reconciliation: **PASS** after explicit approval; deleted `fixture-1`, retained `fixture-2`.
 - Final repository validation on the pushed head: `pnpm run check` PASS, 26 test files/87 tests PASS, `pnpm run build:local` PASS, `git diff --check` PASS.
 - Live or production projection: **NOT APPROVED and NOT PERFORMED**.
-- Stage 3 WP-1 Protected Skill Registry: **design reviewed/prepared; implementation not started**. The bounded specification is `docs/stage-3-wp1-protected-skill-registry-spec-2026-11-29.md`. Do not activate autonomous mutation, dynamic code loading, automatic promotion, watchdogs, or unrestricted file creation.
+- Stage 3 WP-1 Protected Skill Registry: **bounded metadata/validation slice authorized and implemented; runtime activation not authorized**. The specification, authorization, and implementation report are `docs/stage-3-wp1-protected-skill-registry-spec-2026-11-29.md`, `docs/stage-3-wp1-implementation-authorization-2026-11-29.md`, and `docs/stage-3-wp1-implementation-report-2026-11-29.md`. Do not activate autonomous mutation, dynamic code loading, automatic promotion, watchdogs, or unrestricted file creation.
 
 ## Immediate next work
 
@@ -79,7 +79,7 @@ Preserve the distinction between independently run sandbox evidence, owner-repor
 3. If proposing controlled production projection, first produce a new exact dry-run manifest and request owner approval. Do not reuse the disposable canary approval.
 4. Before any live projection, add/verify health/status reporting, canonical SQLite fingerprint capture, export/restore evidence, resource limits, rollback/discard procedure, and fail-closed approval/hash checks required by the production gate.
 5. Preserve the remaining Stage 1 residuals and Stage 2 open items, including target-Windows automatic 30-day expiry verification. The narrow generated-summary capability is owner-reported PASS, but it is not general file creation.
-6. Treat Stage 3 runtime implementation and Stage 4 as future work unless separately authorized. WP-1 design preparation is not implementation authorization.
+6. Treat Stage 3 runtime activation and Stage 4 as future work unless separately authorized. The authorized WP-1 slice is limited to SQLite metadata, fail-closed validation, read-only inspection, redaction, and fixture evidence; it does not authorize execution or promotion.
 
 ## Validation and Git rules
 

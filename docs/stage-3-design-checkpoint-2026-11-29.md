@@ -2,7 +2,7 @@
 
 ## Decision recorded
 
-The owner directed proceeding with the Stage 3 transition procedure and approved this separate design checkpoint and work-package review. This records approval to **prepare and review the origin blueprint Stage 3 design**. It does not authorize implementation, autonomous skill mutation, watchdog installation, automatic rollback, unrestricted file creation, or any MemPalace authority change.
+The owner directed proceeding with the Stage 3 transition procedure and approved this separate design checkpoint and work-package review. This records approval to **prepare and review the origin blueprint Stage 3 design**. A later exact owner authorization now permits only the bounded WP-1 metadata/validation slice described in the authorization record. It does not authorize autonomous skill mutation, watchdog installation, automatic rollback, unrestricted file creation, or any MemPalace authority change.
 
 Stage 2 remains **active/not complete**. The owner explicitly deferred the target-Windows one-day retention evidence; that deferral is recorded as **OWNER-DEFERRED / OPEN**, not as a PASS. Design preparation may continue under this exception, but no Stage 2 closure is claimed.
 

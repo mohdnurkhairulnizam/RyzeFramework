@@ -169,6 +169,32 @@ export const ryzeSkills = sqliteTable("ryze_skills", {
   updatedAt: timestampMs("updatedAt"),
 }, (table) => [uniqueIndex("ryze_skills_user_domain_uq").on(table.userId, table.domain)]);
 
+export const ryzeSkillRegistryRevisions = sqliteTable("ryze_skill_registry_revisions", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  ownerScope: text("ownerScope").notNull(),
+  skillId: text("skillId").notNull(),
+  name: text("name").notNull(),
+  tier: text("tier", { enum: ["core", "evolving"] }).notNull(),
+  revision: text("revision").notNull(),
+  status: text("status", { enum: ["proposed", "prepared", "isolated", "validated", "approved", "active", "monitored", "rolled_back", "retired", "blocked", "disabled"] }).notNull().default("proposed"),
+  description: text("description").notNull(),
+  permissions: text("permissions").notNull().default("[]"),
+  dependencies: text("dependencies").notNull().default("[]"),
+  inputContract: text("inputContract").notNull().default("{}"),
+  outputContract: text("outputContract").notNull().default("{}"),
+  contentHash: text("contentHash").notNull(),
+  previousRevision: text("previousRevision"),
+  validationStatus: text("validationStatus", { enum: ["not-run", "passed", "failed", "expired"] }).notNull().default("not-run"),
+  validationEvidence: text("validationEvidence"),
+  ownerApprovalId: text("ownerApprovalId"),
+  ownerApprovalAt: integer("ownerApprovalAt", { mode: "timestamp_ms" }),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_skill_registry_owner_skill_revision_uq").on(table.userId, table.skillId, table.revision),
+]);
+
 export const ryzeFiles = sqliteTable("ryze_files", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
