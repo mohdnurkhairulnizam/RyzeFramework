@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "checkpoint": "stage-3-gates-2026-11-29",
+  "stage1": "PARTIAL_CLOSED_FOR_SEQUENCING",
+  "stage2": "ACTIVE_NOT_COMPLETE",
+  "gate1Retention": {
+    "status": "ONGOING",
+    "targetWindowsEvidence": "PENDING",
+    "memplaceMode": "disabled",
+    "derivedSearch": false
+  },
+  "gate2Wp2Windows": {
+    "status": "PENDING_EXTERNAL_EXECUTION",
+    "repositorySyntheticImplementation": "PASS",
+    "normalProfileAccessed": false,
+    "liveDatabaseAccessed": false,
+    "privateBackupAccessed": false,
+    "telegramSessionAccessed": false
+  },
+  "gate3EvidenceFreeze": {
+    "status": "PREPARED_PENDING_GATE1_AND_GATE2_EVIDENCE",
+    "sqliteAuthoritative": true
+  },
+  "gate4Wp3": {
+    "designReview": "PREPARED",
+    "implementation": "NOT_AUTHORIZED",
+    "watchdog": "OUT_OF_SCOPE",
+    "skillExecution": "OUT_OF_SCOPE",
+    "mempalaceAuthorityChange": "OUT_OF_SCOPE"
+  },
+  "sanitizedOnly": true
+}

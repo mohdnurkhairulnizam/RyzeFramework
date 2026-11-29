@@ -58,7 +58,10 @@ Define sanitized incident fields, diagnostic preservation limits, owner notifica
 
 - Planning approval: **OWNER-DIRECTED — approved for preparation and design review**.
 - WP-1 through WP-5 design review: **COMPLETE — individually reviewed at design level**.
-- WP-1 through WP-5 implementation approval: **PENDING Stage 2 closure and separate implementation authorization**.
+- WP-1 implementation approval: **AUTHORIZED; bounded metadata/validation slice complete**.
+- WP-2 implementation approval: **AUTHORIZED; repository/synthetic slice complete; disposable-Windows acceptance pending**.
+- WP-3 implementation approval: **PENDING; design/authorization review prepared, no implementation authorized**.
+- WP-4 through WP-5 implementation approval: **PENDING separate design and implementation authorization**.
 - Stage 3 start: **NOT STARTED**.
 - Stage 2 closure prerequisite: **target-Windows retention evidence OPEN**.
 

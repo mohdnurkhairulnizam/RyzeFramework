@@ -1,0 +1,51 @@
+# Stage 3 WP-3 implementation authorization boundary
+
+**Date:** 29 November 2026  
+**Status:** DESIGN REVIEW PREPARED; IMPLEMENTATION NOT AUTHORIZED  
+**Prerequisites:** Stage 2 retention test ongoing; WP-2 disposable-Windows acceptance pending; WP-3 design review prepared
+
+## Authorization decision
+
+This document records the exact scope proposed for owner authorization. It is not an implementation authorization. No WP-3 code, restore mutation, deployment mutation, or runtime activation may begin until the owner explicitly authorizes this exact boundary.
+
+## Proposed permitted repository scope
+
+If separately authorized, changes may be limited to:
+
+- New WP-3 deployment-plan/state validator and pure transition tests.
+- New synthetic manifest/revision fixtures under a dedicated test-only path.
+- New disposable-Windows validation wrapper under `scripts/windows/`.
+- Sanitized WP-3 evidence under `docs/evidence/`.
+- This design/authorization document, the handoff, transition-readiness record, and relevant implementation report.
+
+Existing restore/application/runtime files are read-only inspection targets unless a later authorization names them explicitly. No package-script widening is permitted by default.
+
+## Prohibited changes
+
+No changes to SQLite authority, live routers, MemPalace selection, derived search, skill execution, skill promotion, watchdogs, Telegram, OpenCode, FreeLLMAPI, normal-profile configuration, private backup handling, or production deployment are included.
+
+## Required evidence before completion
+
+- Focused WP-3 tests pass.
+- Full Vitest, TypeScript, local build, and `git diff --check` pass.
+- Valid and invalid manifest/revision fixtures are covered.
+- Failure injection proves no partial activation is accepted.
+- The prior known-good revision remains available after failed activation.
+- Disposable-Windows synthetic deployment/rollback evidence is supplied.
+- Pre/post SQLite checks remain unchanged for unrelated data.
+- Sanitized evidence proves no normal profile, private backup, live database, credentials, Telegram session, or provider runtime was accessed.
+- No skill was executed, promoted, or activated; no watchdog was installed.
+
+## Stop conditions
+
+Stop immediately if the requested work expands to live deployment, normal-profile mutation, restore of private data, automatic recovery, watchdog setup, skill execution, MemPalace enablement, derived search, broad file creation, shell access, or external delivery.
+
+## Owner authorization placeholder
+
+Required future decision:
+
+```text
+Authorize WP-3 implementation scope exactly as specified in
+ docs/stage-3-wp3-implementation-authorization-2026-11-29.md,
+ including the exclusions and evidence requirements.
+```

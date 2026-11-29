@@ -460,3 +460,18 @@ Validation passed: focused WP-2 tests **12/12**, full Vitest **31 files/123 test
 The source/deployment package and private runtime backup remain separate. No normal profile, private backup, live database, `.env`, Telegram session, production provider, restore mutation, skill execution, watchdog, or MemPalace behavior was accessed or changed. Restore application and rollback mutation are explicitly deferred to WP-3.
 
 **WP-2 classification:** implementation **COMPLETE for the authorized repository/synthetic scope**; disposable-Windows acceptance pending. **Next step:** review and prepare the bounded WP-3 Controlled Deployment and Rollback design/authorization package. Do not implement WP-3 from this checkpoint. Stage 1 remains **PARTIAL**, Stage 2 remains **ACTIVE / NOT COMPLETE** with automatic retention **OWNER-DEFERRED / OPEN**, and origin Stage 3 runtime activation remains **NOT STARTED / UNAUTHORIZED**.
+
+
+## Gate closure checkpoint — 29 November 2026
+
+The owner directed four bounded actions: keep Gate 1 retention testing ongoing; proceed with Gate 2 WP-2 disposable-Windows acceptance; update and freeze the Stage 2/WP-2 evidence records; and prepare the WP-3 design/authorization review.
+
+Gate 1 remains **ONGOING / OPEN**. The one-day disposable-Windows retention test has not produced final expiry, sweep, current-file, and post-test SQLite evidence in this sandbox. No PASS is claimed.
+
+Gate 2 is **PENDING EXTERNAL EXECUTION**. WP-2 repository/synthetic implementation remains complete and the exact PowerShell command is documented in `stage-3-wp2-implementation-authorization-2026-11-29.md`; the target-Windows validator has not been run from this Linux sandbox. No Windows PASS is claimed.
+
+Gate 3 evidence synchronization is prepared in `stage-2-signoff-matrix-2026-11-29.md`, `stage-3-transition-readiness-2026-11-29.md`, and `evidence/stage-3-gates-checkpoint-2026-11-29.json`. Final baseline freeze remains pending Gate 1 and Gate 2 evidence.
+
+Gate 4 WP-3 design/authorization review is prepared in `stage-3-wp3-design-review-2026-11-29.md` and `stage-3-wp3-implementation-authorization-2026-11-29.md`. WP-3 implementation is **NOT AUTHORIZED**. Restore mutation, deployment mutation, skill execution/promotion, watchdog installation, MemPalace activation, derived search, and normal-profile changes remain excluded.
+
+SQLite remains authoritative; `RYZE_MEMPALACE_MODE=disabled` and `RYZE_MEMPALACE_SEARCH_DERIVED=false` remain the safe defaults. Stage 1 remains PARTIAL; Stage 2 remains ACTIVE / NOT COMPLETE; origin Stage 3 runtime activation remains NOT STARTED / UNAUTHORIZED.
