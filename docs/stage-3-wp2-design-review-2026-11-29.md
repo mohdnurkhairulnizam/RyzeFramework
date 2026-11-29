@@ -1,7 +1,7 @@
 # Stage 3 WP-2 design-package review — Configuration and Backup Separation
 
 **Date:** 29 November 2026  
-**Review status:** Design reviewed; implementation authorization pending  
+**Review status:** Exact implementation-authorization package prepared; owner approval pending
 **Prerequisite status:** WP-1 bounded metadata/validation slice complete; Stage 2 remains ACTIVE / NOT COMPLETE
 
 ## Package under review
@@ -34,7 +34,7 @@ The package is intended to separate application code, reviewed skill definitions
 
 ## Gaps before implementation authorization
 
-The current design is not sufficiently exact for implementation approval. A WP-2 implementation package must first define:
+The initial design was not sufficiently exact for implementation approval. The required details are now specified in [`stage-3-wp2-implementation-authorization-2026-11-29.md`](./stage-3-wp2-implementation-authorization-2026-11-29.md), including:
 
 - The precise repository files/components allowed to change.
 - The authoritative directory ownership map for application code, skill metadata, mutable configuration, runtime state, logs, and backups on Windows.
@@ -61,9 +61,9 @@ The package must not include skill execution, activation, promotion, rollback ap
 
 ## Readiness decision
 
-**Design review result: CONDITIONAL PASS for further design refinement; NOT READY for implementation authorization.**
+**Design review result: PASS for authorization-package preparation; implementation authorization remains pending.**
 
-The next exact action is to prepare a WP-2 implementation-authorization document and acceptance matrix covering the gaps above. No WP-2 code changes should begin until that exact scope receives explicit owner authorization.
+The exact WP-2 implementation-authorization document and acceptance matrix are now prepared. No WP-2 code changes should begin until the owner explicitly authorizes that exact scope.
 
 ## Preserved status and safety boundaries
 
