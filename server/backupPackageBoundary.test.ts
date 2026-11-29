@@ -51,6 +51,11 @@ describe("WP-2 source-package boundary", () => {
     expect(JSON.parse(serializeBackupPackageEvidence(result))).toEqual(result);
   });
 
+  it("allows source-code references without treating them as literal secrets", async () => {
+    const root = await makePackage({ "source.ts": "const key = Read-DotEnvValue;\nconst handler = protectedProcedure;\n" });
+    expect((await validateSourcePackage(root)).reasonCode).toBe("validated");
+  });
+
   it("fails closed for a missing or malformed manifest", async () => {
     const missing = await mkdtemp(path.join(os.tmpdir(), "ryze-wp2-missing-"));
     roots.push(missing);

@@ -85,7 +85,7 @@ const forbiddenPathPatterns = [
   /(^|\/)(?:credentials?|secrets?|tokens?|api[-_]?keys?)(?:\.[^/]*)?$/i,
 ];
 
-const secretLiteralPattern = /(?:api[-_]?key|access[-_]?token|password|secret|private[-_]?key)\s*[:=]\s*["']?[A-Za-z0-9+/=_-]{16,}/i;
+const secretLiteralPattern = /(?:api[-_]?key|access[-_]?token|password|secret|private[-_]?key)\s*=\s*(?:"[^"\r\n]{16,}"|'[^'\r\n]{16,}'|[A-Za-z0-9+/=_-]{16,})|(?:api[-_]?key|access[-_]?token|password|secret|private[-_]?key)\s*:\s*(?:"[^"\r\n]{16,}"|'[^'\r\n]{16,}')/i;
 const sourceRevisionPattern = /^[0-9a-f]{40}$/;
 const packageIdPattern = /^[a-z0-9][a-z0-9-]{2,120}$/;
 const sha256Pattern = /^[0-9a-f]{64}$/;
