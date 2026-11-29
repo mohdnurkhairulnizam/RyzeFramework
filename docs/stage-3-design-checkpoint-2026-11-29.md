@@ -62,7 +62,7 @@ Define sanitized incident fields, diagnostic preservation limits, owner notifica
 - WP-2 implementation approval: **AUTHORIZED; repository/synthetic slice complete; disposable source-package validation PASS — owner-reported for exact WinPathFix1 package**.
 - WP-3 implementation approval: **PENDING; design/authorization review prepared, no implementation authorized**.
 - WP-4 through WP-5 implementation approval: **PENDING separate design and implementation authorization**.
-- Stage 3 start: **NOT STARTED**.
+- Stage 3 planning: **PROCEEDING BY OWNER DIRECTION**; runtime activation remains **NOT STARTED**.
 - Stage 2 closure prerequisite: **target-Windows retention evidence OPEN**.
 
 The disposable synthetic-profile procedure is [`stage-3-disposable-synthetic-profile-guide-2026-11-29.md`](./stage-3-disposable-synthetic-profile-guide-2026-11-29.md). It requires a disposable VM or separate Windows profile, uses `RYZE_MEMPALACE_MODE=disabled`, forbids real credentials and production data, and starts with a read-only SQLite baseline.

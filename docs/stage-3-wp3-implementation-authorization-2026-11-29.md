@@ -2,11 +2,11 @@
 
 **Date:** 29 November 2026  
 **Status:** DESIGN REVIEW PREPARED; IMPLEMENTATION NOT AUTHORIZED  
-**Prerequisites:** Stage 2 retention test ongoing; WP-2 disposable-Windows acceptance pending; WP-3 design review prepared
+**Prerequisites/status:** Stage 2 retention remains ONGOING / OPEN; WP-2 disposable source-package validation is PASS — owner-reported for `RyzeFramework-Windows-WP2-20261129-42abb84-WinPathFix1.zip` (SHA-256 `df26a5912d377f0b1263ee2e27e7eef7553ccd046a7fc486c1861efcf614a50d`); WP-3 design review prepared
 
 ## Authorization decision
 
-This document records the exact scope proposed for owner authorization. It is not an implementation authorization. No WP-3 code, restore mutation, deployment mutation, or runtime activation may begin until the owner explicitly authorizes this exact boundary.
+This document records the exact scope proposed for owner authorization. It is not an implementation authorization. The owner's direction to proceed with Stage 3 is recorded as permission to continue planning only; no WP-3 code, restore mutation, deployment mutation, or runtime activation may begin until the owner explicitly authorizes this exact boundary.
 
 ## Proposed permitted repository scope
 

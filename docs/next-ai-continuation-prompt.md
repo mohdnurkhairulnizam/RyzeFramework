@@ -58,7 +58,7 @@ Preserve the distinction between independently run sandbox evidence, owner-repor
 ## Current gate status at this checkpoint
 
 - Stage 1: **PARTIAL — closed for sequencing, not complete**. Preserve its original criteria and historical self-test.
-- Stage 2: **ACTIVE / NOT COMPLETE**. Gate 1 retention is **ONGOING / OPEN**. Gate 2 WP-2 repository/synthetic implementation and disposable source-package validation are **PASS**; the target-Windows result is owner-reported for `RyzeFramework-Windows-WP2-20261129-42abb84-WinPathFix1.zip`, SHA-256 `df26a5912d377f0b1263ee2e27e7eef7553ccd046a7fc486c1861efcf614a50d`, with `validation=PASS`, `reasonCode=validated`, 317 entries, and zero forbidden, unlisted, or hash mismatches. This is limited to the exact disposable package; it does not close Stage 2. Gate 3 evidence is synchronized/prepared but the baseline is not frozen pending Gate 1. Gate 4 WP-3 design/authorization review is prepared; WP-3 implementation remains **NOT AUTHORIZED**.
+- Stage 2: **ACTIVE / NOT COMPLETE**. Gate 1 retention is **ONGOING / OPEN**. Gate 2 WP-2 repository/synthetic implementation and disposable source-package validation are **PASS**; the target-Windows result is owner-reported for `RyzeFramework-Windows-WP2-20261129-42abb84-WinPathFix1.zip`, SHA-256 `df26a5912d377f0b1263ee2e27e7eef7553ccd046a7fc486c1861efcf614a50d`, with `validation=PASS`, `reasonCode=validated`, 317 entries, and zero forbidden, unlisted, or hash mismatches. This is limited to the exact disposable package; it does not close Stage 2. Gate 3 evidence is synchronized/prepared but the baseline is not frozen pending Gate 1. Stage 3 planning may proceed by owner direction; WP-3 implementation remains **NOT AUTHORIZED** pending exact owner authorization.
 - MemPalace Gate 0 architecture review: **PASS**.
 - MemPalace Gate 1 provider-neutral contract harness: **PASS**.
 - Linux pinned MemPalace MCP replay: **PASS**.
@@ -74,10 +74,10 @@ Preserve the distinction between independently run sandbox evidence, owner-repor
 
 ## Current bounded next work
 
-1. Do not repeat the WP-2 package validation unless new contradictory evidence appears; the exact owner-reported Windows PASS is recorded in the report and evidence JSON.
+1. Continue Stage 3 planning/readiness as directed by the owner; WP-2 validation is accepted and does not need another retry absent contradictory evidence.
 2. Keep Gate 1 retention **ONGOING / OPEN** and Stage 2 **ACTIVE / NOT COMPLETE**. Do not freeze the Stage 2 baseline or claim retention PASS based on WP-2 package acceptance.
-3. Keep WP-3 implementation unauthorized. Do not perform restore/deployment mutation or begin WP-3 code without separate exact owner authorization after review of `docs/stage-3-wp3-design-review-2026-11-29.md` and `docs/stage-3-wp3-implementation-authorization-2026-11-29.md`.
-4. Keep live routers SQLite-only and MemPalace disabled by default. Do not reuse prior production or disposable approvals for a new projection.
+3. The owner’s broad Stage 3 direction is not WP-3 implementation authorization. Obtain separate exact authorization before adding WP-3 code or performing any deployment/restore mutation; the updated design and authorization boundary are `docs/stage-3-wp3-design-review-2026-11-29.md` and `docs/stage-3-wp3-implementation-authorization-2026-11-29.md`.
+4. Keep Stage 3 runtime activation not started, live routers SQLite-only, and MemPalace disabled by default. Do not reuse prior production or disposable approvals for a new projection.
 
 ## Validation and Git rules
 

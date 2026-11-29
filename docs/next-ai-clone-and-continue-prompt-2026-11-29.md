@@ -49,14 +49,14 @@ Preserve the distinction between repository/sandbox evidence, owner-reported dis
 - Accepted package: `RyzeFramework-Windows-WP2-20261129-42abb84-WinPathFix1.zip`; SHA-256 `df26a5912d377f0b1263ee2e27e7eef7553ccd046a7fc486c1861efcf614a50d`; package ID `ryze-stage3-wp2-source-20261129-42abb84-winpathfix1`; source revision `42abb8418b21bb144abaa74c730e2756e1a7771c`.
 - Owner supplied Windows PowerShell 5.1 output: `validation=PASS`, `reasonCode=validated`, 317 entries, zero forbidden/unlisted/hash mismatches; mutation, normal-profile, live-database, private-backup and Telegram-session access all false; MemPalace disabled; temporary workspace cleaned.
 - Gate 2 WP-2 disposable package validation is **PASS for this exact package and scope**. Gate 1 retention remains **ONGOING / OPEN**; Stage 2 is **ACTIVE / NOT COMPLETE**; Gate 3 evidence is prepared but the baseline is not frozen pending Gate 1.
-- Gate 4 WP-3 design and authorization review is prepared. WP-3 implementation is **not authorized**.
+- Gate 4 WP-3 design and authorization review is prepared and updated for the accepted WP-2 Windows result. The owner has directed Stage 3 planning to proceed, but WP-3 implementation is **not authorized** pending separate exact authorization.
 - SQLite remains authoritative. MemPalace is optional/rebuildable, `RYZE_MEMPALACE_MODE=disabled`, and `RYZE_MEMPALACE_SEARCH_DERIVED=false`.
 
 ## Current continuation boundary
 
 No further WP-2 Windows rerun is pending for this exact package. Preserve the owner-reported result as bounded evidence only; do not ask for or use private data, live databases, credentials, `.env` files, Telegram sessions, backups, or private memory content.
 
-Keep Gate 1 separate and **ONGOING / OPEN**; do not close Stage 2 or freeze the baseline from this package result. Do not begin WP-3 implementation without separate exact owner authorization. SQLite remains authoritative, MemPalace stays disabled by default, and WP-3 remains unimplemented.
+Continue Stage 3 planning as directed, but keep Gate 1 **ONGOING / OPEN**, Stage 2 **ACTIVE / NOT COMPLETE**, and the baseline unfrozen. The broad Stage 3 direction does not authorize WP-3 code; obtain separate exact authorization before implementation or deployment/restore mutation. Stage 3 runtime activation remains not started. SQLite remains authoritative and MemPalace stays disabled by default.
 
 For code changes, run:
 
