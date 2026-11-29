@@ -1,0 +1,12 @@
+[
+  {
+    "path": "app/README.txt",
+    "bytes": 46,
+    "sha256": "5d1b66edf4164d5c96dfac1a4e7c2cd886c1913a4a93190bd047c0c86ec4fd90"
+  },
+  {
+    "path": "app/release.txt",
+    "bytes": 46,
+    "sha256": "bec3f1a1238f7d811b36a9facb8405b47788c60bde3c6fbaa915d9c60a9730f4"
+  }
+]

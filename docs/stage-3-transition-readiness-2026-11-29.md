@@ -4,7 +4,7 @@
 
 **Stage 3 planning may proceed by owner direction; runtime activation is not started.** Origin blueprint Stage 3 cannot be declared complete because Stage 2 is not formally closed. The generated-summary benchmark is **PASS, owner-reported**. The disposable target-Windows file-retention test using `RYZE_FILE_RETENTION_DAYS=1` remains **ONGOING / OPEN**; it is not a PASS. WP-2 disposable source-package validation is **PASS — owner-reported** for the exact WinPathFix1 package; that result does not close retention or Stage 2.
 
-This document prepares the transition; it does not authorize Stage 3 implementation, autonomous skill mutation, a watchdog, automatic rollback, unrestricted file creation, or any change to MemPalace authority.
+This document prepares the transition; it does not authorize Stage 3 implementation beyond the separately exact-authorized bounded WP-3 repository/synthetic scope. It does not authorize runtime activation, autonomous skill mutation, a watchdog, production/normal-profile deployment, live restore mutation, unrestricted file creation, or any change to MemPalace authority.
 
 ## Stage 2 exit gate
 
@@ -17,7 +17,7 @@ This document prepares the transition; it does not authorize Stage 3 implementat
 | Ongoing projection policy | Defined, activation not authorized | Any future window requires fresh exact approval |
 | Automatic file expiry | ONGOING / OPEN | One-day disposable Windows test, restart sweep, current-file retention check, final SQLite integrity/count/fingerprint |
 
-Stage 3 planning proceeds under the recorded owner-deferred/open Gate 1 exception and the latest owner direction. This does not close Gate 1, Stage 2, or authorize WP-3 implementation; the Stage 2 baseline remains unfrozen.
+Stage 3 planning proceeds under the recorded owner-deferred/open Gate 1 exception and the latest owner direction. The owner separately authorized the exact bounded WP-3 repository/synthetic scope in [`stage-3-wp3-implementation-authorization-2026-11-29.md`](./stage-3-wp3-implementation-authorization-2026-11-29.md). Neither direction closes Gate 1 or Stage 2, freezes the Stage 2 baseline, or authorizes runtime activation.
 
 ## Origin blueprint Stage 3 scope
 
@@ -77,4 +77,4 @@ Every Stage 3 work package must distinguish repository tests, synthetic tests, d
 
 The requested eight-repository Stage 3 research is recorded in [`stage-3-research-architectural-enhancement-2026-11-29.md`](./stage-3-research-architectural-enhancement-2026-11-29.md). Its recommendation is to preserve Ryze's existing execution and authority boundaries, adapt only selected evaluation, skill-proposal, process-supervision, and orchestration patterns, and implement WP-1 metadata/validation first. The report does not authorize dependency installation or Stage 3 runtime activation.
 
-**Current transition status:** Stage 3 planning is proceeding under owner direction; runtime activation is **NOT STARTED**. The disposable-Windows retention test is **ONGOING / OPEN** and Stage 2 remains **ACTIVE / NOT COMPLETE**. WP-1 is complete. WP-2 implementation is complete for its authorized repository/synthetic scope, and disposable source-package validation is **PASS — owner-reported** for the exact `WinPathFix1` ZIP recorded in the WP-2 report and gate checkpoint. This bounded package acceptance does not close Gate 1 or freeze the Stage 2 baseline. The WP-3 Controlled Deployment and Rollback design/authorization review is prepared; its implementation remains **NOT AUTHORIZED** pending separate exact owner authorization under `stage-3-wp3-implementation-authorization-2026-11-29.md`.
+**Current transition status:** Stage 3 planning is proceeding under owner direction; runtime activation is **NOT STARTED / UNAUTHORIZED**. The disposable-Windows retention test is **ONGOING / OPEN** and Stage 2 remains **ACTIVE / NOT COMPLETE**. WP-1 is complete. WP-2 implementation is complete for its authorized repository/synthetic scope, and disposable source-package validation is **PASS — owner-reported** for the exact `WinPathFix1` ZIP recorded in the WP-2 report and gate checkpoint. This bounded package acceptance does not close Gate 1 or freeze the Stage 2 baseline. The owner has separately authorized WP-3's bounded repository/synthetic implementation scope; sandbox implementation checks and the pending target-Windows evidence are recorded in [`stage-3-wp3-implementation-report-2026-11-29.md`](./stage-3-wp3-implementation-report-2026-11-29.md). No runtime deployment/restore mutation has occurred or been authorized.
