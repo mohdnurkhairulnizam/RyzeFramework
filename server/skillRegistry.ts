@@ -69,6 +69,11 @@ const SKILL_ID = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/;
 const SHA256 = /^[a-f0-9]{64}$/i;
 const REVISION = /^(?:[1-9]\d*|v?[1-9]\d*(?:\.\d+){0,2})$/i;
 const SAFE_EVIDENCE = /^[a-zA-Z0-9._:/-]+$/;
+const FORBIDDEN_METADATA_KEYS = new Set([
+  "apiKey", "apikey", "authorization", "credential", "credentials", "database", "db", "exec", "executable",
+  "fileBytes", "password", "payload", "private", "script", "secret", "session", "shell", "sql", "stderr",
+  "stdin", "stdout", "token", "tool", "command", "code", "telegramSession",
+]);
 
 function jsonEqual(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right);
@@ -82,6 +87,35 @@ function stringArray(value: unknown, maxItems: number, maxItemLength: number) {
   return Array.isArray(value)
     && value.length <= maxItems
     && value.every(item => typeof item === "string" && item.length > 0 && item.length <= maxItemLength);
+}
+
+function hasForbiddenMetadata(value: unknown, depth = 0): boolean {
+  if (depth > 8) return true;
+  if (Array.isArray(value)) return value.some(item => hasForbiddenMetadata(item, depth + 1));
+  if (!value || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, child]) => FORBIDDEN_METADATA_KEYS.has(key) || hasForbiddenMetadata(child, depth + 1));
+}
+
+function isBoundedStructuredMetadata(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || hasForbiddenMetadata(value)) return false;
+  try {
+    return JSON.stringify(value).length <= 4000;
+  } catch {
+    return false;
+  }
+}
+
+function redactStructuredMetadata(value: unknown, depth = 0): unknown {
+  if (depth > 8) return undefined;
+  if (Array.isArray(value)) return value.slice(0, 32).map(item => redactStructuredMetadata(item, depth + 1)).filter(item => item !== undefined);
+  if (!value || typeof value !== "object") return typeof value === "string" ? value.slice(0, 500) : value;
+  const output: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (FORBIDDEN_METADATA_KEYS.has(key)) continue;
+    const redacted = redactStructuredMetadata(child, depth + 1);
+    if (redacted !== undefined) output[key] = redacted;
+  }
+  return output;
 }
 
 export function validateSkillRegistryRevision(
@@ -98,8 +132,8 @@ export function validateSkillRegistryRevision(
   if (!boundedString(record.description, 2000)) issues.push("description is required and bounded.");
   if (!stringArray(record.permissions, 8, 40) || (record.permissions ?? []).some(permission => !SKILL_PERMISSIONS.includes(permission as SkillPermission))) issues.push("permissions contain an invalid value.");
   if (!stringArray(record.dependencies, 32, 240)) issues.push("dependencies must be a bounded string list.");
-  if (!record.inputContract || typeof record.inputContract !== "object" || Array.isArray(record.inputContract)) issues.push("inputContract must be a structured object.");
-  if (!record.outputContract || typeof record.outputContract !== "object" || Array.isArray(record.outputContract)) issues.push("outputContract must be a structured object.");
+  if (!isBoundedStructuredMetadata(record.inputContract)) issues.push("inputContract must be bounded metadata without forbidden payload fields.");
+  if (!isBoundedStructuredMetadata(record.outputContract)) issues.push("outputContract must be bounded metadata without forbidden payload fields.");
   if (!boundedString(record.contentHash, 64) || !SHA256.test(record.contentHash ?? "")) issues.push("contentHash must be a SHA-256 value.");
   if (record.previousRevision !== null && record.previousRevision !== undefined && (!boundedString(record.previousRevision, 40) || !REVISION.test(record.previousRevision))) issues.push("previousRevision is invalid.");
   if (!VALIDATION_STATUSES.includes(record.validationStatus as SkillValidationStatus)) issues.push("validationStatus is invalid.");
@@ -168,8 +202,8 @@ export function redactSkillRegistryRevision(record: SkillRegistryRevision) {
     description: record.description,
     permissions: [...record.permissions],
     dependencies: [...record.dependencies],
-    inputContract: { ...record.inputContract },
-    outputContract: { ...record.outputContract },
+    inputContract: redactStructuredMetadata(record.inputContract),
+    outputContract: redactStructuredMetadata(record.outputContract),
     contentHash: record.contentHash,
     previousRevision: record.previousRevision,
     validationStatus: record.validationStatus,

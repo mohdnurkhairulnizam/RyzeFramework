@@ -77,4 +77,24 @@ describe("WP-1 protected skill registry validators", () => {
     expect(redacted).not.toHaveProperty("content");
     expect(redacted.boundary).toEqual({ metadataOnly: true, executable: false, promotionEnabled: false });
   });
+
+  it("rejects and redacts nested secrets and executable payload fields", () => {
+    const unsafe = {
+      ...baseRevision(),
+      inputContract: { properties: { token: { type: "string" } }, nested: { command: "node private.js" } },
+      outputContract: { properties: { result: { type: "string" } }, secret: "do-not-export" },
+    };
+    const result = validateSkillRegistryRevision(unsafe);
+    expect(result.valid).toBe(false);
+    expect(result.issues).toEqual(expect.arrayContaining([
+      "inputContract must be bounded metadata without forbidden payload fields.",
+      "outputContract must be bounded metadata without forbidden payload fields.",
+    ]));
+    const redacted = redactSkillRegistryRevision(unsafe);
+    const serialized = JSON.stringify(redacted);
+    expect(serialized).not.toContain("private.js");
+    expect(serialized).not.toContain("do-not-export");
+    expect(serialized).not.toContain("token");
+    expect(serialized).not.toContain("command");
+  });
 });
