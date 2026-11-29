@@ -2,7 +2,7 @@
 
 ## Decision
 
-**Prepared, not started.** Origin blueprint Stage 3 remains gated until Stage 2 is formally closed. The generated-summary benchmark is now **PASS, owner-reported**. The remaining Stage 2 closure gate is the disposable target-Windows file-retention test using `RYZE_FILE_RETENTION_DAYS=1`, followed by restart-sweep verification and the final read-only SQLite check.
+**Prepared, not started.** Origin blueprint Stage 3 remains gated from being declared complete because Stage 2 is not formally closed. The generated-summary benchmark is **PASS, owner-reported**. The owner explicitly deferred the disposable target-Windows file-retention test using `RYZE_FILE_RETENTION_DAYS=1`; this is an open deferral, not a PASS.
 
 This document prepares the transition; it does not authorize Stage 3 implementation, autonomous skill mutation, a watchdog, automatic rollback, unrestricted file creation, or any change to MemPalace authority.
 
@@ -15,7 +15,7 @@ This document prepares the transition; it does not authorize Stage 3 implementat
 | MemPalace Phase 4 hardening | PASS, owner-reported | Exact eight-operation projection-only scope; SQLite authoritative; expiry and rollback verified |
 | Derived search | Defined, not enabled | Separate acceptance gate remains closed |
 | Ongoing projection policy | Defined, activation not authorized | Any future window requires fresh exact approval |
-| Automatic file expiry | OPEN | One-day disposable Windows test, restart sweep, current-file retention check, final SQLite integrity/count/fingerprint |
+| Automatic file expiry | OWNER-DEFERRED / OPEN | One-day disposable Windows test, restart sweep, current-file retention check, final SQLite integrity/count/fingerprint |
 
 Stage 3 must not begin until the final row is closed or explicitly owner-deferred and recorded in the signoff matrix.
 
@@ -77,4 +77,4 @@ Every Stage 3 work package must distinguish repository tests, synthetic tests, d
 
 The requested eight-repository Stage 3 research is recorded in [`stage-3-research-architectural-enhancement-2026-11-29.md`](./stage-3-research-architectural-enhancement-2026-11-29.md). Its recommendation is to preserve Ryze's existing execution and authority boundaries, adapt only selected evaluation, skill-proposal, process-supervision, and orchestration patterns, and implement WP-1 metadata/validation first. The report does not authorize dependency installation or Stage 3 runtime activation.
 
-**Current transition status:** Stage 3 readiness prepared; Stage 2 closure pending retention evidence.
+**Current transition status:** Stage 3 readiness prepared; retention evidence owner-deferred; WP-1 implementation requires separate exact authorization and remains not started.

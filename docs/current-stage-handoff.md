@@ -387,7 +387,7 @@ This addendum is the current-status authority; earlier sections remain historica
 
 ### Stage 2 disposition
 
-Stage 1 remains **PARTIAL — closed for sequencing, not complete**. Stage 2 remains **ACTIVE / NOT COMPLETE**. The exact generated-summary request, `Make a short Markdown summary of README.md and send the summary as a file.`, is now **PASS — owner-reported**: a distinct Markdown artifact was created and delivered to the originating authorized private chat. The target-Windows automatic-retention test remains open; no Stage 2 closure is claimed.
+Stage 1 remains **PARTIAL — closed for sequencing, not complete**. Stage 2 remains **ACTIVE / NOT COMPLETE**. The exact generated-summary request, `Make a short Markdown summary of README.md and send the summary as a file.`, is now **PASS — owner-reported**: a distinct Markdown artifact was created and delivered to the originating authorized private chat. The owner explicitly deferred the target-Windows automatic-retention test; it remains open and is not treated as PASS. No Stage 2 closure is claimed.
 
 The generated-summary fixes were bounded intent recognition, same-chat source resolution, exclusion of generated files from implicit source lookup, deterministic message-ID tie-breaking, source/content-hash/generator provenance, a generated internal origin key to avoid SQLite uniqueness collision, summary-only prompting, and concise delivery confirmation. Full details are in `docs/bug-fix-record-2026-11-29.md`.
 
@@ -407,4 +407,4 @@ SQLite remains authoritative. MemPalace is optional, rebuildable, disabled by de
 
 ### Exact next gate
 
-Close or explicitly disposition the target-Windows retention evidence. Only after that should the owner provide separate exact implementation authorization for the bounded WP-1 registry slice. This documentation checkpoint does not start Stage 3 runtime execution and does not authorize production MemPalace projection.
+The retention gate has now been explicitly owner-deferred, without being passed. The next exact gate is separate owner authorization for the bounded WP-1 registry slice described in `docs/stage-3-wp1-implementation-authorization-2026-11-29.md`. This documentation checkpoint does not start Stage 3 runtime execution and does not authorize production MemPalace projection.

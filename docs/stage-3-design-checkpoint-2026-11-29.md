@@ -4,13 +4,13 @@
 
 The owner directed proceeding with the Stage 3 transition procedure and approved this separate design checkpoint and work-package review. This records approval to **prepare and review the origin blueprint Stage 3 design**. It does not authorize implementation, autonomous skill mutation, watchdog installation, automatic rollback, unrestricted file creation, or any MemPalace authority change.
 
-Stage 2 remains **active/not complete** until the target-Windows one-day retention evidence is supplied and reviewed.
+Stage 2 remains **active/not complete**. The owner explicitly deferred the target-Windows one-day retention evidence; that deferral is recorded as **OWNER-DEFERRED / OPEN**, not as a PASS. Design preparation may continue under this exception, but no Stage 2 closure is claimed.
 
 ## Design review against origin blueprint completion criteria
 
 | Origin blueprint criterion | Stage 3 work package | Design status | Implementation gate |
 |---|---|---|---|
-| Core and Evolving Skills registered | WP-1 protected skill registry | Design prepared | Individual owner approval after Stage 2 closure |
+| Core and Evolving Skills registered | WP-1 protected skill registry | Design prepared | Separate exact owner authorization under the owner-deferred Stage 2 exception |
 | Skill revision management | WP-1 revision and provenance model | Design prepared | Manifest/checksum and rollback tests |
 | Configuration separation | WP-2 configuration/state boundary | Design prepared | Disposable synthetic profile only |
 | Backup verification | WP-2 backup integrity and exclusion checks | Design prepared | Synthetic backup/restore acceptance |
