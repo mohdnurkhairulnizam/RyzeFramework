@@ -1,8 +1,8 @@
 # Stage 3 WP-2 implementation authorization boundary
 
 **Date:** 29 November 2026  
-**Status:** Prepared for separate owner authorization; implementation not started  
-**Prerequisites:** WP-1 bounded metadata/validation slice complete; Stage 2 remains ACTIVE / NOT COMPLETE
+**Status:** AUTHORIZED; implementation complete for repository/synthetic scope; disposable-Windows acceptance pending
+**Prerequisites:** WP-1 bounded metadata/validation slice complete; Stage 2 remains ACTIVE / NOT COMPLETE; disposable-Windows WP-2 inspection is pending
 
 ## Decision boundary
 
@@ -276,4 +276,4 @@ Stop and do not continue if the request expands to:
 
 ## Authorization decision
 
-**Prepared for separate owner authorization.** The repository may document and review this boundary, but no WP-2 implementation task is authorized until the owner explicitly approves this exact document and its exclusions. Stage 1 remains PARTIAL, Stage 2 remains ACTIVE / NOT COMPLETE with automatic retention OWNER-DEFERRED / OPEN, and origin Stage 3 runtime activation remains NOT STARTED / UNAUTHORIZED.
+**Authorization recorded:** the owner explicitly authorized this exact WP-2 scope and exclusions. The repository implementation is complete for the repository/synthetic scope; disposable-Windows inspection remains a separate pending evidence row and no normal profile was accessed. Stage 1 remains PARTIAL, Stage 2 remains ACTIVE / NOT COMPLETE with automatic retention OWNER-DEFERRED / OPEN, and origin Stage 3 runtime activation remains NOT STARTED / UNAUTHORIZED.

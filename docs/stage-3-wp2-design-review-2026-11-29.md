@@ -1,7 +1,7 @@
 # Stage 3 WP-2 design-package review — Configuration and Backup Separation
 
 **Date:** 29 November 2026  
-**Review status:** Exact implementation-authorization package prepared; owner approval pending
+**Review status:** Authorized; implementation complete for repository/synthetic scope; disposable-Windows acceptance pending
 **Prerequisite status:** WP-1 bounded metadata/validation slice complete; Stage 2 remains ACTIVE / NOT COMPLETE
 
 ## Package under review
@@ -63,7 +63,7 @@ The package must not include skill execution, activation, promotion, rollback ap
 
 **Design review result: PASS for authorization-package preparation; implementation authorization remains pending.**
 
-The exact WP-2 implementation-authorization document and acceptance matrix are now prepared. No WP-2 code changes should begin until the owner explicitly authorizes that exact scope.
+The exact WP-2 implementation-authorization document and acceptance matrix were authorized. The repository/synthetic implementation is complete; disposable-Windows inspection remains pending and no normal profile was accessed.
 
 ## Preserved status and safety boundaries
 
