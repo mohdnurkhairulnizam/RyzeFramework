@@ -92,6 +92,15 @@ describe("WP-2 source-package boundary", () => {
     expect(await readFile(path.join(root, "unexpected.md"), "utf8")).toBe("must remain\n");
   });
 
+  it("allows an empty directory entry to be absent after ZIP extraction", async () => {
+    const root = await makePackage({ "README.md": "safe\n" });
+    const manifest = JSON.parse(await readFile(path.join(root, "manifest.json"), "utf8"));
+    manifest.entries.push({ path: "empty-directory", kind: "directory", sizeBytes: 0 });
+    manifest.entries.sort((a: { path: string }, b: { path: string }) => a.path.localeCompare(b.path));
+    await writeFile(path.join(root, "manifest.json"), JSON.stringify(manifest));
+    expect((await validateSourcePackage(root)).reasonCode).toBe("validated");
+  });
+
   it("rejects missing and duplicate manifest entries", async () => {
     const root = await makePackage({ "README.md": "safe\n", "guide.md": "safe\n" });
     const manifest = JSON.parse(await readFile(path.join(root, "manifest.json"), "utf8"));

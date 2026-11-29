@@ -104,6 +104,7 @@ Rules:
 - Every listed file has a normalized forward-slash relative path, `kind` (`file` or `directory`), non-negative `sizeBytes`, and lowercase 64-character SHA-256 for files.
 - Paths are sorted lexicographically, unique, relative, and may not contain `..`, drive letters, UNC prefixes, alternate data streams, or NUL bytes.
 - The validator must reject an archive or directory with unlisted files, duplicate entries, missing required entries, hash/size mismatches, or unsafe paths.
+- Directory entries are structural metadata; a ZIP extractor may omit an empty directory entry. Every listed file remains mandatory and is still checked for exact size and SHA-256.
 - A source-package manifest must never contain file contents, environment values, database rows, Telegram IDs, session data, private document text, or credentials.
 
 ### Required source-package exclusions

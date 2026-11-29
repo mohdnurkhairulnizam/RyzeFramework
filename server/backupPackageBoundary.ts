@@ -246,13 +246,15 @@ export async function validateSourcePackage(packageRoot: string): Promise<Backup
     const actual = new Map(actualEntries.map(entry => [entry.relativePath, entry]));
     const unlisted = actualEntries.filter(entry => !expected.has(entry.relativePath));
     if (unlisted.length > 0) return fail({ code: "unlisted_entry", entryCount: actualEntries.length, unlistedEntryCount: unlisted.length }, manifest);
-    const missing = manifest.entries.filter(entry => !actual.has(entry.path));
-    if (missing.length > 0) return fail({ code: "missing_entry", entryCount: actualEntries.length }, manifest);
+    const missingFiles = manifest.entries.filter(entry => entry.kind === "file" && !actual.has(entry.path));
+    if (missingFiles.length > 0) return fail({ code: "missing_entry", entryCount: actualEntries.length }, manifest);
 
     let hashMismatchCount = 0;
     let sizeMismatch = false;
     for (const entry of manifest.entries) {
-      const observed = actual.get(entry.path)!;
+      const observed = actual.get(entry.path);
+      if (!observed && entry.kind === "directory") continue;
+      if (!observed) return fail({ code: "missing_entry", entryCount: actualEntries.length }, manifest);
       if (observed.kind !== entry.kind) return fail({ code: "manifest_malformed", entryCount: actualEntries.length }, manifest);
       if (observed.sizeBytes !== entry.sizeBytes) sizeMismatch = true;
       if (entry.kind === "file" && observed.sha256 !== entry.sha256) hashMismatchCount += 1;
