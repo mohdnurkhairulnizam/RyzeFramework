@@ -1,10 +1,14 @@
 # WP-4 Fix4 — disposable Windows synthetic timing test guide
 
+> **SUPERSEDED — DO NOT RUN FIX4 AGAIN.** Fix4 run `198120928afdbf1e` ended **INVALID** after 4/120 samples with safety-stop code `rolling_mean_over_85`; cleanup succeeded and no timing acceptance metrics were produced. The result is preserved in `docs/evidence/stage-3-wp4-windows-timing-results-2026-11-30-198120928afdbf1e.json`. Use the Fix5 guide instead: [`stage-3-wp4-windows-timing-run-guide-fix5-2026-11-30.md`](./stage-3-wp4-windows-timing-run-guide-fix5-2026-11-30.md).
+
 **Authorization:** On 30 November 2026 at `2026-11-30T14:01:05+08:00`, the owner authorized continuation of this bounded WP-4 synthetic test until it is complete. Fix4 is a corrected retry within that same scope. Package SHA-256: `4efb63d09ee946c95661a97e2627af46b464dc1a6897af1652652330965eb7dd`. Package authorization ID: `RYZE-WP4-20261130-FIX4-01`.
 
 **Why Fix4 follows Fix3:** Fix3 run `0fc63bd50078fa85` is **INVALID**, with 37/120 verified samples and no valid timing acceptance result. Its sanitized JSON reports mean CPU 79.143%, p95 85.714%, maximum 100%, a safety-stop flag, and successful cleanup; it does not identify which safety-monitor condition fired. You reported that the laptop stayed responsive, did not feel unusually hot, and you did not press Ctrl+C. The producer pipe-write error came after the supervisor stopped. Changing internet connections should not directly affect the local named pipe, but the available evidence cannot prove the cause.
 
 Fix4 lowers the nominal CPU target from 75% to 68%, without loosening any safety threshold or changing the required measured 65–85% CPU band. On the reported 12 logical processors, this selects 9 workers at the unchanged 90% per-worker duty target. If the measured average is outside 65–85%, the run will be marked invalid; do not add workers or change a safety limit. Fix4 also reports a privacy-safe safety-stop code in the console and sanitized JSON. The Windows test itself has **not** been run for Fix4.
+
+The statement above that Fix4 had not yet run is historical; Fix4 later ran as `198120928afdbf1e` and ended **INVALID** with stop code `rolling_mean_over_85`. See the superseding notice at the top of this file.
 
 ## Before you begin
 
