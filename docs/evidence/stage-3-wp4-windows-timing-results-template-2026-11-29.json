@@ -6,7 +6,7 @@
     "draftRequestDocument": "docs/stage-3-wp4-windows-prototype-plan-2026-11-29.md",
     "ownerAuthorizationReceived": false,
     "authorizationId": null,
-    "authorizedScope": "One manually launched synthetic Python supervisor and producer; local restricted Windows named pipe; no task/service registration; no Ryze runtime."
+    "authorizedScope": "Execution requires owner authorization for this bounded disposable Windows synthetic timing scope."
   },
   "selectedPrototype": {
     "host": "Manually launched independent Python supervisor console process",
@@ -45,7 +45,7 @@
     "runId": null,
     "startedUtc": null,
     "endedUtc": null,
-    "host": {
+      "host": {
       "windowsEdition": null,
       "windowsVersionBuild": null,
       "architecture": null,
@@ -63,18 +63,21 @@
       "firstPipeInstanceEnforced": null,
       "maxInstances": null,
       "messageLimitBytes": null,
-      "ackTimeoutSeconds": null
+      "ackTimeoutSeconds": null,
+      "producerConnectTimeoutSeconds": 120
     },
     "load": {
       "warmupSeconds": 300,
       "workerCount": null,
       "perWorkerDutyTargetPercent": null,
+      "nominalCpuTargetPercent": null,
       "meanTotalCpuUtilizationPercent": null,
       "p95TotalCpuUtilizationPercent": null,
       "maximumTotalCpuUtilizationPercent": null,
       "sustainedAbove90PercentMinutes": null,
       "loadBandValid": null,
-      "thermalOrResponsivenessStopTriggered": null
+      "thermalOrResponsivenessStopTriggered": null,
+      "safetyStopCode": null
     },
     "protocol": {
       "heartbeatIntervalSeconds": 30,
@@ -139,6 +142,8 @@
       "thresholdResult": "NOT_RUN",
       "syntheticScopeResult": "NOT_RUN",
       "wp4AcceptanceClaimed": false,
+      "failurePhase": null,
+      "failureCode": null,
       "summary": null
     },
     "sanitizedEvidence": {

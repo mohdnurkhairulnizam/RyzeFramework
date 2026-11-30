@@ -1,5 +1,7 @@
 # WP-4 Fix3 — disposable Windows synthetic timing test guide
 
+> **Superseded:** Fix3 was later run as `0fc63bd50078fa85` and ended **INVALID** after a safety stop. Do not use the Fix3 instructions below. Use the current [Fix4 copy-paste guide](./stage-3-wp4-windows-timing-run-guide-fix4-2026-11-30.md) instead. The remainder of this file is retained as the historical Fix3 guide.
+
 **Authorization:** On 30 November 2026 at `2026-11-30T14:01:05+08:00`, the owner authorized continuation of this bounded WP-4 synthetic test until it is complete. This guide is for corrected package Fix3 only. Package SHA-256: `b9b0ddf9323923ec8a02421f8cf65d63f3876ef7731e8ae3bbff70629398f6c8`. Package run ID: `RYZE-WP4-20261130-FIX3-01`.
 
 **Why Fix3 exists:** The earlier Fix2 invocation stopped before timing because its ZIP named the template differently from the filename the runner expects. Fix3 contains the template under the required dated filename. The runner source and test workload are unchanged. A static sandbox check confirmed the runner’s template lookup finds the bundled file; the Windows test itself has **not** been run.

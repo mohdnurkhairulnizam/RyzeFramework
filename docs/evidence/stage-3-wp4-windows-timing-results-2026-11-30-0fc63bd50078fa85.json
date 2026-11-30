@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "recordType": "WP-4_DISPOSABLE_WINDOWS_SYNTHETIC_TIMING_COMPARISON",
+  "status": "INVALID",
+  "authorization": {
+    "draftRequestDocument": "docs/stage-3-wp4-windows-prototype-plan-2026-11-29.md",
+    "ownerAuthorizationReceived": true,
+    "authorizationId": "RYZE-WP4-20261130-FIX3-01",
+    "authorizedScope": "A fresh exact one-run retry authorization is required; preparation approval alone does not authorize execution.",
+    "authorizationScope": "One bounded WP-4 synthetic Windows timing retry; no Ryze runtime or data access."
+  },
+  "selectedPrototype": {
+    "host": "Manually launched independent Python supervisor console process",
+    "ipc": "Local Win32 named pipe with explicit DACL and PIPE_REJECT_REMOTE_CLIENTS",
+    "persistentWindowsRegistration": false,
+    "ryzeRuntimeUsed": false
+  },
+  "linuxReference": {
+    "test": "Synthetic Linux scheduler + Unix-domain datagram IPC under CPU load",
+    "os": "Linux",
+    "logicalCpus": 6,
+    "cpuStressWorkers": 5,
+    "workerDutyTargetPercent": 90.0,
+    "meanCpuUtilizationPercent": 75.396,
+    "meanLoadAverage1m": 4.691,
+    "durationSeconds": 3600.506,
+    "targetIntervals": 120,
+    "successfulIntervals": 120,
+    "ipcFailures": 0,
+    "scheduleWakeJitterMs": {
+      "p99": 0.244,
+      "maximum": 1.031
+    },
+    "ipcRoundTripMs": {
+      "p99": 0.338,
+      "maximum": 4.793
+    },
+    "combinedDeliveryJitterMs": {
+      "p99": 1.16,
+      "maximum": 4.901
+    },
+    "overallLinuxSyntheticResult": "PASS",
+    "caveat": "Reference only; Linux scheduler and Unix-domain sockets are not Windows Task Scheduler, Windows named pipes, or Ryze runtime validation."
+  },
+  "windowsRun": {
+    "runId": "0fc63bd50078fa85",
+    "startedUtc": "2026-11-30T06:28:16Z",
+    "endedUtc": "2026-11-30T06:52:05Z",
+    "host": {
+      "windowsEdition": "CoreSingleLanguage",
+      "windowsVersionBuild": "26300",
+      "architecture": "64-bit",
+      "pythonVersion": "3.13.12",
+      "logicalProcessors": 12,
+      "profileType": "Owner-confirmed disposable profile/VM",
+      "onAcPower": true
+    },
+    "pipe": {
+      "implementation": "Win32 CreateNamedPipeW via Python ctypes",
+      "randomizedNameUsed": true,
+      "explicitDaclVerified": true,
+      "allowedSidsSummary": "Current disposable logon SID only; no raw SID retained",
+      "remoteClientsRejected": true,
+      "firstPipeInstanceEnforced": true,
+      "maxInstances": 1,
+      "messageLimitBytes": 1024,
+      "ackTimeoutSeconds": 5,
+      "producerConnectTimeoutSeconds": 120
+    },
+    "load": {
+      "warmupSeconds": 300,
+      "workerCount": 10,
+      "perWorkerDutyTargetPercent": 90.0,
+      "meanTotalCpuUtilizationPercent": 79.143,
+      "p95TotalCpuUtilizationPercent": 85.714,
+      "maximumTotalCpuUtilizationPercent": 100.0,
+      "sustainedAbove90PercentMinutes": 0,
+      "loadBandValid": null,
+      "thermalOrResponsivenessStopTriggered": true
+    },
+    "protocol": {
+      "heartbeatIntervalSeconds": 30,
+      "targetSamples": 120,
+      "minimumMeasurementSeconds": 3600,
+      "actualMeasurementSeconds": null,
+      "successfulSamples": 37,
+      "missedSamples": 83,
+      "ipcFailures": null,
+      "p99Method": "Nearest rank: sorted sample at rank ceil(0.99 * n).",
+      "perSampleCsvColumns": [
+        "sequence",
+        "scheduledDueMonotonicNs",
+        "heartbeatSendMonotonicNs",
+        "supervisorReceiveMonotonicNs",
+        "ackReceiveMonotonicNs",
+        "scheduleWakeJitterMs",
+        "ipcRoundTripMs",
+        "combinedDeliveryJitterMs",
+        "totalCpuUtilizationPercent",
+        "ipcOutcome"
+      ]
+    },
+    "measurements": {
+      "scheduleWakeJitterMs": {
+        "p99": null,
+        "maximum": null
+      },
+      "ipcRoundTripMs": {
+        "p99": null,
+        "maximum": null
+      },
+      "combinedDeliveryJitterMs": {
+        "p99": null,
+        "maximum": null
+      }
+    },
+    "criteria": {
+      "atLeast120SuccessfulSamples": null,
+      "durationAtLeast3600Seconds": null,
+      "meanCpuWithin65To85Percent": null,
+      "explicitDaclAndRemoteRejectionVerified": null,
+      "zeroIpcFailures": null,
+      "p99ScheduleWakeJitterAtMost5000Ms": null,
+      "p99IpcRoundTripAtMost5000Ms": null,
+      "p99CombinedDeliveryJitterAtMost5000Ms": null,
+      "noCombinedDelayAbove10000Ms": null,
+      "noRyzeRuntimeOrDataAccess": null,
+      "noTaskOrServiceRegistration": null,
+      "temporaryProcessesStoppedAndWorkspaceCleaned": true
+    },
+    "comparisonToLinuxMs": {
+      "scheduleWakeJitterP99Delta": null,
+      "ipcRoundTripP99Delta": null,
+      "combinedDeliveryJitterP99Delta": null,
+      "scheduleWakeJitterMaximumDelta": null,
+      "ipcRoundTripMaximumDelta": null,
+      "combinedDeliveryJitterMaximumDelta": null
+    },
+    "outcome": {
+      "loadValidity": "INVALID",
+      "thresholdResult": "NOT_RUN",
+      "syntheticScopeResult": "INVALID",
+      "wp4AcceptanceClaimed": false,
+      "failurePhase": "waiting_for_heartbeat_or_completion",
+      "failureCode": "RuntimeError",
+      "summary": "Run stopped during waiting_for_heartbeat_or_completion (RuntimeError); detailed exception omitted from sanitized evidence."
+    },
+    "sanitizedEvidence": {
+      "rawSampleFileRelativePath": null,
+      "aggregateFileRelativePath": "RyzeFramework-WP4-Windows-0fc63bd50078fa85.json",
+      "containsCredentialsOrPrivateData": false
+    }
+  },
+  "safetyBoundary": {
+    "normalRyzeProfileAccessed": false,
+    "ryzeExecutableLaunched": false,
+    "sqliteAccessedOrMutated": false,
+    "mempalaceAccessedOrEnabled": false,
+    "credentialsEnvFilesOrTelegramSessionsAccessed": false,
+    "privateBackupsOrDocumentsAccessed": false,
+    "scheduledTaskCreated": false,
+    "windowsServiceInstalledOrRegistered": false,
+    "executionPolicyChanged": false,
+    "productionProcessStartedStoppedOrRestarted": false
+  },
+  "limitations": [
+    "A passing result applies only to this disposable synthetic Windows timing run.",
+    "Compare Windows absolute values to the Linux reference, but do not treat Linux results as a Windows substitute.",
+    "This template does not claim WP-4 implementation, service recovery, or runtime acceptance."
+  ]
+}
