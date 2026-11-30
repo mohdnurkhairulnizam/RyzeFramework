@@ -58,7 +58,7 @@ Preserve the distinction between independently run sandbox evidence, owner-repor
 ## Current gate status at this checkpoint
 
 - Stage 1: **PARTIAL — closed for sequencing, not complete**. Preserve its original criteria and historical self-test.
-- Stage 2: **ACTIVE / NOT COMPLETE**. Gate 1 retention is **ONGOING / OPEN**. Gate 2 WP-2 repository/synthetic implementation and disposable source-package validation are **PASS**; the target-Windows result is owner-reported for `RyzeFramework-Windows-WP2-20261129-42abb84-WinPathFix1.zip`, SHA-256 `df26a5912d377f0b1263ee2e27e7eef7553ccd046a7fc486c1861efcf614a50d`, with `validation=PASS`, `reasonCode=validated`, 317 entries, and zero forbidden, unlisted, or hash mismatches. This is limited to the exact disposable package; it does not close Stage 2. Gate 3 evidence is synchronized/prepared but the baseline is not frozen pending Gate 1. Stage 3 planning may proceed by owner direction; WP-3 implementation remains **NOT AUTHORIZED** pending exact owner authorization.
+- Stage 2: **ACTIVE / NOT COMPLETE**. The owner supplied a **PASS** for the 10-minute disposable-Windows accelerated synthetic retention run `3beb3d2e19c40aa3` (exit code 0). The production 30-day default remained unchanged, temporary data was cleaned, and the result is not a literal 30-day observation. The original JSON says package `Prep`; console and authorization identify Fix1. Preserve the JSON and consult `docs/evidence/stage-2-retention-windows-3beb3d2e19c40aa3-reconciliation.md`. Owner review/acceptance remains pending, so Gate 1 is **OPEN**, Stage 2 remains **ACTIVE / NOT COMPLETE**, and the baseline is **UNFROZEN**. WP-2 Windows package validation remains **PASS — owner-reported** for the exact `WinPathFix1` ZIP, SHA-256 `df26a5912d377f0b1263ee2e27e7eef7553ccd046a7fc486c1861efcf614a50d`. WP-3 disposable synthetic acceptance remains **PASS — owner-reported** for its exact scope only.
 - MemPalace Gate 0 architecture review: **PASS**.
 - MemPalace Gate 1 provider-neutral contract harness: **PASS**.
 - Linux pinned MemPalace MCP replay: **PASS**.
@@ -75,9 +75,9 @@ Preserve the distinction between independently run sandbox evidence, owner-repor
 ## Current bounded next work
 
 1. Continue Stage 3 planning/readiness as directed by the owner; WP-2 validation is accepted and does not need another retry absent contradictory evidence.
-2. Keep Gate 1 retention **ONGOING / OPEN** and Stage 2 **ACTIVE / NOT COMPLETE**. Do not freeze the Stage 2 baseline or claim retention PASS based on WP-2 package acceptance.
-3. The owner’s broad Stage 3 direction is not WP-3 implementation authorization. Obtain separate exact authorization before adding WP-3 code or performing any deployment/restore mutation; the updated design and authorization boundary are `docs/stage-3-wp3-design-review-2026-11-29.md` and `docs/stage-3-wp3-implementation-authorization-2026-11-29.md`.
-4. Keep Stage 3 runtime activation not started, live routers SQLite-only, and MemPalace disabled by default. Do not reuse prior production or disposable approvals for a new projection.
+2. Obtain owner review/acceptance of the accelerated retention result and the package-label reconciliation; keep Gate 1 OPEN, Stage 2 ACTIVE / NOT COMPLETE, and the baseline unfrozen until the remaining Stage 2 closure review is done.
+3. WP-4 is separate from Stage 2. The first Windows attempt `6439dad6148ad185` is INVALID; Fix2 remains unrun. Obtain fresh exact run authorization for `RyzeFramework-Windows-WP4-Synthetic-Timing-20261130-Fix2.zip` (SHA-256 `f032b10996302fafc3c49c10d4f7264c775e5f7b95ecd59dd39e430996f595e3`) before providing a Windows command. Do not treat the proposed ID `RYZE-WP4-F032B10996302FAF` as authorization.
+4. The owner’s broad Stage 3 direction is not general implementation or deployment/restore authorization. Keep Stage 3 runtime activation not started, live routers SQLite-only, and MemPalace disabled by default. Do not reuse prior approvals.
 
 ## Validation and Git rules
 

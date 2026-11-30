@@ -13,10 +13,30 @@ function configuredRetentionDays(value: string | undefined): number {
 export const FILE_RETENTION_DAYS = configuredRetentionDays(process.env.RYZE_FILE_RETENTION_DAYS);
 export const FILE_RETENTION_MS = FILE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
-export function fileExpiresAt(createdAt: Date | string | number): Date {
-  return new Date(new Date(createdAt).getTime() + FILE_RETENTION_MS);
+export type FileRetentionPolicy = Readonly<{ retentionMs: number }>;
+
+export const PRODUCTION_FILE_RETENTION_POLICY: FileRetentionPolicy = Object.freeze({
+  retentionMs: FILE_RETENTION_MS,
+});
+
+export function createFileRetentionPolicy(retentionMs: number): FileRetentionPolicy {
+  if (!Number.isSafeInteger(retentionMs) || retentionMs < 1) {
+    throw new Error("Retention duration must be a positive whole number of milliseconds.");
+  }
+  return Object.freeze({ retentionMs });
 }
 
-export function isFileExpired(createdAt: Date | string | number, now = Date.now()): boolean {
-  return now >= fileExpiresAt(createdAt).getTime();
+export function fileExpiresAt(
+  createdAt: Date | string | number,
+  policy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+): Date {
+  return new Date(new Date(createdAt).getTime() + policy.retentionMs);
+}
+
+export function isFileExpired(
+  createdAt: Date | string | number,
+  now = Date.now(),
+  policy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+): boolean {
+  return now >= fileExpiresAt(createdAt, policy).getTime();
 }

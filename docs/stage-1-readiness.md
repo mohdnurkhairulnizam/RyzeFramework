@@ -189,3 +189,7 @@ Historical checkpoints above remain unchanged for traceability. The following is
 5. Keep Stage 1’s nine origin criteria and historical self-test record intact until each criterion has approved evidence.
 
 This reconciliation does not promote Stage 1 to complete and does not change Stage 2’s active status.
+
+## Retention evidence update — 30 November 2026
+
+The owner supplied a PASS for the authorized 10-minute disposable-Windows accelerated synthetic run `3beb3d2e19c40aa3` (exit code 0). This verifies the bounded accelerated test behavior only; it is not a literal 30-day observation. The production default remains 30 days. The original sanitized JSON is preserved unchanged, and its `Prep` package label versus the console/authorization's Fix1 identity is documented separately in `docs/evidence/stage-2-retention-windows-3beb3d2e19c40aa3-reconciliation.md` pending owner review. This does not complete Stage 1: Stage 1 remains **PARTIAL — closed for sequencing, not complete**, and its nine origin criteria remain unwaived. Gate 1 remains **OPEN**, Stage 2 remains **ACTIVE / NOT COMPLETE**, and the baseline remains unfrozen until owner review and the remaining Stage 2 closure review.

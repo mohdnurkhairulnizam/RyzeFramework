@@ -223,3 +223,12 @@ The owner supplied Windows PowerShell 5.1 validator output for the extracted dis
 ## Current checkpoint — owner-directed Stage 3 planning, 29 November 2026
 
 The owner directed “proceed stage 3.” Stage 3 planning and readiness work may proceed under the recorded Gate 1 owner-deferred/open exception. Gate 1 retention is still **ONGOING / OPEN**; Stage 2 remains **ACTIVE / NOT COMPLETE**; the Stage 2 baseline is not frozen. WP-2 disposable source-package validation remains **PASS — owner-reported for the exact WinPathFix1 package**. WP-3 design and the proposed authorization boundary are prepared and updated for that result, but WP-3 implementation remains **NOT AUTHORIZED** until separate exact owner authorization. Stage 3 runtime activation remains **NOT STARTED**. SQLite remains authoritative; `RYZE_MEMPALACE_MODE=disabled` and `RYZE_MEMPALACE_SEARCH_DERIVED=false` remain the safe defaults.
+
+
+## Current checkpoint — accelerated synthetic retention result — 30 November 2026
+
+The owner supplied the console summary and sanitized JSON for the exactly authorized Fix1 run `3beb3d2e19c40aa3`. The result reports `PASS` with exit code 0 for a 10-minute accelerated synthetic test using disposable temporary data. It verifies the configured accelerated behavior; it is **not** a literal observation of 30 days. The production retention default remained 30 days, temporary workspace cleanup was reported true, and the sanitized JSON reports no normal-profile, live-database, private-backup, Telegram-session, or credential access.
+
+The supplied original JSON is preserved unchanged at `docs/evidence/stage-2-retention-windows-3beb3d2e19c40aa3.json`. Its package identity says `Prep`, whereas the Windows console and authorization identify Fix1. This discrepancy is recorded separately in `docs/evidence/stage-2-retention-windows-3beb3d2e19c40aa3-reconciliation.md`; do not silently edit or relabel the evidence. The result is owner-reported, and owner review/acceptance of both the bounded result and reconciliation remains pending.
+
+Stage disposition remains: Stage 1 **PARTIAL**, Gate 1 **OPEN**, Stage 2 **ACTIVE / NOT COMPLETE**, and the Stage 2 baseline **UNFROZEN**. The earlier one-day failure remains separate historical evidence. WP-4 is an independent work package: Windows attempt `6439dad6148ad185` remains INVALID, the separate Fix2 retry has not run, and the proposed Fix2 package requires fresh exact run-specific owner authorization. Do not conflate WP-4 with the retention PASS or reuse any earlier approval.

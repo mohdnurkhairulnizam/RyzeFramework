@@ -31,7 +31,10 @@ import {
 import { ENV } from "./_core/env";
 import { buildPortableExport } from "./ryzeExport";
 import { filterOwnedRecords, requireOwnedRecord } from "./ryzeOwnership";
-import { FILE_RETENTION_MS } from "../shared/fileRetention";
+import {
+  PRODUCTION_FILE_RETENTION_POLICY,
+  type FileRetentionPolicy,
+} from "../shared/fileRetention";
 import { ensureStage2SchemaCompatibility } from "./stage2SchemaCompatibility";
 import { redactSkillRegistryRevision, type SkillRegistryRevision } from "./skillRegistry";
 
@@ -688,7 +691,12 @@ export async function saveTelegramFileMetadata(userId: number, input: { storageK
   return saved;
 }
 
-export async function getLatestTelegramFile(userId: number, chatId: string, senderId: string) {
+export async function getLatestTelegramFile(
+  userId: number,
+  chatId: string,
+  senderId: string,
+  retentionPolicy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+) {
   const db = await requireDb();
   const rows = await db.select().from(ryzeFiles).where(and(
     eq(ryzeFiles.userId, userId),
@@ -697,7 +705,7 @@ export async function getLatestTelegramFile(userId: number, chatId: string, send
     eq(ryzeFiles.source, "telegram"),
   )).orderBy(desc(ryzeFiles.createdAt), desc(sql`CAST(${ryzeFiles.telegramMessageId} AS INTEGER)`)).limit(1);
   const file = rows[0] ?? null;
-  return file && file.createdAt.getTime() + FILE_RETENTION_MS > Date.now() ? file : null;
+  return file && file.createdAt.getTime() + retentionPolicy.retentionMs > Date.now() ? file : null;
 }
 
 export async function getTelegramFileByOrigin(userId: number, chatId: string, messageId: string) {
@@ -710,17 +718,24 @@ export async function getTelegramFileByOrigin(userId: number, chatId: string, me
   return rows[0] ?? null;
 }
 
-export async function listFiles(userId: number) {
+export async function listFiles(
+  userId: number,
+  retentionPolicy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+) {
   const db = await requireDb();
   const files = await db.select().from(ryzeFiles).where(eq(ryzeFiles.userId, userId)).orderBy(desc(ryzeFiles.createdAt));
-  const cutoff = Date.now() - FILE_RETENTION_MS;
+  const cutoff = Date.now() - retentionPolicy.retentionMs;
   return files.filter((file) => file.createdAt.getTime() > cutoff);
 }
-export async function getFileForUser(fileId: string, userId: number) {
+export async function getFileForUser(
+  fileId: string,
+  userId: number,
+  retentionPolicy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+) {
   const db = await requireDb();
   const rows = await db.select().from(ryzeFiles).where(and(eq(ryzeFiles.id, fileId), eq(ryzeFiles.userId, userId))).limit(1);
   const file = rows[0] ?? null;
-  return file && file.createdAt.getTime() + FILE_RETENTION_MS > Date.now() ? file : null;
+  return file && file.createdAt.getTime() + retentionPolicy.retentionMs > Date.now() ? file : null;
 }
 export async function getFileForDeletion(fileId: string, userId: number) {
   const db = await requireDb();
@@ -736,7 +751,10 @@ export async function listExpiredFiles(cutoff: Date) {
   return db.select().from(ryzeFiles).where(lte(ryzeFiles.createdAt, cutoff));
 }
 
-export async function getDashboard(userId: number) {
+export async function getDashboard(
+  userId: number,
+  retentionPolicy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+) {
   const db = await requireDb();
   const [settings, sessions, tasks, logs, memory, skills, files] = await Promise.all([
     ensureSettings(userId),
@@ -745,7 +763,7 @@ export async function getDashboard(userId: number) {
     db.select().from(ryzeTaskLogs).where(eq(ryzeTaskLogs.userId, userId)).orderBy(desc(ryzeTaskLogs.createdAt)).limit(360),
     db.select().from(ryzeMemory).where(eq(ryzeMemory.userId, userId)).orderBy(desc(ryzeMemory.createdAt)).limit(120),
     db.select().from(ryzeSkills).where(eq(ryzeSkills.userId, userId)).orderBy(desc(ryzeSkills.xp)),
-    listFiles(userId),
+    listFiles(userId, retentionPolicy),
   ]);
   return scopeDashboardData(userId, {
     settings: requireOwnedRecord(settings, userId),
