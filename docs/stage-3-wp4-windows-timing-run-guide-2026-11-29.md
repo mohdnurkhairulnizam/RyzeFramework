@@ -2,7 +2,7 @@
 
 **Authorization:** The owner authorized **exactly one run** on 30 November 2026 for `RyzeFramework-Windows-WP4-Synthetic-Timing-20261130-Fix2.zip`, SHA-256 `f032b10996302fafc3c49c10d4f7264c775e5f7b95ecd59dd39e430996f595e3`, on a disposable Windows profile or VM. Use authorization ID `RYZE-WP4-F032B10996302FAF` for this run only. No second attempt is authorized.
 
-**Current result:** The previous Windows attempt is `INVALID`, 0/120 samples, with cleanup confirmed. Fix2 is **AUTHORIZED / NOT RUN**. The Linux sandbox has not executed this Windows-only runner; no Windows validation or WP-4 runtime acceptance is claimed.
+**Current result:** Previous Windows attempt `6439dad6148ad185` is `INVALID`, 0/120 samples, with cleanup confirmed. The single authorized Fix2 invocation stopped before test setup because the ZIP bundled the results template without the dated filename the runner requires. No measurement began and no Fix2 result JSON was produced. The one-run authorization is **USED**; do not execute this package again. A retry requires fresh exact authorization for a corrected package. No Windows timing PASS or WP-4 runtime acceptance is claimed.
 
 ## What this test is—and is not
 
