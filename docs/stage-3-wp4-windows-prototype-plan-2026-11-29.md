@@ -39,6 +39,12 @@ At `2026-11-30T13:51:25+08:00`, the owner reported the first and only Fix2 invoc
 
 The runner loads this template before creating its temporary test workspace, named pipe, or CPU workers. The console showed no run ID, workspace, pipe, warm-up, sample progress, or result JSON. Therefore **no synthetic timing measurement began**, and there is no Windows timing PASS, FAIL, or measurement result to evaluate. This does not change the earlier attempt `6439dad6148ad185`, which remains INVALID. The one-run Fix2 authorization was used by this invocation; **do not retry** the package or authorization ID. Any future attempt requires a corrected exact package and fresh owner authorization.
 
+## Fix3 corrected package and continued owner authorization — 30 November 2026
+
+After the Fix2 preflight stop, the owner authorized continuation of this bounded WP-4 synthetic test until the task is complete at `2026-11-30T14:01:05+08:00`. This authorization applies only to the existing disposable Windows synthetic timing scope and its necessary package corrections; all exclusions remain.
+
+Prepared `RyzeFramework-Windows-WP4-Synthetic-Timing-20261130-Fix3.zip`, SHA-256 `b9b0ddf9323923ec8a02421f8cf65d63f3876ef7731e8ae3bbff70629398f6c8`. New runner invocation ID: `RYZE-WP4-20261130-FIX3-01`. The runner source is unchanged (SHA-256 `68db588ff2352be07b18e27ab12c13c5815362df9f08feb5586fffc5b7746f34`); the same template bytes (SHA-256 `487dbdb02d91011ed69a1d207c6f85ed735c21102fbf9ba8207d9fe4f7aee9d5`) are now packaged under the dated filename `stage-3-wp4-windows-timing-results-template-2026-11-29.json` required by the runner. ZIP integrity and a sandbox static `template_path()` lookup both passed. No Windows runner or timing test has been executed for Fix3. Status: **AUTHORIZED / READY / NOT RUN**. If the Windows command stops, the user will send the output for review rather than diagnosing or independently rerunning it.
+
 ## Bounded configuration plan
 
 1. **Environment:** Use one disposable Windows 10/11 VM or a separate disposable local profile, connected to AC power if it is a laptop. Record Windows edition/build, architecture, Python version, logical processor count, power state, and test-profile identifier. Do not use the normal Ryze profile.

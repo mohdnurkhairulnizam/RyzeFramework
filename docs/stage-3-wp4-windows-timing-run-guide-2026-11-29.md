@@ -1,104 +1,111 @@
-# WP-4 disposable Windows synthetic timing test — bounded retry package guide
+# WP-4 Fix3 — disposable Windows synthetic timing test guide
 
-**Authorization:** The owner authorized **exactly one run** on 30 November 2026 for `RyzeFramework-Windows-WP4-Synthetic-Timing-20261130-Fix2.zip`, SHA-256 `f032b10996302fafc3c49c10d4f7264c775e5f7b95ecd59dd39e430996f595e3`, on a disposable Windows profile or VM. Use authorization ID `RYZE-WP4-F032B10996302FAF` for this run only. No second attempt is authorized.
+**Authorization:** On 30 November 2026 at `2026-11-30T14:01:05+08:00`, the owner authorized continuation of this bounded WP-4 synthetic test until it is complete. This guide is for corrected package Fix3 only. Package SHA-256: `b9b0ddf9323923ec8a02421f8cf65d63f3876ef7731e8ae3bbff70629398f6c8`. Package run ID: `RYZE-WP4-20261130-FIX3-01`.
 
-**Current result:** Previous Windows attempt `6439dad6148ad185` is `INVALID`, 0/120 samples, with cleanup confirmed. The single authorized Fix2 invocation stopped before test setup because the ZIP bundled the results template without the dated filename the runner requires. No measurement began and no Fix2 result JSON was produced. The one-run authorization is **USED**; do not execute this package again. A retry requires fresh exact authorization for a corrected package. No Windows timing PASS or WP-4 runtime acceptance is claimed.
+**Why Fix3 exists:** The earlier Fix2 invocation stopped before timing because its ZIP named the template differently from the filename the runner expects. Fix3 contains the template under the required dated filename. The runner source and test workload are unchanged. A static sandbox check confirmed the runner’s template lookup finds the bundled file; the Windows test itself has **not** been run.
 
-## What this test is—and is not
+## Before you begin
 
-The test runs a synthetic Python supervisor and producer as temporary processes on a disposable Windows 10/11 profile or VM. They exchange synthetic heartbeat messages through a uniquely named local Windows pipe. The test does **not** run or install RyzeFramework, access a Ryze profile/database, change SQLite or MemPalace, create a Windows service or scheduled task, install Python packages, change PowerShell execution policy, or make production changes.
+Use a disposable Windows 10/11 profile or VM—not the normal Ryze profile. Use a regular, non-administrator PowerShell window. The Windows device must be plugged into AC power, have at least four logical processors, and already have Python 3.8+ with the `py` launcher. Stay with the computer throughout the roughly 65-minute run.
 
-The latest verified Ryze ZIP available in the sandbox is a **source/deployment package**, not a Windows application installer. It is not required for this test. GitHub currently has no published RyzeFramework releases. Do not install or launch Ryze for the WP-4 timing run.
+This is a synthetic timing test only. It does not run or install RyzeFramework, touch private or live data, install software, change PowerShell execution policy, register a service or scheduled task, or change production settings. If a command stops or reports an error, do not diagnose it or restart the test. Copy the output back to me; I will interpret it and give you the next step.
 
-## Before you start
+## 1. Download, verify, and extract
 
-Use a disposable Windows 10/11 VM or a separate disposable local profile—not your normal Ryze profile. Keep a laptop connected to AC power. Have at least four logical processors; the runner stops without starting CPU load if fewer are present. Python 3.8+ must already be installed and the `py` launcher must work. The runner uses only Python’s standard library and native Windows APIs; it does not install dependencies. PowerShell execution-policy changes are not needed.
-
-Keep the machine physically attended for the run. Do not change Windows power settings for this test. Press **Ctrl+C in the supervisor window** if the machine becomes unusually hot or unresponsive. The supervisor stops its workers and closes the pipe; the producer should exit after the pipe closes. If it remains open, stop it in its own PowerShell window and treat the result as `INVALID`, not `PASS`.
-
-## 1. Download and verify the runner ZIP
-
-Download the exact Fix2 ZIP linked in the authorization message. In Windows PowerShell 5.1, verify it against the authorized filename and SHA-256 below (do not use the prior Fix1 digest):
+Download [the Fix3 ZIP](/home/ubuntu/upload/RyzeFramework-Windows-WP4-Synthetic-Timing-20261130-Fix3.zip) into your Windows **Downloads** folder. Open Windows PowerShell 5.1 in the disposable profile/VM. Paste this entire block into that window and press Enter. It checks the ZIP hash, Windows version, Python version, processor count, runner file, template filename, file hashes, and authorization ID. It extracts the package only if all checks pass.
 
 ```powershell
-$zipPath = Join-Path $env:USERPROFILE 'Downloads\RyzeFramework-Windows-WP4-Synthetic-Timing-20261130-Fix2.zip'
-$expected = 'f032b10996302fafc3c49c10d4f7264c775e5f7b95ecd59dd39e430996f595e3'
-$actual = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($actual -ne $expected.ToLowerInvariant()) { throw "Runner ZIP SHA-256 mismatch: $actual" }
-```
+$ErrorActionPreference = 'Stop'
+$zipPath = Join-Path $env:USERPROFILE 'Downloads\RyzeFramework-Windows-WP4-Synthetic-Timing-20261130-Fix3.zip'
+$expectedZipHash = 'b9b0ddf9323923ec8a02421f8cf65d63f3876ef7731e8ae3bbff70629398f6c8'
+$authorizationId = 'RYZE-WP4-20261130-FIX3-01'
+$extractRoot = Join-Path $env:TEMP 'ryze-wp4-runner-RYZE-WP4-20261130-FIX3-01'
 
-Stop if the hash does not match. Extract to a new temporary directory (do not extract over an existing Ryze checkout):
+if (-not (Test-Path -LiteralPath $zipPath)) {
+    throw 'STOP: The Fix3 ZIP is not in Downloads. Copy everything PowerShell printed and send it to me.'
+}
+$zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($zipHash -ne $expectedZipHash) {
+    throw "STOP: This is not the authorized Fix3 ZIP. Copy everything PowerShell printed and send it to me."
+}
 
-```powershell
-$extractRoot = Join-Path $env:TEMP ("ryze-wp4-runner-" + [guid]::NewGuid().ToString('N'))
+$osInfo = Get-CimInstance Win32_OperatingSystem
+if ($osInfo.Caption -notmatch 'Windows 10|Windows 11') {
+    throw 'STOP: This is not Windows 10 or Windows 11. Copy everything PowerShell printed and send it to me.'
+}
+
+$pythonOutput = & py -3 --version 2>&1
+$pythonExitCode = $LASTEXITCODE
+$pythonText = $pythonOutput -join ' '
+$pythonMatch = [regex]::Match($pythonText, 'Python\s+(\d+)\.(\d+)')
+if ($pythonExitCode -ne 0 -or -not $pythonMatch.Success) {
+    throw 'STOP: Python 3 could not be checked. Copy everything PowerShell printed and send it to me.'
+}
+$pythonMajor = [int]$pythonMatch.Groups[1].Value
+$pythonMinor = [int]$pythonMatch.Groups[2].Value
+if ($pythonMajor -lt 3 -or ($pythonMajor -eq 3 -and $pythonMinor -lt 8)) {
+    throw 'STOP: Python 3.8 or newer is required. Do not install anything; copy everything PowerShell printed and send it to me.'
+}
+
+$logicalProcessors = (Get-CimInstance Win32_Processor | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum
+if (-not $logicalProcessors -or $logicalProcessors -lt 4) {
+    throw 'STOP: At least four logical processors are required. Copy everything PowerShell printed and send it to me.'
+}
+if (Test-Path -LiteralPath $extractRoot) {
+    throw 'STOP: The Fix3 temporary folder already exists. Do not delete or reuse it; copy everything PowerShell printed and send it to me.'
+}
+
 New-Item -ItemType Directory -Path $extractRoot | Out-Null
 Expand-Archive -LiteralPath $zipPath -DestinationPath $extractRoot -ErrorAction Stop
+$runnerPath = Join-Path $extractRoot 'wp4-synthetic-timing.py'
+$templatePath = Join-Path $extractRoot 'stage-3-wp4-windows-timing-results-template-2026-11-29.json'
+$manifestPath = Join-Path $extractRoot 'package-manifest.json'
+if (-not (Test-Path -LiteralPath $runnerPath)) { throw 'STOP: The runner file is missing. Copy everything PowerShell printed and send it to me.' }
+if (-not (Test-Path -LiteralPath $templatePath)) { throw 'STOP: The required dated timing template is missing. Copy everything PowerShell printed and send it to me.' }
+if (-not (Test-Path -LiteralPath $manifestPath)) { throw 'STOP: The package manifest is missing. Copy everything PowerShell printed and send it to me.' }
+
+$runnerHash = (Get-FileHash -LiteralPath $runnerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($runnerHash -ne '68db588ff2352be07b18e27ab12c13c5815362df9f08feb5586fffc5b7746f34') {
+    throw 'STOP: The runner file hash did not match. Copy everything PowerShell printed and send it to me.'
+}
+$templateHash = (Get-FileHash -LiteralPath $templatePath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($templateHash -ne '487dbdb02d91011ed69a1d207c6f85ed735c21102fbf9ba8207d9fe4f7aee9d5') {
+    throw 'STOP: The timing template file hash did not match. Copy everything PowerShell printed and send it to me.'
+}
+$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+if ($manifest.ownerAuthorization.authorizationId -ne $authorizationId -or -not $manifest.windowsRunAuthorized) {
+    throw 'STOP: The package authorization check did not match. Copy everything PowerShell printed and send it to me.'
+}
+
 Set-Location -LiteralPath $extractRoot
-Get-ChildItem
+Write-Output 'READY: The package and computer checks passed. The Fix3 runner is prepared.'
 ```
 
-The folder should contain `wp4-synthetic-timing.py`, this guide/README, and the results template. Do not move the script into the RyzeFramework application directory.
+If you do not see the READY message, stop. Do not install anything, change settings, or run the next block. Send me everything PowerShell printed; you do not need to explain it.
 
-## 2. Check prerequisites without changing the machine
+## 2. Start the supervisor in PowerShell window 1
+
+Only after the READY message appears, paste this into the **same window**:
 
 ```powershell
-py -3 --version
-(Get-CimInstance Win32_OperatingSystem).Caption
-(Get-CimInstance Win32_OperatingSystem).BuildNumber
-(Get-CimInstance Win32_Processor | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum
+Set-Location -LiteralPath (Join-Path $env:TEMP 'ryze-wp4-runner-RYZE-WP4-20261130-FIX3-01')
+py -3 .\wp4-synthetic-timing.py supervisor --owner-authorization-id RYZE-WP4-20261130-FIX3-01 --confirm-disposable --confirm-scope
 ```
 
-Python must report 3.8 or newer and the logical processor total must be at least 4. If `py` is missing, Python is too old, the operating-system information cannot be read, or the device is not on AC power, stop. Do not install packages or alter execution policy as a workaround.
+Keep the window open. The supervisor checks the AC power connection and the restricted local pipe, then starts bounded CPU-only work and a five-minute warm-up. Stay with the computer. If it becomes unusually hot or unresponsive, press **Ctrl+C in window 1** and send me everything it printed. Do not start the test again yourself.
 
-## 3. Start the supervisor in PowerShell window 1
+## 3. Start the producer in PowerShell window 2
 
-Make sure the current directory is the extracted runner folder. Use the authorization ID below exactly once. Start exactly one supervisor:
+While the five-minute warm-up is running, open a **second regular PowerShell 5.1 window** in the same disposable Windows profile/VM. Paste:
 
 ```powershell
-py -3 .\wp4-synthetic-timing.py supervisor --owner-authorization-id RYZE-WP4-F032B10996302FAF --confirm-disposable --confirm-scope
+Set-Location -LiteralPath (Join-Path $env:TEMP 'ryze-wp4-runner-RYZE-WP4-20261130-FIX3-01')
 ```
 
-The authorization ID and two confirmation flags bind this invocation to the separate one-run approval and the approved disposable profile/VM. The supervisor verifies a protected DACL allowing only the current logon SID, the `PIPE_REJECT_REMOTE_CLIENTS` setting, and first-pipe-instance behavior before measurements. If any verification fails, it stops before the one-hour measurement.
+When window 1 prints a command beginning with `py -3 .\wp4-synthetic-timing.py producer`, copy that **whole printed command** into window 2 and press Enter. Do not change anything in that printed command. Keep both windows open and stay with the computer. The measurement lasts at least one hour after warm-up; the complete run takes about 65 minutes.
 
-The runner starts bounded CPU-only workers and performs a five-minute warm-up. Safety monitoring is active during warm-up and the measurement. If CPU safety limits trip, it stops and records an invalid run.
+## 4. Send me the result
 
-## 4. Start the producer in PowerShell window 2
+When the run ends, send me the final console text from window 1 and attach the sanitized `RyzeFramework-WP4-Windows-<run-id>.json` file from Downloads. If anything stops or reports an error, `INVALID`, or `FAIL`, stop and send me the output instead. You do not need to diagnose logs. Don’t send raw CSV, credentials, `.env`, private data, databases, backups, or Telegram sessions.
 
-During the five-minute warm-up, open a **second** PowerShell 5.1 window, navigate it to the same extracted runner folder with `Set-Location -LiteralPath`, and leave it ready. As soon as window 1 prints the run-specific producer command, paste and execute that exact command in window 2. The supervisor allows at most **120 seconds** for this connection; start immediately. The printed command will resemble:
-
-```powershell
-py -3 .\wp4-synthetic-timing.py producer --run-id 'COPY-RUN-ID-FROM-SUPERVISOR' --workspace "$env:TEMP\ryze-wp4-synthetic-COPY-RUN-ID-FROM-SUPERVISOR" --owner-authorization-id 'COPY-AUTHORIZATION-ID-FROM-SUPERVISOR' --confirm-disposable --confirm-scope
-```
-
-Do not edit the run ID, workspace, or authorization ID. The producer sends 120 heartbeats 30 seconds apart; the supervisor-observed measurement lasts slightly longer than one hour to ensure it observes at least 3,600 seconds. The five-second per-ack timeout and up-to-90-second final completion grace remain unchanged; failure to finish within those bounds makes the run `INVALID`. The console reports progress every ten samples. Keep both windows open and the computer attended.
-
-## 5. Stop and collect the result
-
-The supervisor closes the named pipe, stops its synthetic CPU workers, waits for the producer to exit, and removes the unique temporary workspace. It writes one sanitized JSON result file to your Downloads folder by default. Raw sample data is kept only in the temporary workspace and removed during cleanup.
-
-If the test is interrupted or any process/workspace cleanup cannot be confirmed, the result is not a PASS. Do not rerun under this one-run authorization; send the sanitized JSON and ask for review/new authorization if a retry is needed.
-
-## What counts as a PASS
-
-A valid bounded synthetic result requires all of the following in the exported JSON:
-
-- Top-level `status` is `PASS`.
-- `windowsRun.outcome.thresholdResult` and `windowsRun.outcome.syntheticScopeResult` are `PASS`.
-- All entries in `windowsRun.criteria` are `true`, including at least 120 successful samples over at least 3,600 supervisor-measured seconds, a verified explicit DACL with remote clients rejected, zero IPC failures, successful cleanup, and stopped synthetic processes.
-- Mean total CPU utilization is 65–85% during the measured window; neither safety stop was triggered.
-- p99 schedule wake jitter, p99 IPC round-trip, and p99 combined delivery jitter are each at most 5,000 ms. Maximum combined delivery jitter is at most 10,000 ms.
-- The safety-boundary flags show no Ryze/runtime/data access, no scheduled task/service, no execution-policy change, and no production-process operation.
-
-`FAIL` means a completed, valid-load measurement exceeded one or more timing thresholds. `INVALID` means the test did not complete correctly or the required load, security verification, or cleanup conditions were not met. A Linux PASS is only a reference and cannot substitute for this Windows result.
-
-Even a Windows `PASS` is limited to this one disposable synthetic timing run. It is **not** WP-4 runtime acceptance, does not select a production watchdog host, and does not close Gate 1 or Stage 2. `wp4AcceptanceClaimed` must remain `false`.
-
-## What to send back
-
-Send the exported sanitized JSON file and, if available, the short final console summary. Do not send raw CSV, private profile contents, credentials, `.env` files, Telegram sessions, databases, backups, or screenshots containing your Windows username. The template is included with the package and the project copy is [`stage-3-wp4-windows-timing-results-template-2026-11-29.json`](./evidence/stage-3-wp4-windows-timing-results-template-2026-11-29.json).
-
-## Project references
-
-- [WP-4 prototype plan and authorization record](./stage-3-wp4-windows-prototype-plan-2026-11-29.md)
-- [Windows synthetic runner source](../scripts/windows/wp4-synthetic-timing.py)
-- [WP-4 result template](./evidence/stage-3-wp4-windows-timing-results-template-2026-11-29.json)
+A `PASS`, if achieved, is limited to this one disposable synthetic timing test. It does not establish WP-4 runtime acceptance or change Gate 1, Stage 1, or Stage 2 status.
