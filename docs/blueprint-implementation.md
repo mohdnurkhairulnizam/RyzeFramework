@@ -190,3 +190,21 @@ Design review: **PASS for planning**. Exact owner authorization was **RECEIVED**
 ## Current validation/evidence boundary
 
 Repository tests and builds can validate the bounded implementation, but they do not substitute for target-Windows or live Telegram acceptance. No private data, live database, credentials, Telegram session, backup, or `.env` content is included in this checkpoint. Stage 2 retention evidence remains the immediate external blocker.
+
+
+---
+
+## Current WP-4 reconciliation — 30 November 2026
+
+The owner-supplied Fix5 run `e0628dfbce731cc1` demonstrates a **PASS for the bounded synthetic Windows heartbeat/IPC functional timing check**: 120/120 samples over 3,609.998 seconds, zero missed/failed IPC samples, p99 jitter values below the prototype's timing limits, pipe security verified, and cleanup passed. The raw JSON remains byte-identical and retains `status: INVALID`; its 64.284% mean CPU was below the 65% lower bound, so the specifically defined high-load comparison is invalid. As the owner clarified that model inference is cloud-hosted, that CPU-band result is not evidence that Ryze or its model fails. Details are in `docs/evidence/stage-3-wp4-windows-timing-review-2026-11-30-e0628dfbce731cc1.md`.
+
+This is not WP-4 watchdog acceptance, Ryze runtime integration, or Stage 3 completion. No process crash detection/restart, durable circuit-breaker behavior, or production hosting was tested. Stage 1 remains **PARTIAL**; Gate 1 is **CLOSED WITH OWNER CONDITION**; Stage 2 has since been **CLOSED WITH OWNER APPROVAL** for its signoff-matrix scope, and the separate documented Stage 2 baseline reference is frozen with the limitations recorded in `docs/evidence/stage-2-baseline-freeze-2026-11-29.json`. The origin blueprint's broader goal—a capable authorized task-execution agent communicating through Telegram with cloud inference—must not be represented as delivered by the watchdog timing test.
+
+
+## Latest status — Stage 2 closure and four-stage alignment — 30 November 2026
+
+The owner approved Stage 2 closure for the documented signoff scope and a separate reference freeze of the recorded Stage 2 Windows package/fingerprint. The package ZIP is not present in this sandbox, so its previously recorded checksum was not recomputed. The fingerprint is pre-existing owner-reported read-only Windows evidence and is not established as synthetic; no database or private content was accessed to create a new fingerprint. See `docs/evidence/stage-2-baseline-freeze-2026-11-29.json` and `docs/implementation-status-report-2026-11-30.md`.
+
+Current stage separation: Stage 1 is **PARTIAL — closed for sequencing, not complete**; Stage 2 is **CLOSED WITH OWNER APPROVAL** for the signoff scope; Stage 3 is **INCOMPLETE**, with WP1–WP3 limited to their bounded scopes and WP4 watchdog acceptance not established; Stage 4 is **NOT IMPLEMENTED / DESIGN ONLY**. The WP-4 Fix5 functional heartbeat/IPC review PASS is distinct from the raw JSON's INVALID high-load comparison and from Ryze crash recovery.
+
+OpenCode remains chat-only/deny-all in the current implementation. The owner has authorized work to enable arbitrary tools, but this capability is not yet active. It is a separate upcoming track that must preserve the origin blueprint's permission checks outside model reasoning, owner approval for higher-risk operations, validation, and audit trail.
