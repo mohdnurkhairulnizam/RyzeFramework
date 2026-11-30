@@ -1,12 +1,12 @@
 {
   "date": "2026-11-30",
-  "status": "prepared-pending-owner-review-and-stage2-closure",
+  "status": "gate1-retention-conditionally-closed-stage2-remains-open",
   "stage2Closure": "OPEN",
   "stage2": "ACTIVE_NOT_COMPLETE",
   "stage1": "PARTIAL",
   "baselineFrozen": false,
   "retentionEvidence": {
-    "status": "PASS_OWNER_REPORTED_ACCELERATED_ONLY_RECONCILIATION_REVIEW_PENDING",
+    "status": "OWNER_ACCEPTED_CONDITIONAL_CLOSURE_ACCELERATED_ONLY",
     "acceleratedCandidate": {
       "approach": "10-minute test-only synthetic retention verification",
       "ownerDecision": "ONE_RUN_AUTHORIZED_AND_EXECUTED",
@@ -28,13 +28,21 @@
       "originalJson": "docs/evidence/stage-2-retention-windows-3beb3d2e19c40aa3.json",
       "reconciliation": "docs/evidence/stage-2-retention-windows-3beb3d2e19c40aa3-reconciliation.md",
       "evidenceJsonSha256": "b2b965a6202f35b48d599ccb81f4f1c74cc80b2be584cc76a9e833dad721620b",
-      "reconciliationSha256": "f71a50039d34b18e16154df6f2cc72daac3e87fd62e028f02644623ddcad08a2"
+      "reconciliationSha256": "11ac711db96c47b7381d019a5bd63980579a2a91314c74b856edbbd4f6daddba"
     },
-    "requiredBeforeClosure": [
-      "Owner reviews and accepts the bounded accelerated evidence and documented package-label discrepancy",
-      "Retain the earlier one-day owner-reported failure as a separate historical result",
-      "Review the remaining Stage 2 closure checklist and confirm all safety boundaries",
-      "Do not describe the accelerated test as a literal 30-day observation"
+    "packageLabelReconciliation": "DOCUMENTED_SEPARATELY; ORIGINAL_JSON_UNCHANGED; PREP_VS_FIX1_DISCREPANCY_RETAINED; CONDITIONAL_GATE_CLOSURE_OWNER_DIRECTED",
+    "gateClosureApproved": true,
+    "ownerClosureDisposition": {
+      "status": "CLOSED_WITH_OWNER_CONDITION",
+      "date": "2026-11-30",
+      "remark": "Revisit only if a retention issue is observed after production; otherwise retain this decision as a remark and do not repeat the test.",
+      "basis": "Owner-reported PASS for the bounded 10-minute accelerated synthetic run only.",
+      "reopenTrigger": "A retention issue observed after production.",
+      "packageIdentity": "Original JSON says Prep; console/authorization identify Fix1. Discrepancy remains documented; closure is not independent attestation of the executed archive."
+    },
+    "remainingStage2ClosureRequirements": [
+      "Review the remaining Stage 2 closure criteria separately from the conditional Gate 1 retention decision.",
+      "Keep the Stage 2 baseline unfrozen until a separate Stage 2 closure and baseline decision."
     ]
   },
   "testedWindowsBaseline": {
@@ -60,5 +68,14 @@
     "generatedFiles": "bounded Markdown summary only",
     "originBlueprintStage3Started": false
   },
-  "freezeDecision": "Baseline remains unfrozen. Do not close Stage 2 until the owner reviews and accepts the reconciled accelerated retention evidence and the remaining closure checklist; accelerated verification is not a literal 30-day observation."
+  "freezeDecision": "Gate 1 retention is closed with the owner condition. Stage 2 remains open and the baseline remains unfrozen pending the remaining Stage 2 closure review and a separate baseline decision. Do not describe the accelerated check as a literal 30-day observation.",
+  "gate1Retention": "CLOSED_WITH_OWNER_CONDITION",
+  "stage1RetentionDisposition": {
+    "status": "CLOSED_WITH_OWNER_CONDITION",
+    "ownerDecisionDate": "2026-11-30",
+    "ownerRemark": "Revisit only if a retention issue is observed after production; otherwise retain this decision as a remark and do not repeat the test.",
+    "runId": "3beb3d2e19c40aa3",
+    "evidenceType": "10-minute accelerated synthetic verification; not a literal 30-day observation",
+    "productionRetentionDays": 30
+  }
 }

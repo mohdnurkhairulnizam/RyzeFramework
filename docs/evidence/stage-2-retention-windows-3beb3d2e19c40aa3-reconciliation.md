@@ -26,4 +26,10 @@ The evidence records the test-only 600,000 ms retention policy, production defau
 
 ## Status boundary
 
-Record this as **PASS — owner-reported accelerated synthetic Windows verification**, with the package-label reconciliation visible. Keep Stage 1 **PARTIAL**, Gate 1 **OPEN**, Stage 2 **ACTIVE / NOT COMPLETE**, and the baseline **UNFROZEN** pending explicit owner review/acceptance and the remaining Stage 2 closure review. The test does not prove a literal 30-day wait or uninterrupted 30-day Windows behavior. Do not rerun the consumed Fix1 test authorization. WP-4 remains a separate work package and is not authorized by this retention result.
+At the time this reconciliation was first prepared, owner review was pending. The owner disposition below supersedes that interim status: Gate 1 retention is **CLOSED WITH OWNER CONDITION**; Stage 1 remains **PARTIAL**, Stage 2 **ACTIVE / NOT COMPLETE**, and the baseline **UNFROZEN** pending the remaining Stage 2 closure review. The result does not prove a literal 30-day wait or uninterrupted 30-day Windows behavior. Do not rerun the consumed Fix1 test authorization. WP-4 remains a separate work package and is not authorized by this retention result.
+
+## Owner disposition — 30 November 2026
+
+The owner directs **conditional closure of the Gate 1 retention decision**. No further retention test is requested unless a retention issue is observed after production; if such an issue occurs, reopen this item and investigate. Production retention remains 30 days. This is an owner disposition based on the reported 10-minute accelerated synthetic PASS, not a literal 30-day observation or independent Windows package attestation.
+
+The original sanitized JSON remains unchanged. Its `Prep` label and the console/authorization's Fix1 identity remain a documented discrepancy; this decision does not silently reconcile the JSON or establish which archive was executed. Stage 1 remains **PARTIAL**; Stage 2 remains **ACTIVE / NOT COMPLETE** because other closure review remains; the baseline remains **UNFROZEN**. WP-4 is separate and unaffected.
