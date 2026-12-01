@@ -50,6 +50,30 @@ export async function listOwnerCorrections(userId: number, limit = 50) {
     .orderBy(desc(ryzeOwnerCorrections.updatedAt)).limit(Math.min(Math.max(limit, 1), 100));
 }
 
+export async function getPendingCorrectionForSession(userId: number, sessionId: string) {
+  const db = await getDb();
+  const [row] = await db.select().from(ryzeOwnerCorrections).where(and(
+    eq(ryzeOwnerCorrections.userId, userId),
+    eq(ryzeOwnerCorrections.ownerScope, `owner:${userId}`),
+    eq(ryzeOwnerCorrections.sourceSessionId, sessionId),
+    eq(ryzeOwnerCorrections.approvalStatus, "pending"),
+  )).orderBy(desc(ryzeOwnerCorrections.createdAt)).limit(1);
+  return row ?? null;
+}
+
+export async function rejectOwnerCorrection(userId: number, correctionId: string) {
+  const db = await getDb();
+  const [correction] = await db.select({ id: ryzeOwnerCorrections.id, approvalStatus: ryzeOwnerCorrections.approvalStatus }).from(ryzeOwnerCorrections).where(and(
+    eq(ryzeOwnerCorrections.id, correctionId),
+    eq(ryzeOwnerCorrections.userId, userId),
+    eq(ryzeOwnerCorrections.ownerScope, `owner:${userId}`),
+  )).limit(1);
+  if (!correction) throw new Error("Correction not found for this owner.");
+  if (correction.approvalStatus !== "pending") throw new Error("Only pending corrections can be rejected.");
+  await db.update(ryzeOwnerCorrections).set({ approvalStatus: "rejected", updatedAt: new Date() }).where(eq(ryzeOwnerCorrections.id, correctionId));
+  return { correctionId, rejected: true };
+}
+
 export async function approveOwnerCorrection(userId: number, correctionId: string, input: { ownerConfirmed: true; memoryType: MemoryType; tags: string[]; expectedReview?: MemoryReviewSnapshot }) {
   const db = await getDb();
   const [correction] = await db.select().from(ryzeOwnerCorrections).where(and(eq(ryzeOwnerCorrections.id, correctionId), eq(ryzeOwnerCorrections.userId, userId), eq(ryzeOwnerCorrections.ownerScope, `owner:${userId}`))).limit(1);

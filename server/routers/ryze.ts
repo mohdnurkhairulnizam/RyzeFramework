@@ -51,6 +51,7 @@ import {
 import { buildRetrievalContext, createReviewedMemory, reviewMemory } from "../memoryGovernance";
 import { activeMemoryProvider, getMemoryProviderRuntimeHealth } from "../memoryProviderRuntime";
 import { approveOwnerCorrection, captureOwnerCorrection, CORRECTION_TYPES, listOwnerCorrections, retrieveCorrectionLessons } from "../correctionBridge";
+import { handleConversationalTeaching } from "../conversationalTeaching";
 import { createPrivateBackup, listPrivateBackups, requestPrivateRestore, runOperationalBaseline } from "../operationalBaseline";
 import { runStage1SelfTest } from "../stage1SelfTest";
 import { runStage2SelfTest } from "../stage2SelfTest";
@@ -427,6 +428,13 @@ export const ryzeRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const session = await ensureSession(ctx.user.id, input.sessionId);
+      const teaching = await handleConversationalTeaching(ctx.user.id, session.id, input.prompt);
+      if (teaching.handled) {
+        const task = await createTask(ctx.user.id, session.id, input.prompt, "owner_correction");
+        await updateTask(ctx.user.id, task.id, { status: "COMPLETED", summary: teaching.summary, completedSteps: 1, completedAt: new Date() });
+        await addTaskLog(ctx.user.id, task.id, "ryze", teaching.kind === "rejected" ? "warning" : "success", teaching.summary);
+        return { taskId: task.id, mode: "teaching" as const, success: teaching.kind !== "rejected", teaching };
+      }
       const action = determineDemoAction(input.prompt);
       const task = await createTask(
         ctx.user.id,

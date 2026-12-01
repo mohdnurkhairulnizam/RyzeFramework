@@ -17,9 +17,13 @@ const dbMocks = vi.hoisted(() => ({
   updateTask: vi.fn(),
 }));
 const storageMocks = vi.hoisted(() => ({ storagePut: vi.fn() }));
+const teachingMocks = vi.hoisted(() => ({
+  handleConversationalTeaching: vi.fn().mockResolvedValue({ handled: false }),
+}));
 
 vi.mock("./db", () => dbMocks);
 vi.mock("./storage", () => storageMocks);
+vi.mock("./conversationalTeaching", () => teachingMocks);
 
 import { appRouter } from "./routers";
 

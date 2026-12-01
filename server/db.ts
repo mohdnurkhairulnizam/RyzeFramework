@@ -310,6 +310,15 @@ export async function updateTask(userId: number, taskId: string, values: Partial
   await db.update(ryzeTasks).set({ ...values, updatedAt: new Date() }).where(and(eq(ryzeTasks.id, taskId), eq(ryzeTasks.userId, userId)));
 }
 
+export async function getLatestTaskForSession(userId: number, sessionId: string) {
+  const db = await requireDb();
+  const [task] = await db.select().from(ryzeTasks).where(and(
+    eq(ryzeTasks.userId, userId),
+    eq(ryzeTasks.sessionId, sessionId),
+  )).orderBy(desc(ryzeTasks.createdAt)).limit(1);
+  return task ?? null;
+}
+
 export async function addTaskLog(userId: number, taskId: string, actor: "ryze" | "nerd" | "system", level: "info" | "success" | "warning" | "error", message: string) {
   const db = await requireDb();
   const sequenceRows = await db.select({ count: sql<number>`count(*)` }).from(ryzeTaskLogs).where(and(eq(ryzeTaskLogs.taskId, taskId), eq(ryzeTaskLogs.userId, userId)));
