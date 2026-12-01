@@ -27,7 +27,7 @@ vi.mock("./routers/ryze", async (importOriginal) => {
 });
 
 const db = await import("./db");
-const { registerWorkerRoutes, buildGeneratedSummaryArtifact, requestsGeneratedSummaryFile } = await import("./workerApi");
+const { registerWorkerRoutes, buildGeneratedSummaryArtifact, requestsGeneratedSummaryFile, requestsMemorySummary } = await import("./workerApi");
 const storage = await import("./storage");
 
 let server: Server;
@@ -97,6 +97,14 @@ describe("Telegram file transfer boundary", () => {
     expect(requestsGeneratedSummaryFile("send me a file on telegram with the summarry of our whole conversation here")).toBe(true);
     expect(requestsGeneratedSummaryFile("Send me the latest file back.")).toBe(false);
     expect(requestsGeneratedSummaryFile("Make a shell script and send it as a file.")).toBe(false);
+  });
+
+  it("routes a memory summary to a new artifact instead of the latest uploaded file", () => {
+    const prompt = "summarize the memory u have so far and give me in a file format, which file u able to create so far?";
+    expect(requestsGeneratedSummaryFile(prompt)).toBe(true);
+    expect(requestsMemorySummary(prompt)).toBe(true);
+    expect(requestsMemorySummary("Please summarize the content of this file.")).toBe(false);
+    expect(requestsMemorySummary("Send me the latest file back.")).toBe(false);
   });
 
   it("accepts stable text-only worker payloads without weakening the private-chat boundary", async () => {

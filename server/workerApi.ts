@@ -30,6 +30,8 @@ import {
 import { determineDemoAction } from "./ryzeDemo";
 import { runOpenCodeChat, runSafeDemo } from "./routers/ryze";
 import { handleConversationalTeaching } from "./conversationalTeaching";
+import { buildRetrievalContext } from "./memoryGovernance";
+import { activeMemoryProvider } from "./memoryProviderRuntime";
 import { getStoredFilePath, storageDelete, storagePut } from "./storage";
 import { ENV } from "./_core/env";
 import { telegramAcknowledgementSchema, validateFileMetadata, validateGeneratedArtifact } from "./resultValidators";
@@ -160,6 +162,11 @@ export function requestsGeneratedSummaryFile(text: string) {
   const file = /\b(file|document|attachment)\b/i.test(text);
   const deliveryOrCreation = /\b(send|return|deliver|make|new|separate|create|write|generate|save)\b/i.test(text);
   return summary && file && deliveryOrCreation;
+}
+
+export function requestsMemorySummary(text: string) {
+  return /\b(memory|memories|experience memory|system memory)\b/i.test(text)
+    && /\b(summar(?:y|ry|ies|ize|ise)|what\s+(?:do|does)\s+(?:i|ryze|you)\s+(?:have|know))\b/i.test(text);
 }
 
 function requestsConversationSummary(text: string) {
@@ -450,8 +457,23 @@ export function registerWorkerRoutes(app: Express) {
     await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Authorized private-chat request accepted for bounded processing.", status: `queued:${eventKey}` });
 
     const wantsGeneratedSummaryFile = requestsGeneratedSummaryFile(input.data.text);
+    const wantsMemorySummary = wantsGeneratedSummaryFile && requestsMemorySummary(input.data.text);
     const wantsConversationSummary = wantsGeneratedSummaryFile && requestsConversationSummary(input.data.text);
-    const requestFile = (requestsFileContent(input.data.text) && !wantsConversationSummary) || Boolean(input.data.fileId);
+    const requestFile = (requestsFileContent(input.data.text) && !wantsConversationSummary && !wantsMemorySummary) || Boolean(input.data.fileId);
+    const session = await ensureSession(userId, undefined);
+    const teaching = await handleConversationalTeaching(userId, session.id, input.data.text);
+    if (teaching.handled) {
+      const teachingTask = await createTask(userId, session.id, input.data.text, "owner_correction");
+      await updateTask(userId, teachingTask.id, {
+        status: "COMPLETED",
+        summary: teaching.summary,
+        completedSteps: 1,
+        completedAt: new Date(),
+      });
+      await addTaskLog(userId, teachingTask.id, "ryze", teaching.kind === "rejected" ? "warning" : "success", teaching.summary);
+      const queued = await queueTextReply(userId, input.data, `Ryze: ${teaching.summary}`, teachingTask.id, `owner-correction:${teaching.kind}`);
+      return void res.status(202).json({ taskId: teachingTask.id, accepted: true, replyQueued: queued, teaching: teaching.kind });
+    }
     let fileContext: { fileId: string; originalName: string; mimeType: string; content: string; contentHash: string } | undefined;
     let fileContextError: string | undefined;
     if (requestFile) {
@@ -466,19 +488,13 @@ export function registerWorkerRoutes(app: Express) {
       const content = formatTelegramConversationContext(logs);
       if (content.trim()) conversationContext = { originalName: "telegram-conversation.txt", mimeType: "text/plain", content };
     }
-    const session = await ensureSession(userId, undefined);
-    const teaching = await handleConversationalTeaching(userId, session.id, input.data.text);
-    if (teaching.handled) {
-      const teachingTask = await createTask(userId, session.id, input.data.text, "owner_correction");
-      await updateTask(userId, teachingTask.id, {
-        status: "COMPLETED",
-        summary: teaching.summary,
-        completedSteps: 1,
-        completedAt: new Date(),
-      });
-      await addTaskLog(userId, teachingTask.id, "ryze", teaching.kind === "rejected" ? "warning" : "success", teaching.summary);
-      const queued = await queueTextReply(userId, input.data, `Ryze: ${teaching.summary}`, teachingTask.id, `owner-correction:${teaching.kind}`);
-      return void res.status(202).json({ taskId: teachingTask.id, accepted: true, replyQueued: queued, teaching: teaching.kind });
+    if (wantsMemorySummary && !fileContext) {
+      const memoryContext = await buildRetrievalContext({ ownerId: userId, limit: 12 }, activeMemoryProvider);
+      conversationContext = {
+        originalName: "ryze-owner-memory-context.json",
+        mimeType: "application/json",
+        content: JSON.stringify(memoryContext, null, 2),
+      };
     }
     const action = fileContext || wantsGeneratedSummaryFile ? "safe_analysis" : determineDemoAction(input.data.text);
     const task = await createTask(userId, session.id, input.data.text, action);
