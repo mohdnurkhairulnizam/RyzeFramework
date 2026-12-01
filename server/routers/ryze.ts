@@ -5,6 +5,7 @@ import {
   addTaskLog,
   awardSkill,
   createSession,
+  deleteSessionForUser,
   createTask,
   ensureSession,
   exportUserSandbox,
@@ -30,6 +31,7 @@ import {
   listSystemMemory,
   listSkillRegistryRevisions,
   getSkillRegistryRevision,
+  getSessionTaskHistory,
 } from "../db";
 import { storagePut } from "../storage";
 import { deleteUserFile } from "../fileRetention";
@@ -419,6 +421,33 @@ export const ryzeRouter = router({
   createSession: protectedProcedure
     .input(z.object({ name: z.string().trim().min(1).max(80).optional() }))
     .mutation(({ ctx, input }) => createSession(ctx.user.id, input.name)),
+  deleteSession: protectedProcedure
+    .input(z.object({ sessionId: z.string().trim().min(1).max(100) }))
+    .mutation(({ ctx, input }) => deleteSessionForUser(ctx.user.id, input.sessionId)),
+  summarizeSession: protectedProcedure
+    .input(z.object({ sessionId: z.string().trim().min(1).max(100) }))
+    .mutation(async ({ ctx, input }) => {
+      const history = await getSessionTaskHistory(ctx.user.id, input.sessionId);
+      if (!history.tasks.length) throw new TRPCError({ code: "BAD_REQUEST", message: "This session has no completed conversation to summarize yet." });
+      const transcript = history.tasks.map((task, index) => {
+        const request = task.prompt.trim().replace(/\s+/g, " ");
+        const result = (task.summary ?? "No result recorded.").trim().replace(/\s+/g, " ");
+        return `${index + 1}. Owner: ${request}\n   Ryze result: ${result}`;
+      }).join("\n");
+      const content = `Session summary — ${history.session.name}\n\nThis owner-scoped conversation contained ${history.tasks.length} task${history.tasks.length === 1 ? "" : "s"}.\n\n${transcript}`.slice(0, 5000);
+      const result = await createReviewedMemory({
+        ownerId: ctx.user.id,
+        category: "experience",
+        memoryType: "episodic",
+        content,
+        tags: ["session-summary", "conversation", "owner-context"],
+        sensitivity: "normal",
+        source: { sourceSystemId: "session-summary", sourceRef: input.sessionId, derivedFrom: history.tasks.map(task => task.id) },
+        createdBy: "owner",
+        ownerConfirmed: true,
+      }, activeMemoryProvider);
+      return { sessionId: input.sessionId, memoryId: result.entry.id, created: result.created, summary: content };
+    }),
   submitTask: protectedProcedure
     .input(
       z.object({

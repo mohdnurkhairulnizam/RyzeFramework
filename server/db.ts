@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, like, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
@@ -266,6 +266,15 @@ export async function createSession(userId: number, name?: string) {
   return session;
 }
 
+export async function deleteSessionForUser(userId: number, sessionId: string) {
+  const db = await requireDb();
+  const [session] = await db.select({ id: ryzeSessions.id }).from(ryzeSessions)
+    .where(and(eq(ryzeSessions.id, sessionId), eq(ryzeSessions.userId, userId))).limit(1);
+  if (!session) throw new Error("Session not found for this owner.");
+  await db.delete(ryzeSessions).where(and(eq(ryzeSessions.id, sessionId), eq(ryzeSessions.userId, userId)));
+  return { sessionId, deleted: true };
+}
+
 export async function ensureSession(userId: number, preferredSessionId?: string) {
   const db = await requireDb();
   if (preferredSessionId) {
@@ -317,6 +326,18 @@ export async function getLatestTaskForSession(userId: number, sessionId: string)
     eq(ryzeTasks.sessionId, sessionId),
   )).orderBy(desc(ryzeTasks.createdAt)).limit(1);
   return task ?? null;
+}
+
+export async function getSessionTaskHistory(userId: number, sessionId: string) {
+  const db = await requireDb();
+  const [session] = await db.select({ id: ryzeSessions.id, name: ryzeSessions.name }).from(ryzeSessions)
+    .where(and(eq(ryzeSessions.id, sessionId), eq(ryzeSessions.userId, userId))).limit(1);
+  if (!session) throw new Error("Session not found for this owner.");
+  const tasks = await db.select().from(ryzeTasks).where(and(
+    eq(ryzeTasks.userId, userId),
+    eq(ryzeTasks.sessionId, sessionId),
+  )).orderBy(asc(ryzeTasks.createdAt));
+  return { session, tasks };
 }
 
 export async function addTaskLog(userId: number, taskId: string, actor: "ryze" | "nerd" | "system", level: "info" | "success" | "warning" | "error", message: string) {

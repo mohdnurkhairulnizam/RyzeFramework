@@ -31,6 +31,7 @@ import {
   LockKeyhole,
   MessageSquareText,
   Network,
+  Paperclip,
   Plus,
   RefreshCcw,
   Settings2,
@@ -312,6 +313,21 @@ export default function Home() {
       await refresh();
       toast.success("New sandbox session created.");
     },
+  });
+  const deleteSession = trpc.ryze.deleteSession.useMutation({
+    onSuccess: async result => {
+      if (activeSessionId === result.sessionId) setActiveSessionId(undefined);
+      await refresh();
+      toast.success("Session deleted.");
+    },
+    onError: mutationError => toast.error(mutationError.message),
+  });
+  const summarizeSession = trpc.ryze.summarizeSession.useMutation({
+    onSuccess: async result => {
+      await refresh();
+      toast.success(`Session summary saved to Experience Memory (${result.memoryId}).`);
+    },
+    onError: mutationError => toast.error(mutationError.message),
   });
   const upload = trpc.ryze.upload.useMutation({
     onSuccess: async file => {
@@ -627,15 +643,23 @@ export default function Home() {
           setPrompt={setPrompt}
           submitTask={onSubmitTask}
           submitting={submitTask.isPending}
-          activeTasks={activeTasks}
-          completedTasks={completedTasks}
-          failedTasks={failedTasks}
           scopedTasks={scopedTasks}
           logsFor={logsFor}
           activeSession={data?.sessions.find(
             session => session.id === activeSessionId
           )}
           onNewSession={() => createSession.mutate({})}
+          onDeleteSession={() => {
+            if (!activeSessionId) return;
+            if (window.confirm("Delete this session and its task history? This cannot be undone.")) deleteSession.mutate({ sessionId: activeSessionId });
+          }}
+          onSummarizeSession={() => {
+            if (activeSessionId) summarizeSession.mutate({ sessionId: activeSessionId });
+          }}
+          uploadInput={uploadInput}
+          onSelectFile={onFileSelected}
+          uploading={upload.isPending}
+          files={data?.files ?? []}
           localBuild={localBuild}
           chatReady={Boolean(integrationStatus.data?.chatReady)}
           chatConfigured={chatConfigured}
@@ -856,13 +880,16 @@ function Workspace({
   setPrompt,
   submitTask,
   submitting,
-  activeTasks,
-  completedTasks,
-  failedTasks,
   scopedTasks,
   logsFor,
   activeSession,
   onNewSession,
+  onDeleteSession,
+  onSummarizeSession,
+  uploadInput,
+  onSelectFile,
+  uploading,
+  files,
   localBuild,
   chatReady,
   chatConfigured,
@@ -871,184 +898,60 @@ function Workspace({
   setPrompt: (value: string) => void;
   submitTask: () => void;
   submitting: boolean;
-  activeTasks: any[];
-  completedTasks: any[];
-  failedTasks: any[];
   scopedTasks: any[];
   logsFor: (taskId: string) => any[];
   activeSession: any;
   onNewSession: () => void;
+  onDeleteSession: () => void;
+  onSummarizeSession: () => void;
+  uploadInput: React.RefObject<HTMLInputElement | null>;
+  onSelectFile: (event: ChangeEvent<HTMLInputElement>) => void;
+  uploading: boolean;
+  files: any[];
   localBuild: boolean;
   chatReady: boolean;
   chatConfigured: boolean;
 }) {
-  const active = scopedTasks.filter(
-    task => task.status === "PENDING" || task.status === "IN_PROGRESS"
-  );
-  const completed = scopedTasks.filter(task => task.status === "COMPLETED");
-  const failed = scopedTasks.filter(task => task.status === "FAILED");
+  const conversation = [...scopedTasks].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  const activeFileNames = files.slice(0, 3).map(file => file.originalName);
   return (
-    <div className="mx-auto max-w-7xl">
-      <section className="mb-7 flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
-        <div>
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-300/15 bg-cyan-300/[0.06] px-3 py-1 text-xs font-semibold text-cyan-200">
-            <div className="size-1.5 rounded-full bg-cyan-300 shadow-[0_0_8px_rgba(103,232,249,1)]" />
-            {chatReady
-              ? "OPENCODE CHAT"
-              : chatConfigured
-                ? "OPENCODE CHAT OFFLINE"
-                : localBuild
-                  ? "LOCAL SAFE DEMO"
-                  : "ARCHITECT–EXECUTOR TESTING"}
-          </div>
-          <h1 className="text-balance text-4xl font-semibold tracking-[-0.045em] text-white sm:text-5xl">
-            {activeSession?.name ||
-              (localBuild ? "New local chat" : "New sandbox chat")}
-          </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
-            {chatReady
-              ? "Chat with Ryze through OpenCode and FreeLLMAPI. Three bounded owner-scoped Ryze tools are available; chat replies are saved to your local task history."
-              : chatConfigured
-                ? "The gateway is configured, but AI chat is offline. Check the integration status before sending a chat prompt; safe local workflows remain available."
-                : localBuild
-                  ? "Run local safe workflows now, or configure the FreeLLMAPI URL, model, and key for model-backed text chat. No shell or message-delivery actions are available."
-                  : "Test how Ryze plans and Nerd executes within a fixed safety allowlist. Actions write structured logs and stay ready for export."}
-          </p>
+    <div className="mx-auto flex max-w-7xl flex-col gap-5">
+      <section className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-5 sm:flex-row sm:items-center">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200"><span className="size-1.5 rounded-full bg-emerald-300" />{chatReady ? "Conversation ready" : "Safe workspace"}</div>
+          <h1 className="mt-2 truncate text-3xl font-semibold tracking-[-0.04em] text-white">{activeSession?.name || "New conversation"}</h1>
+          <p className="mt-1 text-sm text-slate-500">Your conversation, task results, files, and approved context in one place.</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            onClick={onNewSession}
-            className="rounded-xl border-white/10 bg-white/[0.03] text-slate-200 hover:bg-white/[0.08] hover:text-white"
-          >
-            <Plus className="mr-2 size-4" />
-            New session
-          </Button>
-          <div className="rounded-xl border border-emerald-300/15 bg-emerald-300/[0.06] px-3 py-2 text-xs font-semibold text-emerald-200">
-            <ShieldCheck className="mr-1.5 inline size-4" />
-            Sandbox protected
-          </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={onSummarizeSession} disabled={!activeSession || !conversation.length} className="rounded-xl border-white/10 bg-white/[0.03] text-slate-200 hover:bg-white/[0.08]"><BrainCircuit className="mr-2 size-4" />Save context</Button>
+          <Button variant="outline" onClick={onDeleteSession} disabled={!activeSession} className="rounded-xl border-rose-300/15 bg-rose-300/[0.03] text-rose-200 hover:bg-rose-300/[0.1]"><Trash2 className="mr-2 size-4" />Delete</Button>
+          <Button onClick={onNewSession} className="rounded-xl bg-white text-slate-950 hover:bg-cyan-100"><Plus className="mr-2 size-4" />New chat</Button>
         </div>
       </section>
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
-        <div className="space-y-5">
-          <div className="ryze-glass rounded-[1.5rem] p-5 sm:p-6">
-            <div className="mb-4 flex items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <Sparkles className="size-4 text-cyan-300" />{" "}
-                  {chatReady ? "Chat with Ryze" : "Submit a safe task"}
-                </div>
-                <p className="mt-1 text-xs leading-5 text-slate-500">
-                  {chatReady
-                    ? "Ask a question or request a text draft. The model cannot access files or perform actions."
-                    : "Try: “remember that property reports use Malaysian English”, “recall property preferences”, “inspect uploaded document”, or “create a briefing note”."}
-                </p>
-              </div>
-              <Badge className="border border-violet-300/15 bg-violet-300/[0.07] text-violet-200 hover:bg-violet-300/[0.07]">
-                {chatReady
-                  ? "OPENCODE · FREELLMAPI"
-                  : chatConfigured
-                    ? "CHAT OFFLINE"
-                    : "SAFE DEMO"}
-              </Badge>
-            </div>
-            <Textarea
-              value={prompt}
-              onChange={event => setPrompt(event.target.value)}
-              placeholder={
-                chatReady
-                  ? "Message Ryze…"
-                  : "What should RYZE safely demonstrate?"
-              }
-              className="min-h-32 resize-y border-white/10 bg-[#080c15]/70 px-4 py-3 text-sm leading-6 text-slate-100 placeholder:text-slate-600 focus-visible:border-cyan-300/40 focus-visible:ring-cyan-300/15"
-            />
-            <div className="mt-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-              <div className="flex items-center gap-2 text-xs text-slate-500">
-                <LockKeyhole className="size-3.5 text-cyan-300" /> No arbitrary
-                execution or external delivery
-              </div>
-              <Button
-                onClick={submitTask}
-                disabled={submitting || prompt.trim().length < 2}
-                className="h-10 rounded-xl bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-500 px-5 font-semibold text-white shadow-lg shadow-blue-500/20 hover:brightness-110"
-              >
-                {submitting ? (
-                  <Loader2 className="mr-2 size-4 animate-spin" />
-                ) : (
-                  <Bot className="mr-2 size-4" />
-                )}{" "}
-                {chatReady
-                  ? "Send to OpenCode"
-                  : chatConfigured
-                    ? "Submit task (chat offline)"
-                    : "Run Ryze → Nerd demo"}
-              </Button>
-            </div>
+      <section className="grid min-h-[680px] gap-5 xl:grid-cols-[minmax(0,1fr)_260px]">
+        <div className="ryze-glass flex min-h-[680px] flex-col overflow-hidden rounded-[1.5rem]">
+          <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4"><div><p className="text-sm font-semibold text-white">Conversation</p><p className="text-xs text-slate-500">{conversation.length ? `${conversation.length} exchange${conversation.length === 1 ? "" : "s"}` : "Start a new thread with Ryze"}</p></div><Badge className="border border-cyan-300/15 bg-cyan-300/[0.06] text-cyan-200">Owner scoped</Badge></div>
+          <div className="flex-1 space-y-5 overflow-y-auto px-5 py-6 sm:px-8">
+            {!conversation.length ? <div className="flex min-h-[420px] flex-col items-center justify-center text-center"><div className="flex size-14 items-center justify-center rounded-2xl bg-cyan-300/10"><Sparkles className="size-7 text-cyan-200" /></div><h2 className="mt-5 text-xl font-semibold text-white">What would you like to work on?</h2><p className="mt-2 max-w-md text-sm leading-6 text-slate-500">Ask normally, correct Ryze when it misunderstands, or attach a file for a safe local task.</p></div> : conversation.map(task => <ConversationTurn key={task.id} task={task} logs={logsFor(task.id)} />)}
           </div>
-          <TaskSection
-            title="Active tasks"
-            subtitle="Plan and execution progress inside the local workflow"
-            icon={<Activity className="size-5 text-cyan-300" />}
-            empty="No task is currently running."
-            tasks={active}
-            logsFor={logsFor}
-          />
-          <TaskSection
-            title="Completed tasks"
-            subtitle="Verified results and learning records"
-            icon={<CheckCircle2 className="size-5 text-emerald-300" />}
-            empty="Completed workflow results will appear here."
-            tasks={completed}
-            logsFor={logsFor}
-          />
-          <TaskSection
-            title="Failed or blocked tasks"
-            subtitle="Safety blocks and simulated retry outcomes"
-            icon={<CircleAlert className="size-5 text-rose-300" />}
-            empty="No safety blocks or failed demos in this session."
-            tasks={failed}
-            logsFor={logsFor}
-          />
+          <form onSubmit={event => { event.preventDefault(); submitTask(); }} className="border-t border-white/[0.07] bg-black/10 p-4 sm:p-5">
+            <input ref={uploadInput} type="file" className="hidden" onChange={onSelectFile} accept=".txt,.md,.csv,.json,.pdf,.docx,.png,.jpg,.jpeg" />
+            <div className="rounded-2xl border border-white/10 bg-[#080c15]/80 p-3 focus-within:border-cyan-300/30"><Textarea value={prompt} onChange={event => setPrompt(event.target.value)} placeholder={chatReady ? "Message Ryze…" : "Describe a safe task…"} className="min-h-20 resize-none border-0 bg-transparent px-1 py-1 text-sm leading-6 shadow-none focus-visible:ring-0" /><div className="mt-2 flex items-center justify-between gap-2"><div className="flex items-center gap-2 text-xs text-slate-500"><button type="button" onClick={() => uploadInput.current?.click()} disabled={uploading} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 hover:bg-white/[0.06] hover:text-slate-200"><Paperclip className="size-3.5" />{uploading ? "Uploading…" : "Attach file"}</button><span className="hidden sm:inline">No arbitrary execution or external delivery</span></div><Button type="submit" disabled={submitting || prompt.trim().length < 2} className="rounded-xl bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-500 px-4 font-semibold text-white">{submitting ? <Loader2 className="size-4 animate-spin" /> : <Bot className="mr-2 size-4" />}{submitting ? null : "Send"}</Button></div></div>
+            {activeFileNames.length ? <p className="mt-2 text-xs text-slate-500">Recent files: {activeFileNames.join(" · ")}</p> : null}
+          </form>
         </div>
         <aside className="space-y-4">
-          <div className="ryze-glass rounded-[1.5rem] p-5">
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
-              Live system status
-            </p>
-            <div className="mt-4 space-y-3">
-              <StatusRow label="Ryze · Architect" status="Online" tone="cyan" />
-              <StatusRow
-                label="Nerd · Executor"
-                status="Allowlisted"
-                tone="violet"
-              />
-              <StatusRow
-                label="Delivery bridge"
-                status="Disabled"
-                tone="muted"
-              />
-            </div>
-          </div>
-          <div className="rounded-[1.5rem] border border-white/[0.07] bg-gradient-to-br from-[#101a2c] to-[#0b0f1c] p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-white">
-              <TerminalSquare className="size-4 text-cyan-300" /> Sandbox
-              boundary
-            </div>
-            <p className="mt-3 text-xs leading-5 text-slate-400">
-              {localBuild
-                ? "OpenCode runs on this computer with three bounded owner-scoped Ryze tools. Model prompts are routed through FreeLLMAPI; shell, credentials, and external delivery remain denied."
-                : "This hosted environment intentionally never runs shell commands, exposes credentials, or contacts external delivery channels."}
-            </p>
-            <div className="mt-4 rounded-xl bg-black/20 px-3 py-2 text-[11px] leading-5 text-slate-500">
-              Safe actions: memory, recall, metadata inspection, generated
-              Markdown, retry simulation.
-            </div>
-          </div>
+          <div className="ryze-glass rounded-[1.5rem] p-5"><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Conversation tools</p><div className="mt-4 space-y-3"><StatusRow label="Ryze · Architect" status="Online" tone="cyan" /><StatusRow label="Nerd · Executor" status="Allowlisted" tone="violet" /><StatusRow label="Delivery bridge" status="Disabled" tone="muted" /></div><p className="mt-4 text-xs leading-5 text-slate-500">“Save context” creates a reviewed, owner-scoped episodic memory from this session. It does not alter System Memory or permissions.</p></div>
+          <div className="rounded-[1.5rem] border border-white/[0.07] bg-gradient-to-br from-[#101a2c] to-[#0b0f1c] p-5"><div className="flex items-center gap-2 text-sm font-semibold text-white"><TerminalSquare className="size-4 text-cyan-300" />Safe boundary</div><p className="mt-3 text-xs leading-5 text-slate-400">{localBuild ? "OpenCode and FreeLLMAPI remain chat-only. Shell, credentials, and external delivery stay denied." : "This hosted environment never runs shell commands, exposes credentials, or contacts external delivery channels."}</p></div>
         </aside>
       </section>
     </div>
   );
+}
+
+function ConversationTurn({ task, logs }: { task: any; logs: any[] }) {
+  const isFailure = task.status === "FAILED";
+  return <div className="space-y-3"><div className="flex justify-end"><div className="max-w-[88%] rounded-2xl rounded-tr-md bg-cyan-300 px-4 py-3 text-sm leading-6 text-slate-950"><p className="whitespace-pre-wrap">{task.prompt}</p></div></div><div className="flex gap-3"><div className={cn("mt-1 flex size-8 shrink-0 items-center justify-center rounded-xl", isFailure ? "bg-rose-300/10" : "bg-violet-300/10")}><Sparkles className={cn("size-4", isFailure ? "text-rose-300" : "text-violet-200")} /></div><div className="min-w-0 max-w-[88%] rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.04] px-4 py-3"><div className="mb-2 flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-slate-600"><span>{task.action.replace(/_/g, " ")}</span><span>·</span><span>{formatDate(task.createdAt)}</span><Badge className={cn("rounded-full border px-2 py-0.5 text-[10px]", statusTone(task.status))}>{task.status}</Badge></div><p className="whitespace-pre-wrap text-sm leading-6 text-slate-300">{task.summary || "Ryze is preparing a safe delegate instruction."}</p>{logs.length ? <details className="mt-3 border-t border-white/[0.07] pt-2"><summary className="cursor-pointer text-xs text-slate-500">View activity</summary><div className="mt-2 space-y-1.5">{logs.map(log => <p key={log.id} className="text-xs leading-5 text-slate-500"><span className="font-semibold uppercase text-slate-600">{log.actor}: </span>{log.message}</p>)}</div></details> : null}</div></div></div>;
 }
 
 function StatusRow({
