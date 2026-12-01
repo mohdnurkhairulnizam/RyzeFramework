@@ -4,6 +4,13 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $InstallDirectory = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$healthUrl = "$BaseUrl/health"
+try {
+  $health = Invoke-RestMethod -Uri $healthUrl -Method Get -TimeoutSec 5
+  if (-not $health.ok) { throw 'The health endpoint did not report ok=true.' }
+} catch {
+  throw "Ryze is not running at $BaseUrl. Start Ryze first with Start-Ryze.cmd from the installed Ryze folder, wait for the dashboard to open, then run this test again. Original error: $($_.Exception.Message)"
+}
 $password = Read-Host 'Enter the existing Ryze owner password' -AsSecureString
 $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($password)
 try {
