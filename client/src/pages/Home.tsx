@@ -1539,7 +1539,7 @@ function SettingsView({
   configuringFreeLlmApi: boolean;
 }) {
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-7xl">
       <PageHeading
         eyebrow="Server-side controls"
         title="Sandbox settings"
@@ -1549,8 +1549,8 @@ function SettingsView({
             : "This hosted test environment persists safe display settings only. Credentials, shell access, external LLM, email, and Telegram channels are intentionally not available here."
         }
       />
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <section className="ryze-glass rounded-[1.5rem] p-5 sm:p-6">
+      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <section className="ryze-glass min-w-0 rounded-[1.5rem] p-5 sm:p-6">
           <div className="grid gap-5 sm:grid-cols-2">
             <label className="space-y-2">
               <span className="text-xs font-semibold text-slate-300">
@@ -1629,7 +1629,7 @@ function SettingsView({
             </Button>
           </div>
         </section>
-        <aside className="space-y-5">
+        <aside className="min-w-0 space-y-5">
           {localBuild ? (
             <IntegrationSettingsCard
               status={integrationStatus}

@@ -17,6 +17,9 @@ export function detectOwnerCorrection(prompt: string): { type: CorrectionType; l
   const explicit = [
     /\b(?:my|the|your|that|this|previous)\s+(?:answer|response|diagnosis|analysis|plan|result)\s+(?:was|is)\s+(?:wrong|incorrect|not right)\b/i,
     /\b(?:you|ryze)\s+(?:misunderstood|got it wrong|made a mistake|are wrong)\b/i,
+    /^\s*no[,.]?\s+(?:i\s+(?:was|meant|asked)|what\s+i\s+meant|the\s+request\s+was)\b/i,
+    /\b(?:you|ryze)\s+(?:answered|responded to)\s+(?:a\s+)?different\s+(?:question|request)\b/i,
+    /\bthat\s+(?:does not|doesn't)\s+answer\s+what\s+i\s+asked\b/i,
     /\b(?:correction|correcting you|that is not the problem|that is not the issue)\b/i,
     /\bthe\s+(?:real|actual)\s+(?:problem|issue)\s+(?:was|is)\b/i,
     /\b(?:i want to correct|please correct|correction:)\b/i,

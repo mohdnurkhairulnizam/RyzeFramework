@@ -8,6 +8,11 @@ describe("conversational teaching intent detection", () => {
     expect(result?.lesson).toContain("Telegram was not the problem");
   });
 
+  it("detects a conversational no-prefixed correction", () => {
+    expect(detectOwnerCorrection("No, I was asking about my memory system, not previous files.")?.type).toBe("interpretation_error");
+    expect(detectOwnerCorrection("You answered a different question than the one I asked.")?.type).toBe("interpretation_error");
+  });
+
   it("classifies an explicit missing capability as a capability gap", () => {
     expect(detectOwnerCorrection("Correction: Ryze cannot select the correct artifact; this is a missing capability.")?.type).toBe("capability_gap");
   });
