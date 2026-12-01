@@ -112,6 +112,27 @@ async function readWorkerEnvironment() {
   }));
   return values;
 }
+async function clearStaleSessionLock(sessionPath: string) {
+  const lockPath = `${sessionPath}.lock`;
+  try {
+    const lock = await readFile(lockPath, "utf8");
+    const match = lock.match(/(?:^|\n)pid=(\d+)(?:\n|$)/);
+    const pid = match ? Number(match[1]) : 0;
+    if (pid > 0) {
+      try {
+        process.kill(pid, 0);
+        throw new Error("Another Ryze Telegram worker owns this session. Stop the active worker before starting login.");
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("owns this session")) throw error;
+        // The recorded process no longer exists; the lock is stale.
+      }
+    }
+    await rm(lockPath, { force: true });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("owns this session")) throw error;
+    // A missing lock is the normal case.
+  }
+}
 function attachProcess(child: ChildProcessWithoutNullStreams, mode: "login" | "run") {
   state.process = child;
   let output = "";
@@ -155,6 +176,9 @@ export async function startTelegramLogin() {
     throw new Error("A Telegram setup operation is already running.");
   if (state.process) await stopTelegramWorker();
   const python = await ensurePythonEnvironment();
+  const values = await readWorkerEnvironment();
+  const sessionPath = values.get("TELEGRAM_SESSION_PATH");
+  if (sessionPath) await clearStaleSessionLock(sessionPath);
   const child = spawn(python, ["-u", workerEntryPath(), "login"], { cwd: process.cwd(), env: { ...process.env, ...(await Object.fromEntries((await readWorkerEnvironment()).entries())), PYTHONUNBUFFERED: "1", NO_PROXY: "127.0.0.1,localhost" }, stdio: "pipe", windowsHide: true });
   setStatus("awaiting_code", "Starting Telegram login. Waiting for Telegram's response.");
   attachProcess(child, "login");

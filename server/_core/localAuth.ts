@@ -1,10 +1,10 @@
 import { scryptSync, timingSafeEqual } from "node:crypto";
 import type { Express, Request, Response } from "express";
-import { COOKIE_NAME } from "@shared/const";
+import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
 import { ENV } from "./env";
 import { sdk } from "./sdk";
 
-const SESSION_MS = 8 * 60 * 60 * 1000;
+const SESSION_MS = ONE_YEAR_MS;
 const MAX_FAILURES = 5;
 const LOCKOUT_MS = 15 * 60 * 1000;
 const failures = new Map<string, { count: number; lockedUntil: number }>();
