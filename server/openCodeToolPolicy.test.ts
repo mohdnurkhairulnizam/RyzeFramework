@@ -15,6 +15,7 @@ const registry = () => {
     risk: "L0_READ",
     inputSchema: { type: "object", properties: { noteId: { type: "string" } }, required: ["noteId"], additionalProperties: false },
     validateInput: value => z.object({ noteId: z.string().regex(/^note_[a-z0-9_-]+$/) }).strict().parse(value),
+    execute: async input => ({ content: `note:${(input as { noteId: string }).noteId}` }),
     validateResult: value => z.object({ content: z.string().max(1000) }).strict().parse(value),
   });
   value.register({
@@ -23,6 +24,7 @@ const registry = () => {
     risk: "L1_LOCAL_WRITE",
     inputSchema: { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false },
     validateInput: value => z.object({ title: z.string().trim().min(1).max(100) }).strict().parse(value),
+    execute: async input => ({ fileId: `file_${(input as { title: string }).title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` }),
     validateResult: value => z.object({ fileId: z.string().regex(/^file_[a-z0-9_-]+$/) }).strict().parse(value),
   });
   value.register({
@@ -31,6 +33,7 @@ const registry = () => {
     risk: "L2_CONTROLLED_EXECUTION",
     inputSchema: { type: "object", properties: { jobId: { type: "string" } }, required: ["jobId"], additionalProperties: false },
     validateInput: value => z.object({ jobId: z.string().regex(/^job_[a-z0-9_-]+$/) }).strict().parse(value),
+    execute: async () => ({ status: "completed" as const }),
     validateResult: value => z.object({ status: z.literal("completed") }).strict().parse(value),
   });
   return value;

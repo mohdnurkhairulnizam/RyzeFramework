@@ -148,3 +148,8 @@ export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
   }
   throw new OpenCodeError("The model did not finish within two minutes. Check FreeLLMAPI status and retry.");
 }
+
+// The chat adapter remains text-only. This explicit export is the integration seam for
+// future bounded tool-call handling; the facade itself only permits synthetic execution.
+export { executeSyntheticOpenCodeToolRequest } from "./openCodeToolIntegration";
+export type { OpenCodeToolRequest } from "./openCodeToolIntegration";

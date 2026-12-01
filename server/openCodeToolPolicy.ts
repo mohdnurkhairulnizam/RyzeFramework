@@ -21,7 +21,10 @@ export type OpenCodeToolDefinition<TInput = unknown, TResult = unknown> = {
   risk: ToolRisk;
   inputSchema: Record<string, unknown>;
   validateInput: (value: unknown) => TInput;
+  execute: (input: TInput) => Promise<TResult> | TResult;
   validateResult: (value: unknown) => TResult;
+  timeoutMs?: number;
+  maxResultBytes?: number;
 };
 
 export type OpenCodeToolCallContext = {
@@ -42,7 +45,7 @@ export type ToolAuditRecord = {
   policyVersion: typeof OPEN_CODE_TOOL_POLICY_VERSION;
   toolName: string;
   risk?: ToolRisk;
-  decision: "allowed" | "confirmation_required" | "rejected" | "result_validated" | "result_rejected";
+  decision: "allowed" | "confirmation_required" | "rejected" | "result_validated" | "result_rejected" | "execution_failed" | "execution_timed_out";
   reason: string;
   requestedBy: OpenCodeToolCallContext["requestedBy"];
   originKind: OpenCodeToolCallContext["origin"]["kind"];
@@ -67,6 +70,15 @@ export class OpenCodeToolRegistry {
       inputSchema: z.record(z.string(), z.unknown()),
     }).safeParse(definition);
     if (!parsed.success) throw new Error("OpenCode tool definition is invalid.");
+    if (typeof definition.validateInput !== "function" || typeof definition.execute !== "function" || typeof definition.validateResult !== "function") {
+      throw new Error("OpenCode tool definition must provide input validation, execution, and result validation.");
+    }
+    if (definition.timeoutMs !== undefined && (!Number.isInteger(definition.timeoutMs) || definition.timeoutMs < 1 || definition.timeoutMs > 30_000)) {
+      throw new Error("OpenCode tool timeout must be an integer between 1 and 30000 milliseconds.");
+    }
+    if (definition.maxResultBytes !== undefined && (!Number.isInteger(definition.maxResultBytes) || definition.maxResultBytes < 1 || definition.maxResultBytes > 1_000_000)) {
+      throw new Error("OpenCode tool result limit must be an integer between 1 and 1000000 bytes.");
+    }
     if (this.definitions.has(definition.name)) throw new Error("OpenCode tool name is already registered.");
     this.definitions.set(definition.name, definition);
   }
