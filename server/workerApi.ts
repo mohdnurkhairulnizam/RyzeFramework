@@ -29,6 +29,7 @@ import {
 } from "./db";
 import { determineDemoAction } from "./ryzeDemo";
 import { runOpenCodeChat, runSafeDemo } from "./routers/ryze";
+import { handleConversationalTeaching } from "./conversationalTeaching";
 import { getStoredFilePath, storageDelete, storagePut } from "./storage";
 import { ENV } from "./_core/env";
 import { telegramAcknowledgementSchema, validateFileMetadata, validateGeneratedArtifact } from "./resultValidators";
@@ -466,6 +467,19 @@ export function registerWorkerRoutes(app: Express) {
       if (content.trim()) conversationContext = { originalName: "telegram-conversation.txt", mimeType: "text/plain", content };
     }
     const session = await ensureSession(userId, undefined);
+    const teaching = await handleConversationalTeaching(userId, session.id, input.data.text);
+    if (teaching.handled) {
+      const teachingTask = await createTask(userId, session.id, input.data.text, "owner_correction");
+      await updateTask(userId, teachingTask.id, {
+        status: "COMPLETED",
+        summary: teaching.summary,
+        completedSteps: 1,
+        completedAt: new Date(),
+      });
+      await addTaskLog(userId, teachingTask.id, "ryze", teaching.kind === "rejected" ? "warning" : "success", teaching.summary);
+      const queued = await queueTextReply(userId, input.data, `Ryze: ${teaching.summary}`, teachingTask.id, `owner-correction:${teaching.kind}`);
+      return void res.status(202).json({ taskId: teachingTask.id, accepted: true, replyQueued: queued, teaching: teaching.kind });
+    }
     const action = fileContext || wantsGeneratedSummaryFile ? "safe_analysis" : determineDemoAction(input.data.text);
     const task = await createTask(userId, session.id, input.data.text, action);
     await addTaskLog(userId, task.id, "system", "info", "Task accepted from an authorized private Telegram chat; reply destination is bound to that chat.");
