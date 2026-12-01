@@ -85,7 +85,7 @@ export async function approveOwnerCorrection(userId: number, correctionId: strin
   }
   const reviewSnapshot = JSON.stringify({ decision: result.review.decision, requiresOwnerReview: result.review.requiresOwnerReview, exactIds: result.review.exact.map(item => item.id).sort(), conflictIds: result.review.conflicts.map(item => item.id).sort() });
   await db.update(ryzeOwnerCorrections).set({ approvalStatus: "approved", candidateMemoryId: result.entry.id, reviewSnapshot, updatedAt: new Date() }).where(eq(ryzeOwnerCorrections.id, correctionId));
-  return { correctionId, memory: result.entry, review: result.review, capabilityProposalId };
+  return { correctionId, memory: { ...result.entry, status: "active" as const }, review: result.review, capabilityProposalId };
 }
 
 export async function retrieveCorrectionLessons(userId: number, query?: string, limit = 12) {
