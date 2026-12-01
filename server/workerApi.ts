@@ -19,6 +19,7 @@ import {
   hasTelegramReplyBeenSent,
   isTelegramSenderAllowed,
   listWorkerCommands,
+  listTelegramConversationLogs,
   queueWorkerCommand,
   saveFileMetadata,
   saveTelegramFileMetadata,
@@ -154,10 +155,23 @@ function requestsLatestFile(text: string) {
 }
 
 export function requestsGeneratedSummaryFile(text: string) {
-  return /\b(summarize|summarise|summary)\b/i.test(text)
-    && /\b(markdown|\.md\b)/i.test(text)
-    && /\b(file|attachment)\b/i.test(text)
-    && /\b(make|new|separate|create|write|generate|save)\b/i.test(text);
+  const summary = /\b(summar(?:y|ry|ies|ize|ise))\b/i.test(text);
+  const file = /\b(file|document|attachment)\b/i.test(text);
+  const deliveryOrCreation = /\b(send|return|deliver|make|new|separate|create|write|generate|save)\b/i.test(text);
+  return summary && file && deliveryOrCreation;
+}
+
+function requestsConversationSummary(text: string) {
+  return /\b(whole|entire|full|our)\s+conversation\b/i.test(text)
+    || /\bconversation\s+(summary|summar(?:y|ry|ies|ize|ise))\b/i.test(text);
+}
+
+function formatTelegramConversationContext(logs: Awaited<ReturnType<typeof listTelegramConversationLogs>>) {
+  const lines = logs.reverse().map((log) => {
+    const speaker = log.direction === "incoming" ? "Owner" : log.direction === "outgoing" ? "Ryze" : "System";
+    return `${speaker}: ${log.messagePreview}`;
+  });
+  return lines.join("\n").slice(-MAX_ANALYSIS_BYTES);
 }
 
 export function formatGeneratedSummaryMarkdown(sourceName: string, summary: string) {
@@ -434,7 +448,9 @@ export function registerWorkerRoutes(app: Express) {
     if (await hasTelegramReplyRecord(userId, eventKey)) return void res.status(202).json({ accepted: true, duplicate: true, replyQueued: false });
     await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Authorized private-chat request accepted for bounded processing.", status: `queued:${eventKey}` });
 
-    const requestFile = requestsFileContent(input.data.text) || Boolean(input.data.fileId);
+    const wantsGeneratedSummaryFile = requestsGeneratedSummaryFile(input.data.text);
+    const wantsConversationSummary = wantsGeneratedSummaryFile && requestsConversationSummary(input.data.text);
+    const requestFile = (requestsFileContent(input.data.text) && !wantsConversationSummary) || Boolean(input.data.fileId);
     let fileContext: { fileId: string; originalName: string; mimeType: string; content: string; contentHash: string } | undefined;
     let fileContextError: string | undefined;
     if (requestFile) {
@@ -443,12 +459,17 @@ export function registerWorkerRoutes(app: Express) {
       else if ("error" in loaded) fileContextError = loaded.error;
     }
 
+    let conversationContext: { originalName: string; mimeType: string; content: string } | undefined;
+    if (wantsConversationSummary && !fileContext) {
+      const logs = await listTelegramConversationLogs(userId, input.data.chatId);
+      const content = formatTelegramConversationContext(logs);
+      if (content.trim()) conversationContext = { originalName: "telegram-conversation.txt", mimeType: "text/plain", content };
+    }
     const session = await ensureSession(userId, undefined);
-    const action = fileContext ? "safe_analysis" : determineDemoAction(input.data.text);
+    const action = fileContext || wantsGeneratedSummaryFile ? "safe_analysis" : determineDemoAction(input.data.text);
     const task = await createTask(userId, session.id, input.data.text, action);
     await addTaskLog(userId, task.id, "system", "info", "Task accepted from an authorized private Telegram chat; reply destination is bound to that chat.");
 
-    const wantsGeneratedSummaryFile = requestsGeneratedSummaryFile(input.data.text);
     if (!wantsGeneratedSummaryFile && requestsLatestFile(input.data.text)) {
       const latest = await getLatestTelegramFile(userId, input.data.chatId, input.data.senderId);
       if (latest && latest.createdAt && Date.now() - latest.createdAt.getTime() <= 24 * 60 * 60 * 1000) {
@@ -467,7 +488,7 @@ export function registerWorkerRoutes(app: Express) {
       return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false });
     }
 
-    if (fileContextError) {
+    if (fileContextError && !conversationContext) {
       await updateTask(userId, task.id, { status: "FAILED", summary: fileContextError, completedAt: new Date() });
       await addTaskLog(userId, task.id, "system", "warning", fileContextError);
       const queued = await queueTextReply(userId, input.data, `Ryze: ${fileContextError}`, task.id, "file-analysis-unavailable");
@@ -475,7 +496,7 @@ export function registerWorkerRoutes(app: Express) {
     }
 
     let result: { summary: string; success: boolean; fileId?: string };
-    if (fileContext) {
+    if (fileContext || conversationContext) {
       if (!ENV.localMode || !ENV.freeLlmApiKey) {
         result = { summary: "File content was not sent for analysis because OpenCode and the configured model gateway are unavailable.", success: false };
         await updateTask(userId, task.id, { status: "FAILED", summary: result.summary, completedAt: new Date() });
@@ -486,7 +507,7 @@ export function registerWorkerRoutes(app: Express) {
               prompt: "Return only a concise Markdown summary of the supplied document. Do not discuss file creation, attachment tools, chat capabilities, or how to save the result. Do not include a code fence or preamble; provide only the summary content.",
             }
           : task;
-        result = await runOpenCodeChat(userId, session.id, summaryTask, fileContext);
+        result = await runOpenCodeChat(userId, session.id, summaryTask, fileContext ?? conversationContext);
       }
     } else if (ENV.localMode && Boolean(ENV.freeLlmApiKey) && action === "safe_analysis") {
       result = await runOpenCodeChat(userId, session.id, task);
@@ -495,12 +516,13 @@ export function registerWorkerRoutes(app: Express) {
       result = await runSafeDemo(userId, { ...task, action, telegramOrigin });
     }
 
-    if (wantsGeneratedSummaryFile && fileContext && result.success) {
+    const summarySource = fileContext ?? conversationContext;
+    if (wantsGeneratedSummaryFile && summarySource && result.success) {
       let storageKey: string | undefined;
       let metadataSaved = false;
       try {
-        const filename = summaryFilename(fileContext.originalName, task.id);
-        const { content, bytes } = buildGeneratedSummaryArtifact(fileContext.originalName, result.summary);
+        const filename = summaryFilename(summarySource.originalName, task.id);
+        const { content, bytes } = buildGeneratedSummaryArtifact(summarySource.originalName, result.summary);
         const stored = await storagePut(`ryze/${userId}/generated/${filename}`, bytes, "text/markdown");
         storageKey = stored.key;
         validateGeneratedArtifact({ originalName: filename, mimeType: "text/markdown", byteSize: bytes.length, storageKey, source: "generated", category: "documents" });
@@ -513,8 +535,8 @@ export function registerWorkerRoutes(app: Express) {
           category: "documents",
           source: "generated",
           telegramOrigin: { chatId: input.data.chatId, senderId: input.data.senderId, messageId: `generated:${input.data.messageId}:${task.id}` },
-          sourceFileId: fileContext.fileId,
-          sourceContentHash: fileContext.contentHash,
+          sourceFileId: fileContext?.fileId,
+          sourceContentHash: fileContext?.contentHash,
           generatorLabel: "opencode-summary-v1",
         });
         metadataSaved = true;

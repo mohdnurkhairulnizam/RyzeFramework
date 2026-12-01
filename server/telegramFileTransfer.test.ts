@@ -93,6 +93,8 @@ describe("Telegram file transfer boundary", () => {
 
   it("recognizes the bounded natural-language make-summary request", () => {
     expect(requestsGeneratedSummaryFile("Make a short Markdown summary of README.md and send the summary as a file.")).toBe(true);
+    expect(requestsGeneratedSummaryFile("send me a file consisting the content summary of our conversation")).toBe(true);
+    expect(requestsGeneratedSummaryFile("send me a file on telegram with the summarry of our whole conversation here")).toBe(true);
     expect(requestsGeneratedSummaryFile("Send me the latest file back.")).toBe(false);
     expect(requestsGeneratedSummaryFile("Make a shell script and send it as a file.")).toBe(false);
   });
@@ -265,6 +267,26 @@ describe("Telegram file transfer boundary", () => {
       generatorLabel: "opencode-summary-v1",
     });
     expect(generated?.id).not.toBe(source.fileId);
+  });
+
+  it("creates a same-chat conversation summary for the reported Telegram wording", async () => {
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: "send me a file on telegram with the summarry of our whole conversation here",
+        messageId: "9060", isPrivate: true,
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, replyQueued: true, fileQueued: true });
+    const generated = (await db.listFiles(ownerId)).find((file) => file.source === "generated" && file.telegramMessageId?.startsWith("generated:9060:"));
+    expect(generated).toMatchObject({
+      mimeType: "text/markdown", telegramChatId: "12345", telegramSenderId: "12345",
+      generatorLabel: "opencode-summary-v1",
+    });
+    expect(generated?.sourceFileId).toBeNull();
   });
 
   it("keeps an ordinary latest-file request bound to the original upload", async () => {

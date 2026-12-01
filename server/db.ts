@@ -203,6 +203,15 @@ export async function addTelegramLog(userId: number, input: { direction: "incomi
   await db.insert(ryzeTelegramLogs).values({ userId, accountId: input.accountId ?? null, direction: input.direction, telegramUserId: input.telegramUserId ?? null, chatId: input.chatId ?? null, messagePreview: input.messagePreview.slice(0, 500), status: input.status });
 }
 
+export async function listTelegramConversationLogs(userId: number, chatId: string, limit = 80) {
+  const db = await requireDb();
+  return db.select({ direction: ryzeTelegramLogs.direction, messagePreview: ryzeTelegramLogs.messagePreview, status: ryzeTelegramLogs.status, createdAt: ryzeTelegramLogs.createdAt })
+    .from(ryzeTelegramLogs)
+    .where(and(eq(ryzeTelegramLogs.userId, userId), eq(ryzeTelegramLogs.chatId, chatId)))
+    .orderBy(desc(ryzeTelegramLogs.createdAt))
+    .limit(Math.min(Math.max(limit, 1), 100));
+}
+
 export async function hasTelegramReplyBeenSent(userId: number, replyKey: string) {
   const db = await requireDb();
   const rows = await db.select({ id: ryzeTelegramLogs.id }).from(ryzeTelegramLogs).where(and(eq(ryzeTelegramLogs.userId, userId), eq(ryzeTelegramLogs.direction, "outgoing"), eq(ryzeTelegramLogs.status, `sent:${replyKey}`))).limit(1);
