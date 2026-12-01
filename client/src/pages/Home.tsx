@@ -1388,7 +1388,7 @@ function TelegramSettingsCard({
   }, [control?.account?.label, control?.account?.phoneMasked, control?.account?.telegramUserId, control?.access?.adminTelegramUserId, control?.access?.adminTelegramUsername]);
   const expires = control?.access?.temporaryExpiresAt ? new Date(control.access.temporaryExpiresAt) : null;
   return (
-    <section className="rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.035] p-5">
+    <section className="rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.035] p-5 xl:col-span-2">
       <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100"><UserRound className="size-4 text-cyan-300" /> Telegram account bridge</div>
       <p className="mt-3 text-xs leading-5 text-slate-400">One dashboard wizard for one connected Telegram user account. Authorized text can receive a bounded autonomous reply in the exact originating chat. No broadcast, sales funnel, or unrelated automation is enabled.</p>
       <div className="mt-4 rounded-xl border border-violet-300/15 bg-violet-300/[0.04] p-3">
@@ -1549,8 +1549,8 @@ function SettingsView({
             : "This hosted test environment persists safe display settings only. Credentials, shell access, external LLM, email, and Telegram channels are intentionally not available here."
         }
       />
-      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
-        <section className="ryze-glass min-w-0 rounded-[1.5rem] p-5 sm:p-6">
+      <div className="grid min-w-0 gap-5 xl:grid-cols-2">
+        <section className="ryze-glass min-w-0 rounded-[1.5rem] p-5 sm:p-6 xl:col-span-2">
           <div className="grid gap-5 sm:grid-cols-2">
             <label className="space-y-2">
               <span className="text-xs font-semibold text-slate-300">
@@ -1629,7 +1629,7 @@ function SettingsView({
             </Button>
           </div>
         </section>
-        <aside className="min-w-0 space-y-5">
+        <aside className="contents">
           {localBuild ? (
             <IntegrationSettingsCard
               status={integrationStatus}
