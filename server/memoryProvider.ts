@@ -37,6 +37,7 @@ export type StoreMemoryInput = {
   source?: Partial<MemorySource>;
   createdBy?: MemoryEntry["createdBy"];
   sensitivity?: MemorySensitivity;
+  status?: MemoryStatus;
 };
 
 export type SearchMemoryInput = {

@@ -50,6 +50,7 @@ import {
 } from "../openCode";
 import { buildRetrievalContext, createReviewedMemory, reviewMemory } from "../memoryGovernance";
 import { activeMemoryProvider, getMemoryProviderRuntimeHealth } from "../memoryProviderRuntime";
+import { approveOwnerCorrection, captureOwnerCorrection, CORRECTION_TYPES, listOwnerCorrections, retrieveCorrectionLessons } from "../correctionBridge";
 import { createPrivateBackup, listPrivateBackups, requestPrivateRestore, runOperationalBaseline } from "../operationalBaseline";
 import { runStage1SelfTest } from "../stage1SelfTest";
 import { runStage2SelfTest } from "../stage2SelfTest";
@@ -604,6 +605,22 @@ export const ryzeRouter = router({
   retrievalContext: protectedProcedure
     .input(z.object({ query: z.string().trim().max(500).optional(), category: z.enum(["system", "experience", "personal"]).optional(), memoryType: z.enum(["episodic", "semantic", "procedural", "preference", "project"]).optional(), project: z.string().trim().max(160).optional(), includeRestricted: z.boolean().default(false), includeSuperseded: z.boolean().optional(), sortOrder: z.enum(["relevance", "createdAtAsc"]).optional(), limit: z.number().int().min(1).max(12).default(12) }).optional())
     .query(({ ctx, input }) => buildRetrievalContext({ ownerId: ctx.user.id, ...input }, activeMemoryProvider)),
+  captureCorrection: protectedProcedure
+    .input(z.object({
+      sourceChannel: z.string().trim().min(1).max(80), sourceTaskId: z.string().trim().max(100).optional(), sourceSessionId: z.string().trim().max(100).optional(),
+      sourceMessageRef: z.string().trim().max(200).optional(), originalRequestRef: z.string().trim().max(500).optional(), originalAnswerRef: z.string().trim().max(500).optional(), originalAnswerDigest: z.string().trim().max(128).optional(),
+      ownerStatement: z.string().trim().min(1).max(5000), correctionType: z.enum(CORRECTION_TYPES), proposedLesson: z.string().trim().min(1).max(5000), supersedesCorrectionId: z.string().trim().max(100).optional(),
+    }))
+    .mutation(async ({ ctx, input }) => captureOwnerCorrection(ctx.user.id, input)),
+  listCorrections: protectedProcedure
+    .input(z.object({ limit: z.number().int().min(1).max(100).default(50) }).optional())
+    .query(({ ctx, input }) => listOwnerCorrections(ctx.user.id, input?.limit)),
+  approveCorrection: protectedProcedure
+    .input(z.object({ correctionId: z.string().trim().min(1).max(100), memoryType: z.enum(["episodic", "semantic", "procedural", "preference", "project"]), tags: z.array(z.string().trim().min(1).max(80)).max(12).default([]), ownerConfirmed: z.literal(true), expectedReview: z.object({ decision: z.enum(["new", "duplicate", "conflict"]), requiresOwnerReview: z.boolean(), exactIds: z.array(z.string().max(100)).max(50), conflictIds: z.array(z.string().max(100)).max(12) }).optional() }))
+    .mutation(async ({ ctx, input }) => approveOwnerCorrection(ctx.user.id, input.correctionId, input)),
+  correctionLessons: protectedProcedure
+    .input(z.object({ query: z.string().trim().max(500).optional(), limit: z.number().int().min(1).max(12).default(12) }).optional())
+    .query(({ ctx, input }) => retrieveCorrectionLessons(ctx.user.id, input?.query, input?.limit)),
   memoryProviderHealth: protectedProcedure.query(() => getMemoryProviderRuntimeHealth()),
   identity: protectedProcedure.query(({ ctx }) => ensureRyzeIdentity(ctx.user.id)),
   identityRevisions: protectedProcedure.query(({ ctx }) => listIdentityRevisions(ctx.user.id)),

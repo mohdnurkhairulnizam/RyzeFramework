@@ -67,6 +67,7 @@ export class SqliteMemoryProvider implements MemoryProvider {
       scope: input.category === "personal" ? "core" : "evolving", kind: input.memoryType,
       category: input.category, memoryType: input.memoryType, content: input.content, tags: input.tags ?? [],
       sourceRef: source.sourceRef, derivedFrom: source.derivedFrom?.[0], createdBy: input.createdBy ?? "owner", sensitivity: input.sensitivity,
+      status: input.status,
     });
     return (await this.retrieve(input.ownerId, id))!;
   }

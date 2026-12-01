@@ -195,6 +195,30 @@ export const ryzeSkillRegistryRevisions = sqliteTable("ryze_skill_registry_revis
   uniqueIndex("ryze_skill_registry_owner_skill_revision_uq").on(table.userId, table.skillId, table.revision),
 ]);
 
+export const ryzeOwnerCorrections = sqliteTable("ryze_owner_corrections", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  ownerScope: text("ownerScope").notNull(),
+  sourceChannel: text("sourceChannel").notNull(),
+  sourceTaskId: text("sourceTaskId").references(() => ryzeTasks.id, { onDelete: "set null" }),
+  sourceSessionId: text("sourceSessionId").references(() => ryzeSessions.id, { onDelete: "set null" }),
+  sourceMessageRef: text("sourceMessageRef"),
+  originalRequestRef: text("originalRequestRef"),
+  originalAnswerRef: text("originalAnswerRef"),
+  originalAnswerDigest: text("originalAnswerDigest"),
+  ownerStatement: text("ownerStatement").notNull(),
+  correctionType: text("correctionType", { enum: ["interpretation_error", "planning_error", "execution_error", "validation_error", "factual_correction", "communication_preference", "workflow_lesson", "safety_boundary_lesson", "capability_gap", "not_a_correction"] }).notNull(),
+  proposedLesson: text("proposedLesson").notNull(),
+  approvalStatus: text("approvalStatus", { enum: ["pending", "approved", "rejected", "superseded"] }).notNull().default("pending"),
+  reviewSnapshot: text("reviewSnapshot"),
+  candidateMemoryId: text("candidateMemoryId"),
+  capabilityProposalId: text("capabilityProposalId"),
+  supersedesCorrectionId: text("supersedesCorrectionId"),
+  outcomeRef: text("outcomeRef"),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+});
+
 export const ryzeFiles = sqliteTable("ryze_files", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
