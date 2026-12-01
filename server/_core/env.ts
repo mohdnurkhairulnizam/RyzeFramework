@@ -49,6 +49,7 @@ export const ENV = {
   openCodeBaseUrl: localMode ? process.env.RYZE_OPENCODE_BASE_URL ?? "http://127.0.0.1:4096" : "",
   openCodeServerUsername: localMode ? process.env.RYZE_OPENCODE_SERVER_USERNAME ?? "opencode" : "",
   openCodeServerPassword: localMode ? process.env.RYZE_OPENCODE_SERVER_PASSWORD ?? "" : "",
+  openCodeToolsEnabled: localMode && process.env.RYZE_OPENCODE_TOOLS_ENABLED !== "false",
   databaseUrl: localMode ? "" : process.env.DATABASE_URL ?? "",
   oAuthServerUrl: localMode ? "" : process.env.OAUTH_SERVER_URL ?? "",
   ownerOpenId: process.env.OWNER_OPEN_ID ?? process.env.RYZE_LOCAL_OWNER_OPEN_ID ?? "",

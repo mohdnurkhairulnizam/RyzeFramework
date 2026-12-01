@@ -42,11 +42,18 @@ function replaceEnvValue(contents: string, name: string, value: string) {
 function writeManagedOpenCodeConfig(model: string, baseUrl: string) {
   const workspace = path.join(ENV.localDataDir, "opencode-workspace");
   mkdirSync(workspace, { recursive: true });
-  const denyAll = [{ action: "*", resource: "*", effect: "deny" }];
+  const pluginDir = path.join(ENV.localDataDir, "opencode-tool-plugin");
+  const toolPermissions = [
+    { action: "*", resource: "*", effect: "deny" },
+    { action: "ryze_read_memory", resource: "*", effect: "allow" },
+    { action: "ryze_list_files", resource: "*", effect: "allow" },
+    { action: "ryze_generate_note", resource: "*", effect: "allow" },
+  ];
   const config = {
     $schema: "https://opencode.ai/config.json",
-    default_agent: "ryze-chat",
-    permissions: denyAll,
+    default_agent: "ryze-agent",
+    permissions: toolPermissions,
+    plugins: [pluginDir],
     ...(model ? { model: "freellmapi/selected" } : {}),
     providers: {
       freellmapi: {
@@ -58,12 +65,12 @@ function writeManagedOpenCodeConfig(model: string, baseUrl: string) {
       },
     },
     agents: {
-      "ryze-chat": {
-        description: "Chat-only Ryze assistant; it cannot use tools or perform actions.",
+      "ryze-agent": {
+        description: "Owner-scoped Ryze agent with three bounded local tools; all other OpenCode actions are denied.",
         mode: "primary",
         ...(model ? { model: "freellmapi/selected" } : {}),
-        system: "You are the conversational assistant inside the PROJECT RYZE dashboard. You can only answer in text. Do not claim to have sent messages, changed files, run software, or completed real-world actions. Explain when a request needs a separate human-approved workflow.",
-        permissions: denyAll,
+        system: "You are Ryze, a single-owner local agent. Use only the ryze_* tools when the user's request requires an authorized local operation. These tools are owner-scoped and bounded. Never claim a result until the tool returns success. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.",
+        permissions: toolPermissions,
       },
     },
   };

@@ -10,6 +10,7 @@ const localConfig = {
   providerApiKey: "secret",
   providerModel: "auto",
   openCodeBaseUrl: "http://127.0.0.1:4096",
+  openCodeToolsEnabled: true,
   workerToken: "worker",
   workerOwnerOpenId: "owner",
   hostedDatabaseUrl: "",

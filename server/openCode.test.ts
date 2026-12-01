@@ -44,7 +44,7 @@ describe("OpenCode chat adapter", () => {
     const fetchMock = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
       expect(init?.method).toBe("POST");
       expect(JSON.parse(String(init?.body))).toMatchObject({
-        agent: "ryze-chat",
+        agent: "ryze-agent",
         model: { providerID: "freellmapi", id: "selected" },
       });
       return jsonResponse({ data: { id: "ses_1234567890" } });

@@ -9,6 +9,7 @@ const runtimeConfigShape = z.object({
   providerApiKey: z.string(),
   providerModel: z.string(),
   openCodeBaseUrl: z.string(),
+  openCodeToolsEnabled: z.boolean(),
   workerToken: z.string(),
   workerOwnerOpenId: z.string(),
   hostedDatabaseUrl: z.string(),
@@ -29,11 +30,12 @@ export function validateRuntimeConfiguration(input: unknown) {
     if (config.hostedDatabaseUrl) issues.push("local mode cannot define DATABASE_URL");
     if (config.hostedOAuthUrl) issues.push("local mode cannot define OAUTH_SERVER_URL");
     if (!config.openCodeBaseUrl) issues.push("local mode requires an OpenCode endpoint");
+    if (config.openCodeToolsEnabled && !config.openCodeBaseUrl) issues.push("OpenCode tools require an OpenCode endpoint");
     if (config.providerApiKey && !config.providerBaseUrl) issues.push("FreeLLMAPI key is set without a provider URL");
     if (config.providerBaseUrl && !config.providerApiKey) issues.push("FreeLLMAPI URL is set without an API key");
     if (config.workerToken && !config.workerOwnerOpenId) issues.push("worker token requires a worker owner identity");
   } else {
-    if (config.providerBaseUrl || config.providerApiKey || config.providerModel || config.openCodeBaseUrl || config.workerToken) {
+    if (config.providerBaseUrl || config.providerApiKey || config.providerModel || config.openCodeBaseUrl || config.openCodeToolsEnabled || config.workerToken) {
       issues.push("hosted mode cannot inherit local provider, OpenCode, or worker configuration");
     }
   }

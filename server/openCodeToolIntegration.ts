@@ -19,9 +19,10 @@ export type OpenCodeToolRequest = {
   maximumRisk: OpenCodeToolCallContext["maximumRisk"];
 };
 
-export async function executeSyntheticOpenCodeToolRequest(
+export async function executeOpenCodeToolRequest(
   registry: OpenCodeToolRegistry,
   request: OpenCodeToolRequest,
+  runtime: "synthetic" | "enabled" = "synthetic",
 ): Promise<OpenCodeToolExecution> {
   if (!sessionIdPattern.test(request.sessionId)) {
     return {
@@ -45,7 +46,14 @@ export async function executeSyntheticOpenCodeToolRequest(
     origin: request.origin,
     requestedBy: "model",
     ownerConfirmed: request.ownerConfirmed,
-    runtime: "synthetic",
+    runtime,
     maximumRisk: request.maximumRisk,
   });
+}
+
+export async function executeSyntheticOpenCodeToolRequest(
+  registry: OpenCodeToolRegistry,
+  request: OpenCodeToolRequest,
+): Promise<OpenCodeToolExecution> {
+  return executeOpenCodeToolRequest(registry, request, "synthetic");
 }

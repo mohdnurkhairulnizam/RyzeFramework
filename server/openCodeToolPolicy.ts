@@ -21,7 +21,7 @@ export type OpenCodeToolDefinition<TInput = unknown, TResult = unknown> = {
   risk: ToolRisk;
   inputSchema: Record<string, unknown>;
   validateInput: (value: unknown) => TInput;
-  execute: (input: TInput) => Promise<TResult> | TResult;
+  execute: (input: TInput, context?: OpenCodeToolCallContext) => Promise<TResult> | TResult;
   validateResult: (value: unknown) => TResult;
   timeoutMs?: number;
   maxResultBytes?: number;

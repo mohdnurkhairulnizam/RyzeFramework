@@ -95,7 +95,7 @@ async function createOpenCodeSession(title: string) {
     method: "POST",
     body: JSON.stringify({
       title: title.slice(0, 80),
-      agent: "ryze-chat",
+      agent: "ryze-agent",
       ...(ENV.freeLlmApiBaseUrl && ENV.freeLlmApiKey
         ? { model: { providerID: "freellmapi", id: "selected" } }
         : {}),

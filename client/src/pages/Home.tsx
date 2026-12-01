@@ -576,7 +576,7 @@ export default function Home() {
         </div>
         <p className="mt-2 text-xs leading-5 text-slate-500">
           {localBuild
-            ? "OpenCode is chat-only; its tools are denied. Prompts go through FreeLLMAPI to configured providers."
+            ? "OpenCode exposes three bounded owner-scoped Ryze tools. Shell, credentials, and external delivery remain denied."
             : "Shell, external LLM, email, and Telegram actions are disabled in this hosted test environment."}
         </p>
       </div>
@@ -728,7 +728,7 @@ function IntegrationStatusBanner({
   const guidance = !status
     ? "Checking the local chat services…"
     : status.chatReady
-      ? "Chat is ready. Prompts go through FreeLLMAPI to the gateway and model you configured; OpenCode tools are denied."
+      ? "Chat is ready. Prompts go through FreeLLMAPI; only three bounded owner-scoped Ryze tools are available."
       : status.freeLlmApi === "not_configured"
         ? "Safe local demo actions remain available. Configure the gateway URL, model, and key to enable AI chat."
         : "AI chat is unavailable until both services show Connected. Local demo actions remain available; chat errors will be recorded clearly.";
@@ -821,7 +821,7 @@ function IntegrationSettingsCard({
         </Button>
       </form>
       <p className="mt-3 text-xs leading-5 text-slate-400">
-        Use HTTPS for hosted gateways. The model ID is optional: leave it blank to let FreeLLMAPI choose its available/best model. The key is write-only, saved in the protected local configuration, and never returned to this dashboard. Restart Ryze after saving so the OpenCode sidecar reloads the managed chat-only configuration.
+        Use HTTPS for hosted gateways. The model ID is optional: leave it blank to let FreeLLMAPI choose its available/best model. The key is write-only, saved in the protected local configuration, and never returned to this dashboard. Restart Ryze after saving so the OpenCode sidecar reloads the managed bounded-tool configuration.
       </p>
     </section>
   );
@@ -907,7 +907,7 @@ function Workspace({
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
             {chatReady
-              ? "Chat with Ryze through OpenCode and FreeLLMAPI. Tool actions remain blocked; chat replies are saved to your local task history."
+              ? "Chat with Ryze through OpenCode and FreeLLMAPI. Three bounded owner-scoped Ryze tools are available; chat replies are saved to your local task history."
               : chatConfigured
                 ? "The gateway is configured, but AI chat is offline. Check the integration status before sending a chat prompt; safe local workflows remain available."
                 : localBuild
@@ -1037,7 +1037,7 @@ function Workspace({
             </div>
             <p className="mt-3 text-xs leading-5 text-slate-400">
               {localBuild
-                ? "OpenCode runs on this computer with tool permissions denied. Model prompts are routed through FreeLLMAPI to its configured provider(s)."
+                ? "OpenCode runs on this computer with three bounded owner-scoped Ryze tools. Model prompts are routed through FreeLLMAPI; shell, credentials, and external delivery remain denied."
                 : "This hosted environment intentionally never runs shell commands, exposes credentials, or contacts external delivery channels."}
             </p>
             <div className="mt-4 rounded-xl bg-black/20 px-3 py-2 text-[11px] leading-5 text-slate-500">

@@ -70,7 +70,7 @@ export async function executeOpenCodeToolCall(
       timer = setTimeout(() => reject(new Error("__RYZE_TOOL_TIMEOUT__")), timeoutMs);
     });
     const result = await Promise.race([
-      Promise.resolve(authorization.definition.execute(authorization.input)),
+      Promise.resolve(authorization.definition.execute(authorization.input, context)),
       timeout,
     ]);
     const validated = validateOpenCodeToolResult(authorization, result);
