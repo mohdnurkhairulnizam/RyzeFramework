@@ -1,99 +1,105 @@
-# Ryze Windows Correction-Bridge Test Guide
+# Ryze Windows Update and Live Correction-Bridge Test Guide
 
-This guide tests the Stage 2–Stage 3 correction-and-lesson bridge from the revised Windows package. The package is based on commit `6b6f5c3` plus the disposable smoke-test wrapper.
+This is an **update**, not a new installation. It preserves the existing Ryze `.env`, owner password, SQLite database, local files, logs, and Telegram configuration.
 
-## What this test proves
+## Package
 
-The test verifies that Ryze can:
+Use the revised package supplied with this guide. It contains `Update-Ryze.cmd`, the live test wrapper, and the disposable fallback test.
 
-1. capture an explicit owner correction;
-2. link it to an owner-owned task and session;
-3. keep the correction pending until approval;
-4. create and activate an Experience Memory lesson only after owner approval;
-5. retrieve the approved lesson through bounded owner-scoped retrieval; and
-6. create a disabled Evolving Skill proposal for a capability gap.
+Do not run `Install-Ryze.cmd` on the laptop where Ryze is already installed.
 
-It does **not** activate executable skills, change permissions, modify Telegram, or claim Stage 3 completion.
+## A. Update the existing installation
 
-## A. Install the revised package
+1. If Ryze is running, open the existing installed Ryze folder and run `Stop-Ryze.cmd`.
+2. Make a normal private backup first if you have not done so recently.
+3. Extract the revised ZIP to a **temporary folder**. Do not extract it over the installed folder. For example:
 
-1. Install **Node.js 22 or 24 LTS, 64-bit** on Windows.
-2. Download and extract the supplied `RyzeFramework-Windows-CorrectionBridge-20261201-6b6f5c3.zip` to a temporary folder, for example:
+   `C:\Temp\RyzeFramework-CorrectionBridge-Update`
 
-   `C:\Temp\RyzeFramework-CorrectionBridge`
+4. In the extracted folder, double-click `Update-Ryze.cmd`.
+5. The updater checks that an existing installation is present, copies application files, preserves the installed `.env` and data, installs locked dependencies, rebuilds native packages, and rebuilds the local application.
+6. When it finishes successfully, launch Ryze using the `Start-Ryze.cmd` in the installed folder, normally:
 
-3. Open the extracted folder and double-click `Install-Ryze.cmd`.
-4. When prompted, create a local owner password of at least six characters and enter it again.
-5. Allow the installer to finish. Internet access is required while it installs locked dependencies and builds the local app.
-6. Start the dashboard with `Start-Ryze.cmd`.
-7. Sign in at `http://127.0.0.1:3777/` using the owner password.
+   `C:\Users\<you>\AppData\Local\Programs\RyzeFramework\Start-Ryze.cmd`
 
-Do not install over an existing Ryze directory. Use a disposable Windows profile or a new installation directory for this test.
+7. Open `http://127.0.0.1:3777/` and sign in using the **existing** owner password.
 
-## B. One-click disposable smoke test
+If the updater reports that Ryze or OpenCode is still running, run `Stop-Ryze.cmd` from the installed folder and rerun the updater. If the updater fails, do not delete the installed data directory; preserve the console output.
 
-This is the recommended first test.
+## B. Actual running-system test (recommended)
 
-1. Stop the running app with `Stop-Ryze.cmd`.
-2. Double-click `Test-CorrectionBridge.cmd` in the installed Ryze folder.
-3. Wait for the JSON result.
-4. Confirm that it contains:
+This test calls the running Ryze server over its local HTTP/tRPC API. It is not an isolated unit test.
+
+1. Start Ryze with the installed folder's `Start-Ryze.cmd`.
+2. Confirm the dashboard opens at `http://127.0.0.1:3777/`.
+3. Leave Ryze running.
+4. From the **extracted update folder**, double-click `Test-Live-CorrectionBridge.cmd`.
+5. Enter the existing Ryze owner password when prompted.
+6. Wait for the JSON result.
+
+The test creates one clearly labelled live test task, one owner correction, and one approved Experience Memory lesson in the existing local database. It does not send Telegram messages, change Telegram settings, activate a skill, or modify permissions.
+
+### Expected PASS output
+
+The output must contain values equivalent to:
 
 ```json
 {
   "result": "PASS",
-  "ownerScoped": true,
   "correctionStatus": "approved",
   "lessonStatus": "active",
   "retrieved": true,
-  "disabledCapabilityProposal": true
+  "ownerScoped": true,
+  "telegramChanged": false
 }
 ```
 
-The smoke test uses a temporary synthetic SQLite database under the Windows temporary directory and deletes it afterward. It does not use your normal `LocalAppData\RyzeFramework` profile, Telegram session, or private memory.
+The output also includes a generated `taskId`, `correctionId`, and `lessonId`.
 
-If the test fails, preserve the console output and the exit code. Do not copy your normal database or `.env` file into the test directory.
+### Meaning of PASS
 
-## C. Simple manual owner-correction test
+A PASS proves that the installed and running application can:
 
-The current bridge API is backend-ready. If a dashboard screen for correction capture is not yet present in the build, use the one-click smoke test above as the functional verification. The expected manual behavior is:
+- authenticate the existing owner;
+- create a real task in the existing local database;
+- capture an explicit owner correction linked to that task and session;
+- keep the correction pending before approval;
+- approve the correction through the real API;
+- persist and link the approved Experience Memory lesson;
+- retrieve the approved lesson through bounded owner-scoped retrieval; and
+- leave Telegram behavior unchanged.
 
-1. Create or select a task whose answer is intentionally considered wrong.
-2. Submit an explicit correction with wording such as:
+This proves the correction-and-lesson bridge is running. It does not prove all Stage 3 criteria, executable skill promotion, watchdog recovery, or production deployment.
 
-   > The answer was wrong because the issue was task interpretation, not Telegram transport. Do not change Telegram for this case.
+## C. Expected FAIL outcomes
 
-3. Classify it as `interpretation_error` or `capability_gap`.
-4. Propose the lesson:
+| Result | Meaning | Action |
+|---|---|---|
+| `ECONNREFUSED` or connection failure | Ryze is not running or the port is different | Start Ryze and retry; do not reinstall |
+| `HTTP 401` from login | Wrong existing owner password | Retry carefully; do not change `.env` |
+| `HTTP 403` from login/API | Test was not run from the local machine/origin | Run it directly on the Windows laptop |
+| `correction was not captured as pending` | Capture lifecycle is broken | Preserve output and stop the test |
+| `lesson was not active` | Approval/persistence path is broken | Preserve output and stop the test |
+| `lesson was not returned` | Retrieval path is broken | Preserve output and stop the test |
+| updater says Ryze is running | Safe update lockout | Run installed `Stop-Ryze.cmd`, then retry update |
 
-   > Separate transport failures from interpretation and artifact-selection failures before changing Telegram code.
+Do not treat a test that merely opens the dashboard as a pass for this feature.
 
-5. Confirm that the correction is initially `pending`.
-6. Review the original task/answer references, owner statement, proposed lesson, tags, and duplicate/conflict results.
-7. Approve it explicitly.
-8. Retrieve correction lessons using a bounded query such as `transport interpretation artifact selection`.
-9. Confirm that the approved lesson appears with Experience Memory status `active`.
-10. For a `capability_gap` correction, confirm that the related Evolving Skill proposal remains `disabled` and is not executed automatically.
+## D. Optional disposable test
 
-## Expected safety behavior
+`Test-CorrectionBridge.cmd` is still available. It uses a temporary synthetic database and does not test the running installation. Use it only to separate database/schema problems from live server/authentication problems.
 
-- A correction cannot reference another owner’s task or session.
-- A pending lesson must not appear in normal Experience Memory retrieval.
-- One correction cannot modify Telegram behavior or permissions.
-- One correction cannot activate an Evolving Skill.
-- Protected System Memory is not rewritten by this flow.
-- The proposal remains metadata-only and disabled until a separate Stage 3 approval/deployment process exists.
+## E. Test record
 
-## Test result record
+Record locally:
 
-Record these values locally:
-
-- Windows version:
-- Node.js version:
-- Package SHA-256:
-- Installer result:
-- Smoke-test result:
-- Date/time:
-- Any error message:
+- Windows version;
+- Node.js version;
+- package SHA-256;
+- update result;
+- live test result;
+- generated task/correction/lesson IDs;
+- date/time;
+- any error text.
 
 Do not upload or commit `.env`, `LocalAppData\RyzeFramework\data\ryze.sqlite`, Telegram session files, or private backup archives.
