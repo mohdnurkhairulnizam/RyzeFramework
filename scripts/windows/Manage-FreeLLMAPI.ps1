@@ -60,7 +60,14 @@ function Read-SidecarEnv() {
   }
   return $values
 }
+function Repair-SidecarPermissions() {
+  if (-not (Test-Path -LiteralPath $SidecarRoot)) { return }
+  $identity = (& whoami).Trim()
+  & icacls.exe $SidecarRoot /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C /Q | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'Could not access or restrict the FreeLLMAPI sidecar data permissions. Run the updater as the same Windows user that owns the existing Ryze installation.' }
+}
 function Ensure-SidecarEnv() {
+  if (Test-Path -LiteralPath $SidecarRoot) { Repair-SidecarPermissions }
   New-Item -ItemType Directory -Path $SidecarData,$LogRoot -Force | Out-Null
   $values = Read-SidecarEnv
   if (-not $values.ContainsKey('ENCRYPTION_KEY') -or $values.ENCRYPTION_KEY -notmatch '^[0-9a-fA-F]{64}$') {
@@ -74,9 +81,29 @@ function Ensure-SidecarEnv() {
   $values['NODE_ENV'] = 'production'
   $lines = @($values.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Key)=$($_.Value)" })
   $lines | Set-Content -LiteralPath $SidecarEnv -Encoding UTF8
-  $identity = (& whoami).Trim()
-  & icacls.exe $SidecarRoot /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'Could not restrict FreeLLMAPI sidecar data permissions.' }
+  Repair-SidecarPermissions
+}
+function Ensure-WorkspaceLinks([string]$RuntimePath) {
+  $nodeModules = Join-Path $RuntimePath 'node_modules'
+  $scope = Join-Path $nodeModules '@freellmapi'
+  New-Item -ItemType Directory -Path $scope -Force | Out-Null
+  $links = @(
+    @{ name = '@freellmapi\shared'; target = 'shared' },
+    @{ name = '@freellmapi\server'; target = 'server' },
+    @{ name = '@freellmapi\client'; target = 'client' },
+    @{ name = 'freellmapi'; target = 'cli' }
+  )
+  foreach ($link in $links) {
+    $linkPath = Join-Path $nodeModules $link.name
+    $targetPath = Join-Path $RuntimePath $link.target
+    if (-not (Test-Path -LiteralPath $targetPath -PathType Container)) { throw "The FreeLLMAPI workspace target is missing: $targetPath" }
+    if (-not (Test-Path -LiteralPath $linkPath)) {
+      $dangling = Get-Item -LiteralPath $linkPath -Force -ErrorAction SilentlyContinue
+      if ($dangling) { Remove-Item -LiteralPath $linkPath -Force -Recurse -ErrorAction Stop }
+      New-Item -ItemType Junction -Path $linkPath -Target $targetPath -Force | Out-Null
+    }
+    if (-not (Test-Path -LiteralPath $linkPath -PathType Container)) { throw "The FreeLLMAPI workspace link is missing or unusable: $linkPath" }
+  }
 }
 function Get-RunningProcess() {
   if (-not (Test-Path -LiteralPath $PidPath)) { return $null }
@@ -119,6 +146,7 @@ function Install-Sidecar($Manifest) {
       Write-Host 'Installing pinned FreeLLMAPI dependencies. Internet access is required.'
       & npm.cmd ci --no-audit --no-fund
       if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI dependency installation failed.' }
+      Ensure-WorkspaceLinks $versionPath
       & npm.cmd run build:server
       if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI server build failed.' }
     } finally { Pop-Location }
