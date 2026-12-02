@@ -53,6 +53,7 @@ function Assert-Archive($Manifest) {
 }
 function Read-SidecarEnv() {
   $values = @{}
+  if (Test-Path -LiteralPath $SidecarRoot -PathType Container) { Repair-SidecarPermissions }
   if (Test-Path -LiteralPath $SidecarEnv) {
     foreach ($line in Get-Content -LiteralPath $SidecarEnv) {
       if ($line -match '^(\w+)=(.*)$') { $values[$Matches[1]] = $Matches[2] }
@@ -61,18 +62,32 @@ function Read-SidecarEnv() {
   return $values
 }
 function Repair-SidecarPermissions() {
-  if (-not (Test-Path -LiteralPath $SidecarRoot)) { return }
+  $sidecarExists = Test-Path -LiteralPath $SidecarRoot -PathType Container -ErrorAction SilentlyContinue
+  if (-not $sidecarExists) { return }
   $identity = (& whoami).Trim()
-  $managedPaths = @($SidecarRoot, $SidecarData, $LogRoot, $SidecarEnv, $StatePath, $PidPath) |
-    Where-Object { Test-Path -LiteralPath $_ }
-  foreach ($managedPath in $managedPaths) {
-    $isContainer = Test-Path -LiteralPath $managedPath -PathType Container
+  $managedPaths = @(
+    [pscustomobject]@{ path = $SidecarRoot; kind = 'container'; required = $true },
+    [pscustomobject]@{ path = $SidecarData; kind = 'container'; required = $false },
+    [pscustomobject]@{ path = $LogRoot; kind = 'container'; required = $false },
+    [pscustomobject]@{ path = $SidecarEnv; kind = 'file'; required = $false },
+    [pscustomobject]@{ path = $StatePath; kind = 'file'; required = $false },
+    [pscustomobject]@{ path = $PidPath; kind = 'file'; required = $false }
+  )
+  foreach ($entry in $managedPaths) {
+    $managedPath = $entry.path
+    $exists = Test-Path -LiteralPath $managedPath -ErrorAction SilentlyContinue
+    if (-not $exists -and -not $entry.required) {
+      # Test-Path can return false for a protected file. icacls below is still
+      # invoked for sidecar.env/state files so it can repair that exact ACL.
+      if ($entry.kind -eq 'file' -and $managedPath -notin @($SidecarEnv, $StatePath, $PidPath)) { continue }
+    }
+    $isContainer = $entry.kind -eq 'container'
     if ($isContainer) { & attrib.exe -R "$managedPath\*" /S /D 2>$null | Out-Null }
     $resetArgs = @($managedPath, '/reset')
     if ($isContainer) { $resetArgs += '/T' }
     $resetArgs += @('/C', '/Q')
     & icacls.exe @resetArgs | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+    if ($LASTEXITCODE -ne 0 -and ($exists -or $entry.required)) {
       Write-Host "ACL reset could not fully repair $managedPath. Attempting ownership recovery; Windows may request administrator approval." -ForegroundColor Yellow
       $takeownArgs = @('/F', $managedPath)
       if ($isContainer) { $takeownArgs += '/R' }
@@ -86,7 +101,7 @@ function Repair-SidecarPermissions() {
     if ($isContainer) { $grantArgs += '/T' }
     $grantArgs += @('/C', '/Q')
     & icacls.exe @grantArgs | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Could not restore access to protected FreeLLMAPI data path: $managedPath. Re-run Update-Ryze.cmd as Administrator." }
+    if ($LASTEXITCODE -ne 0 -and ($exists -or $entry.required)) { throw "Could not restore access to protected FreeLLMAPI data path: $managedPath. Re-run Update-Ryze.cmd as Administrator." }
   }
 }
 function Repair-TreePermissions([string]$Path) {
@@ -104,6 +119,8 @@ function Repair-TreePermissions([string]$Path) {
   if ($LASTEXITCODE -ne 0) { throw "Could not restore access to the FreeLLMAPI runtime tree: $Path" }
 }
 function Ensure-SidecarEnv() {
+  # Repair the exact file ACL before Read-SidecarEnv calls Get-Content. A
+  # parent-only or post-read repair cannot recover a protected sidecar.env.
   if (Test-Path -LiteralPath $SidecarRoot) { Repair-SidecarPermissions }
   New-Item -ItemType Directory -Path $SidecarData,$LogRoot -Force | Out-Null
   $values = Read-SidecarEnv
@@ -135,7 +152,19 @@ function Ensure-WorkspaceLinks([string]$RuntimePath) {
     $targetPath = Join-Path $RuntimePath $link.target
     if (-not (Test-Path -LiteralPath $targetPath -PathType Container)) { throw "The FreeLLMAPI workspace target is missing: $targetPath" }
     $existing = Get-Item -LiteralPath $linkPath -Force -ErrorAction SilentlyContinue
-    if ($existing) { Remove-Item -LiteralPath $linkPath -Force -Recurse -ErrorAction Stop }
+    if ($existing) {
+      # Do not recurse through a broken junction: Windows may report its old
+      # target as missing and leave the link in place. Removing the link
+      # itself keeps activation independent of the previous absolute target.
+      $attributes = [IO.FileAttributes]$existing.Attributes
+      if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        Remove-Item -LiteralPath $linkPath -Force -ErrorAction SilentlyContinue
+        & cmd.exe /d /c "rmdir `"$linkPath`"" 2>$null | Out-Null
+        if (Get-Item -LiteralPath $linkPath -Force -ErrorAction SilentlyContinue) { throw "Could not replace the FreeLLMAPI workspace link: $linkPath" }
+      } else {
+        throw "Refusing to replace a real directory where a FreeLLMAPI workspace link is expected: $linkPath"
+      }
+    }
     New-Item -ItemType Junction -Path $linkPath -Target $targetPath -Force | Out-Null
     if (-not (Test-Path -LiteralPath $linkPath -PathType Container)) { throw "The FreeLLMAPI workspace link is missing or unusable: $linkPath" }
   }
@@ -179,6 +208,7 @@ function Invoke-Health($Manifest) {
 function Install-Sidecar($Manifest) {
   Assert-NodeRuntime $Manifest
   $archive = Assert-Archive $Manifest
+  if (Test-Path -LiteralPath $SidecarRoot -PathType Container) { Repair-SidecarPermissions }
   New-Item -ItemType Directory -Path $VersionsRoot,$SidecarData,$LogRoot -Force | Out-Null
   $revision = (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
   $versionPath = Join-Path $VersionsRoot ($Manifest.version + '-' + $revision)
@@ -209,6 +239,9 @@ function Install-Sidecar($Manifest) {
       $currentWasMoved = $true
     }
     Move-Item -LiteralPath $versionPath -Destination $CurrentPath
+    # Junctions contain absolute Windows targets. Moving the built directory
+    # changes its path, so recreate all workspace links at the active path.
+    Ensure-WorkspaceLinks $CurrentPath
     Ensure-SidecarEnv
     $previousRuntimeName = $null
     if (Test-Path -LiteralPath $retainedPreviousPath) { $previousRuntimeName = Split-Path -Leaf $retainedPreviousPath }
@@ -225,6 +258,7 @@ function Install-Sidecar($Manifest) {
 }
 function Start-Sidecar($Manifest) {
   if (-not (Test-Path -LiteralPath (Join-Path $CurrentPath 'server\dist\index.js'))) { throw 'The managed FreeLLMAPI runtime is not installed. Run Install-FreeLLMAPI.cmd first.' }
+  Ensure-WorkspaceLinks $CurrentPath
   Ensure-SidecarEnv
   $existing = Get-RunningProcess
   if ($existing) { return (Invoke-Health $Manifest) }
@@ -256,13 +290,13 @@ function Stop-Sidecar() {
 $manifest = Get-Manifest
 switch ($Action) {
   'Install' { Install-Sidecar $manifest }
-  'Verify' { Assert-NodeRuntime $manifest; Assert-Archive $manifest | Out-Null; if (-not (Test-Path -LiteralPath (Join-Path $CurrentPath 'server\dist\index.js'))) { throw 'The installed FreeLLMAPI runtime is incomplete.' }; Write-Host "FreeLLMAPI $($manifest.version) package and installed runtime verified." -ForegroundColor Green }
+  'Verify' { Assert-NodeRuntime $manifest; Assert-Archive $manifest | Out-Null; if (-not (Test-Path -LiteralPath (Join-Path $CurrentPath 'server\dist\index.js'))) { throw 'The installed FreeLLMAPI runtime is incomplete.' }; Ensure-WorkspaceLinks $CurrentPath; Ensure-SidecarEnv; Write-Host "FreeLLMAPI $($manifest.version) package and installed runtime verified." -ForegroundColor Green }
   'Start' { Start-Sidecar $manifest | ConvertTo-Json -Compress }
   'Stop' { Stop-Sidecar }
   'Restart' { Stop-Sidecar; Start-Sidecar $manifest | ConvertTo-Json -Compress }
   'Health' { Invoke-Health $manifest | ConvertTo-Json -Compress }
   'Status' { [pscustomobject]@{ installed = (Test-Path -LiteralPath (Join-Path $CurrentPath 'server\dist\index.js')); version = $manifest.version; running = [bool](Get-RunningProcess); health = (Invoke-Health $manifest).state; port = (Read-SidecarEnv).PORT; providerKeyDatabase = 'FreeLLMAPI sidecar data only' } | ConvertTo-Json -Compress }
-  'Rollback' { Stop-Sidecar; $previousRuntime = Get-LatestPreviousRuntime; if (-not $previousRuntime) { throw 'No previous FreeLLMAPI sidecar version is available for rollback.' }; $failed = Join-Path $VersionsRoot ("failed-" + (Get-Date -Format 'yyyyMMddHHmmss')); Move-Item -LiteralPath $CurrentPath -Destination $failed; Move-Item -LiteralPath $previousRuntime -Destination $CurrentPath; Write-Host 'FreeLLMAPI sidecar rolled back to the previous version. Start it again to verify health.' -ForegroundColor Yellow }
+  'Rollback' { Stop-Sidecar; $previousRuntime = Get-LatestPreviousRuntime; if (-not $previousRuntime) { throw 'No previous FreeLLMAPI sidecar version is available for rollback.' }; $failed = Join-Path $VersionsRoot ("failed-" + (Get-Date -Format 'yyyyMMddHHmmss')); Move-Item -LiteralPath $CurrentPath -Destination $failed; Move-Item -LiteralPath $previousRuntime -Destination $CurrentPath; Ensure-WorkspaceLinks $CurrentPath; Write-Host 'FreeLLMAPI sidecar rolled back to the previous version. Start it again to verify health.' -ForegroundColor Yellow }
   'Backup' { New-Item -ItemType Directory -Path (Join-Path $env:USERPROFILE 'Documents\RyzeFramework-backups\freellmapi-sidecar') -Force | Out-Null; $target = Join-Path (Join-Path $env:USERPROFILE 'Documents\RyzeFramework-backups\freellmapi-sidecar') ("freellmapi-sidecar-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.zip'); Compress-Archive -Path (Join-Path $SidecarRoot 'data'),$SidecarEnv,$StatePath -DestinationPath $target -CompressionLevel Optimal; Write-Host "Sensitive FreeLLMAPI sidecar backup created: $target" -ForegroundColor Yellow }
   'Restore' { if ([string]::IsNullOrWhiteSpace($RestoreArchive) -or -not (Test-Path -LiteralPath $RestoreArchive -PathType Leaf)) { throw 'Provide an existing sidecar backup ZIP with -RestoreArchive.' }; Stop-Sidecar; $staging = Join-Path $SidecarRoot ('restore-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $staging -Force | Out-Null; Expand-Archive -LiteralPath $RestoreArchive -DestinationPath $staging -Force; if (-not (Test-Path -LiteralPath (Join-Path $staging 'data')) -or -not (Test-Path -LiteralPath (Join-Path $staging 'sidecar.env'))) { Remove-Item $staging -Recurse -Force; throw 'The sidecar backup is missing the required data and protected configuration files.' }; if (Test-Path $SidecarData) { Remove-Item $SidecarData -Recurse -Force }; Move-Item (Join-Path $staging 'data') $SidecarData; Copy-Item (Join-Path $staging 'sidecar.env') $SidecarEnv -Force; if (Test-Path (Join-Path $staging 'state.json')) { Copy-Item (Join-Path $staging 'state.json') $StatePath -Force }; Remove-Item $staging -Recurse -Force; Ensure-SidecarEnv; Write-Host 'FreeLLMAPI sidecar data restored. Start the sidecar and verify its health before using Ryze.' -ForegroundColor Green }
 }
