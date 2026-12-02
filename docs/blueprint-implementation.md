@@ -196,8 +196,39 @@ The reviewed restore manifest pins `validate-restore-db.mjs` to SHA-256 `9970E34
 All claims must identify whether they are automated sandbox checks, handler-level Windows checks, owner-reported disposable Windows evidence, synthetic Cloud dashboard evidence, or full target-Windows dashboard acceptance. Production-corpus retrieval quality, normal-profile restore safety, and Stage 3/4 completion must not be inferred from the current evidence.
 
 ## Current next actions
-
 Keep PR #1 open for review. Resolve provider-response evidence with a bounded, cancellable test; verify automatic 30-day expiry on target Windows; resolve the narrow new-summary capability without changing live skill/intent rules broadly; and retain Stage 1 residuals. Do not merge or describe a merge as system or Stage 2 completion.
+
+---
+
+# Current implementation authority — FreeLLMAPI product merge checkpoint, 2 December 2026
+
+This dated section supersedes earlier FreeLLMAPI wording where it conflicts with the current branch. It does not edit or replace [`origin-blueprint.md`](./origin-blueprint.md). The origin blueprint remains the architectural and completion authority.
+
+## Current source and stage status
+
+- Branch: `feature/mempalace-production-gate`.
+- Latest FreeLLMAPI merge commit: `12acc63` (`feat: add owner-scoped FreeLLMAPI profiles`).
+- Stage 1: **PARTIAL — closed for sequencing, not complete**.
+- Stage 2: **CLOSED WITH OWNER APPROVAL for the documented memory/identity signoff scope**. The new FreeLLMAPI dashboard work is an additive product-integration workstream and does not reopen or alter the original memory criteria.
+- Stage 3: **INCOMPLETE**. Protected skill metadata/validation and watchdog research remain bounded slices; runtime skill activation, autonomous mutation, production rollback, and independent crash recovery are not complete.
+- Stage 4: **NOT IMPLEMENTED / DESIGN ONLY**.
+- SQLite remains authoritative for Ryze identity, permissions, task records, provenance, approvals, versions, export/restore, and rollback. MemPalace remains optional, rebuildable, and non-authoritative.
+
+## FreeLLMAPI merge implementation
+
+Ryze now has an owner-scoped `ryze_freellmapi_profiles` registry with multiple gateway profiles. The dashboard can add, select, and remove profiles and displays only masked credentials. Selected profiles continue through the existing protected local `.env` and managed OpenCode configuration path, preserving the previous single-profile compatibility path and its restart-required behavior.
+
+Stored gateway credentials are encrypted at rest. Profile export/import uses a separate owner-supplied passphrase-protected envelope; malformed files and wrong passphrases fail closed. The ordinary Ryze portable export remains credential-free. Provider keys used upstream by FreeLLMAPI are not copied into Ryze memory, task logs, or ordinary exports. FreeLLMAPI's own encrypted provider-key database remains the upstream-key authority.
+
+This is a safe connection/profile bridge, not a claim that the FreeLLMAPI Windows runtime, installer, sidecar lifecycle manager, or native FreeLLMAPI provider-key management API has been bundled. Those are the next product-integration work items. Do not describe this commit as a complete FreeLLMAPI application merge.
+
+## Validation evidence
+
+The repository check passed, the full Vitest suite passed with 39 files and 173 tests, the focused encrypted-profile tests passed, the production build passed, and `git diff --check` passed. These are repository-level results. They are not target-Windows installer acceptance or proof that a bundled FreeLLMAPI sidecar starts, upgrades, backs up, or recovers correctly.
+
+## Next implementation boundary
+
+The next AI should first complete and test the managed FreeLLMAPI sidecar/Windows packaging boundary while preserving the separate FreeLLMAPI database. It should then add a narrow authenticated management bridge only if the exact upstream API and authentication contract can be verified. After that integration gate is accepted, continue Stage 3 work through the origin blueprint's controlled candidate → isolated test → owner approval → versioned promotion → rollback lifecycle. Do not enable unrestricted self-rewriting, arbitrary shell execution, broad file access, or live watchdog recovery as a shortcut.
 
 
 ---

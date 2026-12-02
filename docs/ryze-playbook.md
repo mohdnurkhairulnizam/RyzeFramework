@@ -2,8 +2,8 @@
 
 A simple user manual for installing, starting, using, verifying, and troubleshooting RyzeFramework. This is a living document and will be updated progressively as new features are completed.
 
-**Current revision:** `WP-1 protected skill registry design checkpoint — 29 November 2026`
-**Current stage:** Stage 1 is **PARTIAL — closed for sequencing, not complete**. Stage 2 is active/not complete: generated Markdown summary delivery is **PASS — owner-reported**, while the disposable Windows automatic-retention test remains open. Stage 3 is prepared at design level only. WP-1 is a bounded, disabled-by-default registry specification; it does not activate autonomous skill mutation, dynamic code loading, watchdogs, or production deployment. MemPalace remains optional/rebuildable and SQLite remains authoritative. Historical failures and earlier stale descriptions are retained below as chronology, not current status. Deletion affects active storage only, not prior backups, task logs, or Telegram copies.
+**Current revision:** `FreeLLMAPI owner-scoped profile merge checkpoint — 2 December 2026`
+**Current stage:** Stage 1 is **PARTIAL — closed for sequencing, not complete**. Stage 2 is **CLOSED WITH OWNER APPROVAL for the documented memory/identity signoff scope**. The FreeLLMAPI dashboard merge is an additive product-integration workstream and does not change the origin blueprint or claim Stage 3 completion. Stage 3 is incomplete: WP-1 is a bounded metadata/validation slice only, with no autonomous skill mutation, dynamic code loading, watchdog, or production deployment. MemPalace remains optional/rebuildable and SQLite remains authoritative. Historical failures and earlier stale descriptions are retained below as chronology, not current status. Deletion affects active storage only, not prior backups, task logs, or Telegram copies.
 
 Use these project documents this way:
 
@@ -34,7 +34,7 @@ RyzeFramework is currently a local Windows application with:
 
 A successful chat response is evidence of the text-chat path only. It is not evidence that Ryze can safely plan and execute arbitrary real-world operations.
 
-**Latest evidence and transition:** Stage 1 is **PARTIAL — closed for sequencing** at the owner's direction; completion criteria remain open and unchanged. The owner reports file receipt, text-only file feedback, return/opening of the existing file, and distinct generated Markdown summary delivery (**owner-reported PASS**). Automatic 30-day expiry still needs Windows verification. The retained 24 November 18:33 self-test remains unchanged with its own Gate 1/5/8 `NOT_RUN` and Gate 7 `WARN` results. Stage 2 and its evidence matrix remain active; Stage 3 design review is recorded separately.
+**Latest evidence and transition:** Stage 1 is **PARTIAL — closed for sequencing** at the owner's direction; completion criteria remain open and unchanged. The owner reports file receipt, text-only file feedback, return/opening of the existing file, and distinct generated Markdown summary delivery (**owner-reported PASS**). Automatic 30-day expiry still needs Windows verification. The retained 24 November 18:33 self-test remains unchanged with its own Gate 1/5/8 `NOT_RUN` and Gate 7 `WARN` results. Stage 2's approved memory/identity signoff scope is closed. The FreeLLMAPI profile merge is a separate additive product-integration workstream, and Stage 3 design review is recorded separately.
 
 ## 2. What is available now
 
@@ -154,7 +154,17 @@ Only perform this if a valid FreeLLMAPI gateway is available:
 
 Record the model ID and gateway/provider metadata separately if available. Never record the API key.
 
-### 3.6.1 Memory Vault and identity review
+### 3.6.1 FreeLLMAPI profiles and protected portability
+
+On a local Ryze build, open **Settings → OpenCode + FreeLLMAPI**. The profile panel supports multiple gateway connections. Enter a profile name, the FreeLLMAPI-compatible base URL, an optional model ID, and the API key, then select **Save and use profile**. Hosted gateways must use HTTPS. HTTP is accepted only for a loopback gateway such as `http://127.0.0.1:31415/v1`.
+
+Ryze lists saved profiles with the key masked. Select **Use** to make a saved profile the active OpenCode connection, or **Remove** to delete its Ryze profile record. Saving or selecting a profile updates the protected local configuration and managed OpenCode configuration; restart Ryze afterward so the OpenCode sidecar reloads the selected connection.
+
+To move Ryze gateway profiles to another installation, enter an owner-supplied passphrase of at least 12 characters and select **Export**. The downloaded JSON is an encrypted envelope, not a plaintext key file. On the destination installation, enter the same passphrase, select **Import**, and choose that JSON file. A wrong passphrase or modified file must be rejected. Never send the export file or passphrase in chat.
+
+This feature manages Ryze's gateway connections. It does not copy FreeLLMAPI's upstream provider keys into Ryze memory or ordinary Ryze portable exports. The FreeLLMAPI application and its encrypted provider-key database remain a separate boundary until a tested bundled sidecar/installer is delivered.
+
+### 3.6.2 Memory Vault and identity review
 
 Open **Memory Vault** to inspect owner-scoped records. The three main categories are **System**, **Experience**, and **Personal**. Experience records can use **Episodic**, **Semantic**, **Procedural**, **Preference**, or **Project** types. Each record displays classification, owner scope, provenance, version/status, and review information.
 
@@ -380,6 +390,8 @@ The following are not available in this revision:
 - New-summary Telegram attachment from a natural-language request (held for Stage 2 capability design; no live skill change authorized yet).
 - Target-Windows-verified automatic 30-day expiry (implementation exists; owner has separately verified earlier File Manifest deletion).
 - Automatic Windows background supervision after a computer restart.
+- A bundled FreeLLMAPI Windows runtime, installer, or sidecar lifecycle manager. The current dashboard profile bridge still requires a separately installed/running gateway.
+- Autonomous skill mutation, live skill promotion, independent crash recovery, or unrestricted self-rewriting.
 
 When these capabilities are added, their setup and test instructions will be added here. Do not enable an unfinished capability by editing configuration files or model instructions.
 
