@@ -11,6 +11,7 @@ import {
   ryzeOpenCodeSessions,
   ryzeSessions,
   ryzeSettings,
+  ryzeFreeLlmApiProfiles,
   ryzeSkills,
   ryzeTaskLogs,
   ryzeTasks,
@@ -37,6 +38,7 @@ import {
 } from "../shared/fileRetention";
 import { ensureStage2SchemaCompatibility } from "./stage2SchemaCompatibility";
 import { redactSkillRegistryRevision, type SkillRegistryRevision } from "./skillRegistry";
+import { encryptProfileExport, decryptProfileExport, encryptStoredApiKey, maskApiKey, profileView, decryptProfileSecret, validateProfileInput } from "./freeLlmApiProfiles";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _sqlite: Database.Database | null = null;
@@ -111,6 +113,59 @@ export async function ensureSettings(userId: number) {
   await db.insert(ryzeSettings).values({ userId }).onConflictDoUpdate({ target: ryzeSettings.userId, set: { updatedAt: new Date() } });
   const rows = await db.select().from(ryzeSettings).where(eq(ryzeSettings.userId, userId)).limit(1);
   return rows[0]!;
+}
+
+export async function listFreeLlmApiProfiles(userId: number) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeFreeLlmApiProfiles).where(eq(ryzeFreeLlmApiProfiles.userId, userId)).orderBy(asc(ryzeFreeLlmApiProfiles.createdAt));
+  return rows.map(profileView);
+}
+
+export async function saveFreeLlmApiProfile(userId: number, input: { id?: string; label: string; baseUrl: string; model: string; apiKey: string; selected?: boolean }) {
+  const db = await requireDb();
+  const normalized = validateProfileInput(input);
+  const id = input.id ?? `freellmapi_${nanoid(16)}`;
+  const values = { id, userId, label: normalized.label, baseUrl: normalized.baseUrl, model: normalized.model, encryptedApiKey: encryptStoredApiKey(normalized.apiKey), apiKeyMask: maskApiKey(normalized.apiKey), selected: Boolean(input.selected), updatedAt: new Date() };
+  await db.transaction(async tx => {
+    if (input.selected) await tx.update(ryzeFreeLlmApiProfiles).set({ selected: false, updatedAt: new Date() }).where(eq(ryzeFreeLlmApiProfiles.userId, userId));
+    await tx.insert(ryzeFreeLlmApiProfiles).values({ ...values, createdAt: new Date() }).onConflictDoUpdate({ target: ryzeFreeLlmApiProfiles.id, set: { label: values.label, baseUrl: values.baseUrl, model: values.model, encryptedApiKey: values.encryptedApiKey, apiKeyMask: values.apiKeyMask, selected: values.selected, updatedAt: values.updatedAt } });
+  });
+  const [row] = await db.select().from(ryzeFreeLlmApiProfiles).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id))).limit(1);
+  return row ? profileView(row) : null;
+}
+
+export async function selectFreeLlmApiProfile(userId: number, id: string) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeFreeLlmApiProfiles).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id))).limit(1);
+  if (!row) throw new Error("FreeLLMAPI profile not found.");
+  await db.transaction(async tx => {
+    await tx.update(ryzeFreeLlmApiProfiles).set({ selected: false, updatedAt: new Date() }).where(eq(ryzeFreeLlmApiProfiles.userId, userId));
+    await tx.update(ryzeFreeLlmApiProfiles).set({ selected: true, updatedAt: new Date() }).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id)));
+  });
+  return { ...profileView(row), apiKey: decryptProfileSecret(row.encryptedApiKey) };
+}
+
+export async function deleteFreeLlmApiProfile(userId: number, id: string) {
+  const db = await requireDb();
+  const result = await db.delete(ryzeFreeLlmApiProfiles).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id)));
+  return result.changes > 0;
+}
+
+export async function exportFreeLlmApiProfiles(userId: number, passphrase: string) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeFreeLlmApiProfiles).where(eq(ryzeFreeLlmApiProfiles.userId, userId));
+  return encryptProfileExport(rows, passphrase);
+}
+
+export async function importFreeLlmApiProfiles(userId: number, serialized: string, passphrase: string) {
+  const payload = decryptProfileExport(serialized, passphrase);
+  let imported = 0;
+  for (const profile of payload.profiles) {
+    if (!profile || typeof profile.label !== "string" || typeof profile.baseUrl !== "string" || typeof profile.model !== "string" || typeof profile.apiKey !== "string" || profile.apiKey.length < 8) throw new Error("The export contains an invalid provider profile.");
+    await saveFreeLlmApiProfile(userId, { label: profile.label, baseUrl: profile.baseUrl, model: profile.model, apiKey: profile.apiKey, selected: Boolean(profile.selected) });
+    imported++;
+  }
+  return { imported, profiles: await listFreeLlmApiProfiles(userId) };
 }
 
 function hashTelegramCode(code: string) {

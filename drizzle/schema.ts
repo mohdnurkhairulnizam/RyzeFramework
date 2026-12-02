@@ -3,6 +3,7 @@ import {
   integer,
   sqliteTable,
   text,
+  index,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
@@ -250,6 +251,22 @@ export const ryzeSettings = sqliteTable("ryze_settings", {
   telegramEnabled: integer("telegramEnabled", { mode: "boolean" }).default(false).notNull(),
   updatedAt: timestampMs("updatedAt"),
 });
+
+export const ryzeFreeLlmApiProfiles = sqliteTable("ryze_freellmapi_profiles", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  baseUrl: text("baseUrl").notNull(),
+  model: text("model").notNull(),
+  encryptedApiKey: text("encryptedApiKey").notNull(),
+  apiKeyMask: text("apiKeyMask").notNull(),
+  selected: integer("selected", { mode: "boolean" }).default(false).notNull(),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_freellmapi_profiles_owner_label_uq").on(table.userId, table.label),
+  index("ryze_freellmapi_profiles_owner_idx").on(table.userId, table.updatedAt),
+]);
 
 export const ryzeWorkers = sqliteTable("ryze_workers", {
   id: text("id").primaryKey(),

@@ -71,6 +71,13 @@
       "when": 1795836600000,
       "tag": "0009_owner_correction_bridge",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": 7,
+      "when": 1795838400000,
+      "tag": "0010_freellmapi_profiles",
+      "breakpoints": true
     }
   ]
 }

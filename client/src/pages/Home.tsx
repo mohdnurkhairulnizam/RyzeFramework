@@ -205,6 +205,12 @@ export default function Home() {
     },
     onError: mutationError => toast.error(mutationError.message),
   });
+  const freeLlmApiProfiles = trpc.ryze.freeLlmApiProfiles.useQuery(undefined, { enabled: localBuild && isAuthenticated });
+  const saveFreeLlmApiProfile = trpc.ryze.saveFreeLlmApiProfile.useMutation({ onSuccess: async () => { await freeLlmApiProfiles.refetch(); toast.success("FreeLLMAPI profile saved."); }, onError: error => toast.error(error.message) });
+  const selectFreeLlmApiProfile = trpc.ryze.selectFreeLlmApiProfile.useMutation({ onSuccess: async result => { await Promise.all([freeLlmApiProfiles.refetch(), integrationStatus.refetch()]); toast.success(result.message); }, onError: error => toast.error(error.message) });
+  const deleteFreeLlmApiProfile = trpc.ryze.deleteFreeLlmApiProfile.useMutation({ onSuccess: async () => { await freeLlmApiProfiles.refetch(); toast.success("FreeLLMAPI profile removed."); }, onError: error => toast.error(error.message) });
+  const exportFreeLlmApiProfiles = trpc.ryze.exportFreeLlmApiProfiles.useMutation({ onError: error => toast.error(error.message) });
+  const importFreeLlmApiProfiles = trpc.ryze.importFreeLlmApiProfiles.useMutation({ onSuccess: async result => { await freeLlmApiProfiles.refetch(); toast.success(`Imported ${result.imported} profile${result.imported === 1 ? "" : "s"}.`); }, onError: error => toast.error(error.message) });
   const chatConfigured = Boolean(
     integrationStatus.data &&
       integrationStatus.data.freeLlmApi !== "not_configured"
@@ -693,6 +699,17 @@ export default function Home() {
               integrationStatus={integrationStatus.data}
               configureFreeLlmApi={input => configureFreeLlmApi.mutate(input)}
               configuringFreeLlmApi={configureFreeLlmApi.isPending}
+              profiles={freeLlmApiProfiles.data ?? []}
+              saveProfile={input => saveFreeLlmApiProfile.mutate(input)}
+              savingProfile={saveFreeLlmApiProfile.isPending}
+              selectProfile={id => selectFreeLlmApiProfile.mutate({ id })}
+              deleteProfile={id => deleteFreeLlmApiProfile.mutate({ id })}
+              exportProfiles={async passphrase => {
+                const serialized = await exportFreeLlmApiProfiles.mutateAsync({ passphrase });
+                const url = URL.createObjectURL(new Blob([serialized], { type: "application/json" }));
+                const anchor = document.createElement("a"); anchor.href = url; anchor.download = "ryze-freellmapi-profiles.json"; anchor.click(); URL.revokeObjectURL(url);
+              }}
+              importProfiles={input => importFreeLlmApiProfiles.mutate(input)}
           telegramControl={telegramControl.data}
           telegramBridge={telegramBridge.data}
           saveTelegramAccount={input => saveTelegramAccount.mutate(input)}
@@ -794,16 +811,33 @@ function IntegrationStatusBanner({
 
 function IntegrationSettingsCard({
   status,
-  configure,
-  saving,
+  configure: _configure,
+  saving: _saving,
+  profiles,
+  saveProfile,
+  savingProfile,
+  selectProfile,
+  deleteProfile,
+  exportProfiles,
+  importProfiles,
 }: {
   status?: { openCode: string; freeLlmApi: string; chatReady: boolean };
   configure: (input: { baseUrl: string; model: string; apiKey: string }) => void;
   saving: boolean;
+  profiles: Array<{ id: string; label: string; baseUrl: string; model: string; apiKeyMask: string; selected: boolean }>;
+  saveProfile: (input: { label: string; baseUrl: string; model: string; apiKey: string; selected: boolean }) => void;
+  savingProfile: boolean;
+  selectProfile: (id: string) => void;
+  deleteProfile: (id: string) => void;
+  exportProfiles: (passphrase: string) => Promise<void>;
+  importProfiles: (input: { serialized: string; passphrase: string }) => void;
 }) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [label, setLabel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [passphrase, setPassphrase] = useState("");
   const gateway =
     status?.freeLlmApi === "connected"
       ? "Connected"
@@ -831,24 +865,34 @@ function IntegrationSettingsCard({
           FreeLLMAPI: <span className="text-slate-200">{gateway}</span>
         </p>
       </div>
+      <div className="mt-4 space-y-2">
+        {profiles.map(profile => <div key={profile.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-black/10 px-3 py-3 text-xs">
+          <div><p className="font-semibold text-slate-200">{profile.label} {profile.selected ? <span className="ml-2 text-emerald-300">active</span> : null}</p><p className="mt-1 text-slate-500">{profile.baseUrl} · {profile.model || "automatic model"} · {profile.apiKeyMask}</p></div>
+          <div className="flex gap-2"><Button type="button" variant="outline" disabled={profile.selected} onClick={() => selectProfile(profile.id)} className="border-white/10 text-slate-200">Use</Button><Button type="button" variant="outline" onClick={() => deleteProfile(profile.id)} className="border-rose-300/20 text-rose-200">Remove</Button></div>
+        </div>)}
+        {!profiles.length ? <p className="rounded-xl border border-dashed border-white/10 px-3 py-3 text-xs text-slate-500">No saved profiles yet. Add the gateway connection used by this Ryze installation.</p> : null}
+      </div>
       <form
         className="mt-4 space-y-3"
         onSubmit={event => {
           event.preventDefault();
-          configure({ baseUrl, model, apiKey });
+          saveProfile({ label: label || "FreeLLMAPI profile", baseUrl, model, apiKey, selected: true });
           setApiKey("");
         }}
       >
+        <Input value={label} onChange={event => setLabel(event.target.value)} placeholder="Profile name, e.g. Local gateway" aria-label="FreeLLMAPI profile name" />
         <Input value={baseUrl} onChange={event => setBaseUrl(event.target.value)} placeholder="https://gateway.example/v1" aria-label="FreeLLMAPI base URL" required />
         <Input value={model} onChange={event => setModel(event.target.value)} placeholder="Optional model ID — leave blank for automatic selection" aria-label="FreeLLMAPI model ID (optional)" />
         <Input value={apiKey} onChange={event => setApiKey(event.target.value)} placeholder="API key (write-only)" aria-label="FreeLLMAPI API key" type="password" minLength={8} maxLength={512} required autoComplete="new-password" />
-        <Button type="submit" disabled={saving} className="w-full rounded-xl bg-cyan-500 text-slate-950 hover:bg-cyan-400">
-          {saving ? <Loader2 className="mr-2 size-4 animate-spin" /> : <KeyRound className="mr-2 size-4" />}
-          Save FreeLLMAPI settings
+        <Button type="submit" disabled={_saving || savingProfile} className="w-full rounded-xl bg-cyan-500 text-slate-950 hover:bg-cyan-400">
+          {_saving || savingProfile ? <Loader2 className="mr-2 size-4 animate-spin" /> : <KeyRound className="mr-2 size-4" />}
+          Save and use profile
         </Button>
       </form>
+      <div className="mt-4 grid gap-2 sm:grid-cols-2"><Input value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Export/import passphrase (12+ chars)" type="password" /><div className="flex gap-2"><Button type="button" disabled={passphrase.length < 12} onClick={() => void exportProfiles(passphrase)} className="flex-1 bg-white/[0.08] text-slate-100">Export</Button><Button type="button" disabled={passphrase.length < 12} onClick={() => fileInput.current?.click()} className="flex-1 bg-white/[0.08] text-slate-100">Import</Button></div></div>
+      <input ref={fileInput} type="file" accept="application/json,.json" className="hidden" onChange={async event => { const file = event.target.files?.[0]; if (!file) return; importProfiles({ serialized: await file.text(), passphrase }); event.target.value = ""; }} />
       <p className="mt-3 text-xs leading-5 text-slate-400">
-        Use HTTPS for hosted gateways. The model ID is optional: leave it blank to let FreeLLMAPI choose its available/best model. The key is write-only, saved in the protected local configuration, and never returned to this dashboard. Restart Ryze after saving so the OpenCode sidecar reloads the managed bounded-tool configuration.
+        Profiles are owner-scoped and show only masked keys. Ryze encrypts the stored gateway credential; the export is separately encrypted with your passphrase. Upstream provider keys managed by FreeLLMAPI remain in FreeLLMAPI’s own encrypted database and are not copied into Ryze memory or ordinary dashboard exports. Restart Ryze after saving so OpenCode reloads the selected profile.
       </p>
     </section>
   );
@@ -1482,6 +1526,13 @@ function SettingsView({
   privateRestoreRunning,
   configureFreeLlmApi,
   configuringFreeLlmApi,
+  profiles,
+  saveProfile,
+  savingProfile,
+  selectProfile,
+  deleteProfile,
+  exportProfiles,
+  importProfiles,
 }: {
   localBuild: boolean;
   integrationStatus?: {
@@ -1542,6 +1593,13 @@ function SettingsView({
   privateRestoreRunning: boolean;
   configureFreeLlmApi: (input: { baseUrl: string; model: string; apiKey: string }) => void;
   configuringFreeLlmApi: boolean;
+  profiles: Array<{ id: string; label: string; baseUrl: string; model: string; apiKeyMask: string; selected: boolean }>;
+  saveProfile: (input: { label: string; baseUrl: string; model: string; apiKey: string; selected: boolean }) => void;
+  savingProfile: boolean;
+  selectProfile: (id: string) => void;
+  deleteProfile: (id: string) => void;
+  exportProfiles: (passphrase: string) => Promise<void>;
+  importProfiles: (input: { serialized: string; passphrase: string }) => void;
 }) {
   return (
     <div className="mx-auto max-w-7xl">
@@ -1640,6 +1698,13 @@ function SettingsView({
               status={integrationStatus}
               configure={configureFreeLlmApi}
               saving={configuringFreeLlmApi}
+              profiles={profiles}
+              saveProfile={saveProfile}
+              savingProfile={savingProfile}
+              selectProfile={selectProfile}
+              deleteProfile={deleteProfile}
+              exportProfiles={exportProfiles}
+              importProfiles={importProfiles}
             />
           ) : null}
           {localBuild ? (

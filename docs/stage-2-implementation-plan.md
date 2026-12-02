@@ -247,6 +247,14 @@ This checkpoint is repository-level implementation evidence, not new target-Wind
 [10]: https://github.com/SWE-agent/SWE-agent "SWE-agent repository"
 [11]: https://github.com/SWE-agent/mini-swe-agent "mini-SWE-agent repository"
 [12]: https://playwright.dev/docs/auth "Playwright authentication and browser contexts"
+
+### FreeLLMAPI product-level merge checkpoint — 2 December 2026
+
+The owner-approved dashboard integration is implemented as an additive owner-scoped profile registry. Ryze stores gateway metadata and an encrypted-at-rest gateway credential envelope in a dedicated `ryze_freellmapi_profiles` table. The dashboard lists multiple profiles with masked credentials and supports adding, selecting, and removing profiles. Selecting a profile continues to use the existing protected local `.env` and managed OpenCode configuration path, so the previous single-profile configuration remains compatible.
+
+Ryze also provides a separate passphrase-protected profile export/import envelope. The export is not plaintext JSON: the profile payload is encrypted with an owner-supplied passphrase, wrong-passphrase and malformed-export cases fail closed, and ordinary Ryze dashboard export remains credential-free. Upstream provider keys remain outside this table and are not copied into Ryze memory, task logs, or general exports; when a managed FreeLLMAPI sidecar is bundled, its own encrypted provider-key database remains the upstream-key authority.
+
+This checkpoint is repository-level implementation evidence. It does not claim that the FreeLLMAPI Windows runtime, installer packaging, sidecar lifecycle manager, or native FreeLLMAPI dashboard management API has been bundled. Those remain separate packaging and integration work. The current implementation is therefore a safe profile/connection bridge: it manages the gateway connections Ryze uses and provides protected portability, while FreeLLMAPI continues to manage provider-key routing and upstream credentials in its own boundary.
 [13]: https://playwright.dev/docs/test-use-options "Playwright browser context configuration"
 [14]: https://github.com/browser-use/browser-use "Browser Use repository"
 [15]: https://docs.github.com/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens "GitHub fine-grained token permissions"

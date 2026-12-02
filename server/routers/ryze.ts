@@ -32,6 +32,12 @@ import {
   listSkillRegistryRevisions,
   getSkillRegistryRevision,
   getSessionTaskHistory,
+  listFreeLlmApiProfiles,
+  saveFreeLlmApiProfile,
+  selectFreeLlmApiProfile,
+  deleteFreeLlmApiProfile,
+  exportFreeLlmApiProfiles,
+  importFreeLlmApiProfiles,
 } from "../db";
 import { storagePut } from "../storage";
 import { deleteUserFile } from "../fileRetention";
@@ -381,6 +387,43 @@ export const ryzeRouter = router({
           message: error instanceof Error ? error.message : "FreeLLMAPI settings could not be saved.",
         });
       }
+    }),
+  freeLlmApiProfiles: protectedProcedure.query(({ ctx }) => listFreeLlmApiProfiles(ctx.user.id)),
+  saveFreeLlmApiProfile: protectedProcedure
+    .input(z.object({ id: z.string().regex(/^freellmapi_[A-Za-z0-9_-]{16}$/).optional(), label: z.string().trim().min(1).max(80), baseUrl: z.string().trim().min(1).max(512), model: z.string().trim().max(256).default(""), apiKey: z.string().trim().min(8).max(512), selected: z.boolean().default(false) }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        if (input.selected) configureFreeLlmApi({ baseUrl: input.baseUrl, model: input.model, apiKey: input.apiKey });
+        const saved = await saveFreeLlmApiProfile(ctx.user.id, input);
+        return saved;
+      } catch (error) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "FreeLLMAPI profile could not be saved." });
+      }
+    }),
+  selectFreeLlmApiProfile: protectedProcedure
+    .input(z.object({ id: z.string().regex(/^freellmapi_[A-Za-z0-9_-]{16}$/) }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        const profile = await selectFreeLlmApiProfile(ctx.user.id, input.id);
+        return { ...configureFreeLlmApi({ baseUrl: profile.baseUrl, model: profile.model, apiKey: profile.apiKey }), profile: { ...profile, apiKey: undefined } };
+      } catch (error) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "FreeLLMAPI profile could not be selected." });
+      }
+    }),
+  deleteFreeLlmApiProfile: protectedProcedure
+    .input(z.object({ id: z.string().regex(/^freellmapi_[A-Za-z0-9_-]{16}$/) }))
+    .mutation(({ ctx, input }) => deleteFreeLlmApiProfile(ctx.user.id, input.id)),
+  exportFreeLlmApiProfiles: protectedProcedure
+    .input(z.object({ passphrase: z.string().min(12).max(256) }))
+    .mutation(({ ctx, input }) => {
+      try { return exportFreeLlmApiProfiles(ctx.user.id, input.passphrase); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "FreeLLMAPI profiles could not be exported." }); }
+    }),
+  importFreeLlmApiProfiles: protectedProcedure
+    .input(z.object({ serialized: z.string().min(40).max(2_000_000), passphrase: z.string().min(12).max(256) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await importFreeLlmApiProfiles(ctx.user.id, input.serialized, input.passphrase); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "FreeLLMAPI profiles could not be imported." }); }
     }),
   telegramBridgeStatus: protectedProcedure.query(() => getTelegramBridgeStatus()),
   configureTelegramBridge: protectedProcedure
