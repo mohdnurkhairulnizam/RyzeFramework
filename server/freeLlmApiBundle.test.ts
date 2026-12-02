@@ -1,0 +1,54 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+type RuntimeManifest = {
+  format: string;
+  product: string;
+  version: string;
+  upstreamRepository: string;
+  upstreamCommit: string;
+  archive: string;
+  archiveSha256: string;
+  license: string;
+  defaultHost: string;
+  defaultPort: number;
+  healthPath: string;
+};
+
+const repositoryRoot = path.resolve(import.meta.dirname, "..");
+const manifestPath = path.join(repositoryRoot, "vendor", "freellmapi", "runtime-manifest.json");
+const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as RuntimeManifest;
+const archivePath = path.join(repositoryRoot, "vendor", "freellmapi", manifest.archive);
+
+describe("bundled FreeLLMAPI runtime boundary", () => {
+  it("pins a source payload to a reviewed upstream revision", () => {
+    expect(manifest).toMatchObject({
+      format: "ryze-freellmapi-runtime-v1",
+      product: "FreeLLMAPI",
+      version: "0.9.9",
+      upstreamRepository: "https://github.com/tashfeenahmed/freellmapi",
+      license: "MIT",
+      defaultHost: "127.0.0.1",
+      defaultPort: 31415,
+      healthPath: "/v1/models",
+    });
+    expect(manifest.upstreamCommit).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it("matches the checked-in archive checksum and contains the upstream license", () => {
+    expect(existsSync(archivePath)).toBe(true);
+    const archive = readFileSync(archivePath);
+    expect(createHash("sha256").update(archive).digest("hex")).toBe(manifest.archiveSha256);
+    const files = execFileSync("tar", ["-tzf", archivePath], { encoding: "utf8" });
+    expect(files.split(/\r?\n/).some(file => /(^|\/)LICENSE$/.test(file))).toBe(true);
+  });
+
+  it("keeps provider keys outside the Ryze bundle contract", () => {
+    const serializedManifest = readFileSync(manifestPath, "utf8");
+    expect(serializedManifest).not.toMatch(/api[_-]?key|ENCRYPTION_KEY|freeapi\.db/i);
+    expect(manifest.databaseBoundary).toMatch(/separate|FreeLLMAPI/i);
+  });
+});

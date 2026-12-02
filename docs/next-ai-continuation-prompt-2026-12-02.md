@@ -74,7 +74,7 @@ The latest FreeLLMAPI merge added:
 - Ordinary Ryze portable exports remain credential-free.
 - Focused encryption tests, full test suite, TypeScript check, production build, and diff check passing at the time of the checkpoint.
 
-Important boundary: this does **not** mean that the FreeLLMAPI Windows runtime, installer, sidecar lifecycle manager, or native FreeLLMAPI provider-key management API is bundled. The current implementation is a Ryze gateway connection/profile bridge. FreeLLMAPI's own encrypted provider-key SQLite database remains the upstream provider-key authority and must remain separate from Ryze SQLite, Ryze memory, task logs, and ordinary exports.
+The FreeLLMAPI Windows runtime and sidecar lifecycle boundary are now bundled at the source-payload level: the pinned `v0.9.9` archive is verified and built by the Windows installer, and the sidecar manager handles install/verify/start/stop/health/restart/backup/restore/rollback. Native Ryze provider-key management API is still not exposed; FreeLLMAPI's own encrypted provider-key SQLite database remains the upstream provider-key authority and must remain separate from Ryze SQLite, Ryze memory, task logs, and ordinary exports.
 
 ## Immediate next implementation objective
 
@@ -114,3 +114,12 @@ At the end of the next task, report:
 4. Tests run and their scopes.
 5. Any Windows-only acceptance still required.
 6. Whether Stage 1, Stage 2, Stage 3, or Stage 4 status changed. Do not silently promote a stage.
+
+
+## Sidecar implementation checkpoint
+
+The FreeLLMAPI product-level merge now includes a pinned `v0.9.9` source payload at `vendor/freellmapi/freellmapi-v0.9.9.tar.gz` and `vendor/freellmapi/runtime-manifest.json`. The recorded upstream commit is `1edb8d56f8b9e0361e8c75987591794a3dd028d5`, and the archive SHA-256 is `aedcda4cbf45b4b6ecc0c4a8166cb576e8079186acef549e7fde9d740e54dc75`. `scripts/windows/Manage-FreeLLMAPI.ps1` implements the managed sidecar boundary: verify, install, start, stop, restart, health, status, backup, restore, and rollback. `Install-Ryze.ps1` installs it on first run; `Update-Ryze.ps1` version-updates it; `Start-Ryze.ps1` and `Stop-Ryze.ps1` manage it beside OpenCode. `Install-FreeLLMAPI.cmd` and `Manage-FreeLLMAPI.cmd` are direct Windows entry points.
+
+The sidecar uses a separate `%LOCALAPPDATA%\RyzeFramework\freellmapi-sidecar` data root, loopback `127.0.0.1:31415`, its own protected encryption key, and FreeLLMAPI's own encrypted provider-key SQLite database. Never copy that database into Ryze SQLite, memory, prompts, ordinary exports, or source packages beyond the pinned clean payload. Native Ryze provider-key CRUD remains intentionally unimplemented; the FreeLLMAPI local dashboard is the provider-key management surface until its API authentication contract is reviewed.
+
+Before claiming this work complete, run the package on target Windows and retain separate evidence for dependency install/build, first-run provider-key setup, `/v1/models` health, Ryze unified-key configuration, stop/start, protected backup/restore, failed-health handling, update preservation, and previous-version rollback. Repository tests currently include `server/freeLlmApiBundle.test.ts`; Linux validation cannot substitute for Windows acceptance. Do not change Stage 1, Stage 2, Stage 3, or Stage 4 status based only on this package work.

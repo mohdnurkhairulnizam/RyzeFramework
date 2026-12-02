@@ -260,3 +260,8 @@ This checkpoint is repository-level implementation evidence. It does not claim t
 [15]: https://docs.github.com/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens "GitHub fine-grained token permissions"
 [16]: https://docs.github.com/en/apps/creating-github-apps/registering-github-app/choosing-permissions-for-a-github-app "GitHub App permissions"
 [17]: https://github.com/github/github-mcp-server "Official GitHub MCP Server"
+
+
+## FreeLLMAPI packaging status override — 2 December 2026
+
+The older packaging checkpoint above predates the current sidecar implementation. The repository now contains a pinned FreeLLMAPI `v0.9.9` source payload, a SHA-256 manifest, and a Windows lifecycle manager with install/verify/start/stop/health/restart/backup/restore/rollback. This remains an additive product-integration workstream and does not change Stage 2 authority: Ryze SQLite remains canonical, while FreeLLMAPI owns its separate encrypted provider-key database. Target-Windows installation and lifecycle acceptance is still required before describing the sidecar as operationally accepted. Native Ryze provider-key CRUD remains intentionally deferred pending a verified upstream management API contract.

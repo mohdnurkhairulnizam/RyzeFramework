@@ -121,8 +121,13 @@ Write-Host 'Checking and preparing the Python/MemPalace dependency runtime. SQLi
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Install-MemPalaceRuntime.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Python/MemPalace dependency setup failed. Resolve the dependency issue and rerun the installer.' }
 
+Write-Host 'Installing the pinned FreeLLMAPI Windows sidecar. Provider keys remain inside FreeLLMAPI and are not copied into Ryze.'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1') -Action Install -InstallDirectory $InstallDirectory
+if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI sidecar setup failed. Resolve the dependency or package issue and rerun the installer.' }
+
 Write-Host ''
 Write-Host 'Ryze local installation is prepared.' -ForegroundColor Green
 Write-Host "Start it with: $InstallDirectory\scripts\windows\Start-Ryze.cmd"
-Write-Host 'Ryze uses local SQLite and files. Configure optional FreeLLMAPI text chat with Configure-FreeLLMAPI.cmd.'
+Write-Host 'Ryze uses local SQLite and files. The pinned FreeLLMAPI runtime is installed as a separate localhost sidecar.'
+Write-Host 'Open FreeLLMAPI on its local dashboard to configure provider keys, then add its unified gateway key in Ryze Settings.'
 Write-Host 'Optional Telegram private-chat replies and source-bound file transfer are supported; verify the new file workflow on target Windows before relying on it.' -ForegroundColor Yellow

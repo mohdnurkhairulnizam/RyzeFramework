@@ -145,13 +145,13 @@ The reviewed source of truth is GitHub repository `mohdnurkhairulnizam/RyzeFrame
 
 ## Implemented architecture and boundaries
 
-The application is TypeScript/React/Node with Vite, Express, tRPC, SQLite through better-sqlite3, Drizzle migrations, Vitest, and an optional Python Telethon worker. The Windows deployment is localhost-only and uses PowerShell 5.1, `.cmd` launchers, robocopy, local SQLite, an OpenCode CLI sidecar, and a separately installed FreeLLMAPI desktop gateway.
+The application is TypeScript/React/Node with Vite, Express, tRPC, SQLite through better-sqlite3, Drizzle migrations, Vitest, and an optional Python Telethon worker. The Windows deployment is localhost-only and uses PowerShell 5.1, `.cmd` launchers, robocopy, local SQLite, an OpenCode CLI sidecar, and the pinned FreeLLMAPI source bundled as a separately managed localhost sidecar.
 
 The dashboard owns local authentication, task lifecycle, memory/identity governance, file metadata, export and restore queues, worker control, and diagnostic evidence. The model provider does not receive permission to mutate System Memory, identity, credentials, or arbitrary files. OpenCode is configured chat-only with deny-all tools. Safe allowlisted actions, worker commands, and owner-confirmed memory operations are separate server-side routes.
 
 ## OpenCode, FreeLLMAPI, and Telegram
 
-FreeLLMAPI is OpenAI-compatible at a loopback URL such as `http://127.0.0.1:31415/v1`. Its gateway is not bundled as a service by the Ryze installer; a fresh machine needs FreeLLMAPI installed/configured separately. OpenCode CLI is installed by the Ryze package and managed by the Windows startup path.
+FreeLLMAPI is OpenAI-compatible at a loopback URL such as `http://127.0.0.1:31415/v1`. The pinned v0.9.9 source payload, manifest, installer hook, and lifecycle manager are bundled by the Ryze package; installation/build and target-Windows acceptance still require validation on Windows. Its encrypted provider-key database remains separate and authoritative inside the sidecar. OpenCode CLI is installed by the Ryze package and managed by the Windows startup path.
 
 The model selector is optional. A blank dashboard model field is valid and delegates selection to FreeLLMAPI. `ensure-opencode-config.mjs` writes the provider model ID `auto`; `server/openCode.ts` preserves the `freellmapi/selected` route whenever URL and key are configured, even when the configured model is blank. This fixed the startup regression that incorrectly required an explicit model.
 
@@ -281,3 +281,12 @@ The owner approved Stage 2 closure for the documented signoff scope and a separa
 Current stage separation: Stage 1 is **PARTIAL — closed for sequencing, not complete**; Stage 2 is **CLOSED WITH OWNER APPROVAL** for the signoff scope; Stage 3 is **INCOMPLETE**, with WP1–WP3 limited to their bounded scopes and WP4 watchdog acceptance not established; Stage 4 is **NOT IMPLEMENTED / DESIGN ONLY**. The WP-4 Fix5 functional heartbeat/IPC review PASS is distinct from the raw JSON's INVALID high-load comparison and from Ryze crash recovery.
 
 OpenCode remains chat-only/deny-all in the current implementation. The owner has authorized work to enable arbitrary tools, but this capability is not yet active. It is a separate upcoming track that must preserve the origin blueprint's permission checks outside model reasoning, owner approval for higher-risk operations, validation, and audit trail.
+
+
+## FreeLLMAPI sidecar implementation checkpoint — 2 December 2026
+
+The product-level merge now includes a pinned FreeLLMAPI `v0.9.9` source payload under `vendor/freellmapi/freellmapi-v0.9.9.tar.gz`, with upstream commit and SHA-256 recorded in `vendor/freellmapi/runtime-manifest.json`. The upstream MIT license is retained inside the source payload. The installer builds the pinned FreeLLMAPI server locally on Windows rather than shipping `node_modules`, live databases, provider keys, or owner credentials.
+
+`Manage-FreeLLMAPI.ps1` defines the protected sidecar lifecycle boundary: checksum verification, Node-version validation, versioned install, previous-version preservation, start, stop, restart, loopback health, status, rollback, protected sidecar backup, and restore. The sidecar is kept beside Ryze under `%LOCALAPPDATA%\RyzeFramework\freellmapi-sidecar`, listens on `127.0.0.1:31415`, and owns its own encrypted `freeapi.db`. Ryze does not query or copy FreeLLMAPI provider keys. `Install-Ryze.ps1` installs the sidecar on a fresh package, `Update-Ryze.ps1` performs a versioned sidecar update while preserving existing data, and the Ryze start/stop scripts manage the sidecar process with OpenCode.
+
+This is an additive product-integration workstream. It does not change the origin blueprint, promote MemPalace, enable arbitrary OpenCode tools, or claim Stage 1 or Stage 3 completion. The Windows acceptance boundary still requires a real target-Windows run: dependency installation, FreeLLMAPI first-run dashboard/provider-key setup, `/v1/models` health, Ryze unified-key configuration, restart/stop, sidecar backup/restore, failed-health handling, and rollback from a disposable installation. Native Ryze procedures for FreeLLMAPI upstream provider-key CRUD remain intentionally unimplemented because the verified upstream management contract and authentication boundary have not been safely exposed; use the bundled FreeLLMAPI local dashboard for provider-key management.

@@ -54,6 +54,14 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the managed OpenCode configuration.' }
 } finally { Pop-Location }
 
+$sidecarManager = Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1'
+$sidecarManifest = Join-Path $InstallDirectory 'vendor\freellmapi\runtime-manifest.json'
+if (Test-Path -LiteralPath $sidecarManager -PathType Leaf -and Test-Path -LiteralPath $sidecarManifest -PathType Leaf) {
+  Write-Host 'Starting the managed FreeLLMAPI localhost sidecar.'
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Start -InstallDirectory $InstallDirectory
+  if ($LASTEXITCODE -ne 0) { throw 'The managed FreeLLMAPI sidecar could not be started. Review freellmapi-error.log before starting OpenCode.' }
+}
+
 $openCodePassword = Read-DotEnvValue 'RYZE_OPENCODE_SERVER_PASSWORD'
 if ($openCodePassword -notmatch '^[a-f0-9]{64}$') { throw 'The protected OpenCode server password is missing or invalid. Preserve the local data and .env before repairing the installation.' }
 $freeLlmApiKey = Read-DotEnvValue 'RYZE_FREELLMAPI_API_KEY'
@@ -119,6 +127,7 @@ if (-not $ready) {
 Start-Process 'http://127.0.0.1:3777/'
 Write-Host "Ryze dashboard: http://127.0.0.1:$Port/"
 Write-Host "OpenCode API: http://127.0.0.1:$OpenCodePort/ (loopback only; authenticated)."
+if (Test-Path -LiteralPath $sidecarManifest -PathType Leaf) { Write-Host 'FreeLLMAPI sidecar: http://127.0.0.1:31415/ (loopback only; configure provider keys in its local dashboard).' }
 if ([string]::IsNullOrWhiteSpace($freeLlmApiKey)) {
   Write-Host 'AI chat is not configured yet. Run Configure-FreeLLMAPI.cmd from the installed folder.' -ForegroundColor Yellow
 } else {

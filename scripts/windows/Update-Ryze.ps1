@@ -101,7 +101,15 @@ Write-Host 'Checking and preparing the Python/MemPalace dependency runtime. Exis
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Install-MemPalaceRuntime.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Python/MemPalace dependency setup failed. Resolve the dependency issue and rerun the updater.' }
 
+if (Test-Path -LiteralPath (Join-Path $InstallDirectory 'vendor\freellmapi\runtime-manifest.json')) {
+  Write-Host 'Updating the pinned FreeLLMAPI Windows sidecar. Existing provider-key data remains in its separate encrypted database.'
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1') -Action Install -InstallDirectory $InstallDirectory
+  if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI sidecar update failed. Existing Ryze configuration and data were preserved.' }
+} else {
+  Write-Host 'This update package does not include the FreeLLMAPI sidecar payload; the existing gateway configuration was preserved.' -ForegroundColor Yellow
+}
+
 Write-Host ''
 Write-Host 'Ryze has been updated. Your existing configuration and local data were preserved.' -ForegroundColor Green
 Write-Host "Start it with: $InstallDirectory\Start-Ryze.cmd"
-Write-Host 'If FreeLLMAPI is already configured, its key and settings remain local and unchanged.'
+Write-Host 'If FreeLLMAPI was already configured, its upstream provider-key database remains separate and unchanged.'
