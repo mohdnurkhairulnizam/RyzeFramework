@@ -49,6 +49,20 @@ describe("local SQLite and file storage", () => {
     expect(dashboard.tasks[0]?.createdAt).toBeInstanceOf(Date);
   });
 
+  it("creates multiple unnamed sessions without violating the per-owner name constraint", async () => {
+    const owner = await db.getUserByOpenId("ryze-test-owner");
+    expect(owner).toBeTruthy();
+    const first = await db.createSession(owner!.id);
+    const second = await db.createSession(owner!.id);
+    const third = await db.createSession(owner!.id);
+    expect([first.name, second.name, third.name]).toEqual([
+      "New sandbox chat",
+      "New sandbox chat 2",
+      "New sandbox chat 3",
+    ]);
+    expect(new Set([first.id, second.id, third.id]).size).toBe(3);
+  });
+
   it("writes local file bytes safely and rejects traversal keys", async () => {
     const payload = Buffer.from("private local test file\n", "utf8");
     const { key } = await storage.storagePut("ryze/1/uploads/test.txt", payload, "text/plain");

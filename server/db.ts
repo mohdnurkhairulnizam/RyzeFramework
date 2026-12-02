@@ -261,7 +261,18 @@ export async function listSessions(userId: number) {
 
 export async function createSession(userId: number, name?: string) {
   const db = await requireDb();
-  const session = { id: `sess_${nanoid(12)}`, userId, name: (name?.trim() || "New sandbox chat").slice(0, 80) };
+  const requestedName = name?.trim();
+  let sessionName = requestedName?.slice(0, 80) || "New sandbox chat";
+  if (!requestedName) {
+    const existingNames = await db.select({ name: ryzeSessions.name }).from(ryzeSessions).where(eq(ryzeSessions.userId, userId));
+    const usedNames = new Set(existingNames.map(session => session.name));
+    let suffix = 1;
+    while (usedNames.has(sessionName)) {
+      suffix += 1;
+      sessionName = `New sandbox chat ${suffix}`.slice(0, 80);
+    }
+  }
+  const session = { id: `sess_${nanoid(12)}`, userId, name: sessionName };
   await db.insert(ryzeSessions).values(session);
   return session;
 }
