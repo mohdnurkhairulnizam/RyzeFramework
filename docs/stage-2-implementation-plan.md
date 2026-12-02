@@ -179,3 +179,68 @@ The sandbox-closable portion of the remaining work is recorded:
 - The evidence classes and remaining blockers are consolidated in [`stage-2-signoff-matrix-2026-11-29.md`](./stage-2-signoff-matrix-2026-11-29.md).
 
 Stage 2 remains active/not complete because target-Windows automatic 30-day expiry remains open. The exact generated-summary benchmark is now recorded as owner-reported PASS, while repository evidence and the owner report do not broaden the capability boundary. The origin blueprint Stage 3 remains future work and must not be used to bypass the retention residual.
+
+## Owner comments and decision review — 2 December 2026
+
+The owner requested that the following proposals be recorded in the implementation plan for review: (1) compare MemPalace with the current SQLite system and determine whether they should work together or one should become authoritative; (2) investigate strong Core/Evolving Skills implementations, including self-rewriting capability; (3) add bounded browser control so Ryze can access the internet; and (4) add a GitHub connector for normal account features. These are planning and architecture decisions only. No new authority, self-modification, browser session, or GitHub account access is enabled by this entry.
+
+### Decision 1 — MemPalace versus SQLite: use both, but keep a single authority
+
+The review does not support replacing SQLite as Ryze's authority at this stage. SQLite already owns the application transaction boundary: owner scope, task records, audit logs, memory identity, versions, approvals, export/restore, and fail-closed fallback. SQLite WAL provides local reader/writer concurrency but is intentionally same-host, and SQLite's Online Backup API provides a consistent snapshot of a running database. Those properties match Ryze's localhost-only Windows application and its existing recovery model. [5] [6]
+
+MemPalace is stronger as a derived semantic-memory and exploration layer. Its current project describes verbatim source retention, semantic search, a temporal knowledge graph backed by SQLite, multiple storage backends, and MCP tools for memory and graph operations. It also introduces a separate Python/runtime and embedding/vector-store dependency surface. Those capabilities are useful for contextual recall, but they do not replace Ryze's owner authorization, provenance, approval, application transaction, or export/restore contract. [7]
+
+**Recommended architecture:** SQLite remains the canonical system of record; MemPalace is an optional, rebuildable projection and derived-search index behind the existing `MemoryProvider` boundary. Canonical writes must commit to SQLite first. A durable outbox may project approved records to MemPalace. MemPalace results must be rehydrated and rechecked against SQLite for owner, branch, version, lifecycle, sensitivity, and deletion state before entering a Ryze prompt. If MemPalace is unavailable, stale, corrupted, or disabled, Ryze must continue using SQLite without data loss. MemPalace must never directly change System Memory, permissions, owner identity, task authority, or canonical deletion state.
+
+This is a deliberate hybrid rather than two authorities. Making MemPalace authoritative would duplicate the application transaction boundary, complicate rollback and Windows restore, and make provider availability part of basic Ryze operation. The owner’s view that MemPalace is the better implementation is accepted for **semantic retrieval capability**, but not for replacing SQLite’s **application authority**. A future authority change would require a separately approved migration decision with measured production-corpus quality, Windows resource evidence, deletion reconciliation, export/restore proof, and a reversible cutover.
+
+### Decision 2 — Core/Evolving Skills: enable controlled evolution, not unrestricted self-rewriting
+
+The owner is correct that a useful Evolving Skills system eventually needs to propose and test changes to its own skill material or supporting code. However, “self-rewriting” cannot mean that the live Ryze installation can freely edit its own instructions, permissions, executors, credentials, or production code. That would bypass the origin blueprint's protected revision, approval, backup, validation, promotion, monitoring, and rollback boundaries.
+
+The repository review found four useful references with different roles. The `unisone/self-improving-skills` project provides a clear Observe → Inspect → Amend → Evaluate loop with evidence logs, backups, explicit improvement commands, evaluation, and rollback; it is a process reference, not a drop-in Ryze runtime. [8] OpenHands Software Agent SDK provides a modular agent/tool/workspace/server architecture and explicit skill loading patterns; it is a useful architecture reference, but its example tools include terminal and file editing, so it cannot be imported wholesale into the live Ryze boundary. [9] SWE-agent and mini-SWE-agent demonstrate strong bounded coding-task execution and reproducible environments; mini-SWE-agent is intentionally shell-centric and therefore is a benchmark or isolated coding-worker reference, not a permission model for Ryze. [10] [11]
+
+**Recommended Core/Evolving Skills design:** Ryze may generate a skill proposal, but promotion must be a separate lifecycle. The proposal is stored as an immutable candidate with source task, owner, rationale, declared capabilities, dependencies, content hash, test plan, and risk classification. It is evaluated in a disposable workspace against fixed regression cases. A successful evaluation creates a reviewable revision; explicit owner approval is required before installation. Deployment creates a recovery point, keeps the prior version, exposes a kill switch, and supports rollback without rewriting history. Skills that request browser, GitHub, shell, credential, or self-modifying powers require separate capability approval and may not inherit permissions merely because they were generated by Ryze.
+
+The first implementation target should therefore be a **skill proposal/evaluation/promotion pipeline**, not unrestricted self-editing. The existing WP-1 protected registry is the correct foundation. Origin Stage 3 remains incomplete until runtime activation, independent supervision, recovery, and rollback are accepted in their own evidence scope.
+
+### Decision 3 — Browser control: add a separate bounded browser worker
+
+Browser control should be added as a staged capability, not as direct browser access from the model or Telegram process. Playwright provides isolated browser contexts, configurable permissions, network controls, proxy settings, downloads, and reusable authentication state. Its documentation also warns that saved browser state can contain cookies and headers capable of impersonation and should not be committed. [12] [13] Browser Use provides a useful agent-oriented reference with domain allowlists, fresh or persistent profiles, secret typing, downloads, and custom actions, but it explicitly warns that domain restrictions are a model-aligned guard rather than a complete sandbox and that local debugging ports or live-view links can expose control of a browser. [14]
+
+**Proposed browser boundary:** a dedicated worker runs in an isolated disposable profile with an explicit domain allowlist, blocked local-network access by default, no geolocation/clipboard/notification permissions unless separately approved, bounded navigation and download limits, secret injection outside model-visible text, prompt-injection detection, and a per-action audit record. Read-only browsing and page extraction are the first capability. Form submission, account changes, purchases, messages, uploads, downloads that create external effects, and any CAPTCHA or login step require an explicit owner confirmation or user takeover. Browser state remains private local runtime data and is never placed in Git, memory, logs, exports, or generated packages.
+
+This capability should be tracked as a Stage 3 execution/recovery workstream because it introduces an external-action surface. A browser library may be evaluated in a disposable worker, but installing it does not authorize internet access or consequential actions. Browser control must also remain distinct from the dashboard/Telegram communication bridge.
+
+### Decision 4 — GitHub connector: start read-only and scope the account narrowly
+
+Ryze can gain useful GitHub features through a connector, but “normal human user” is too broad as an initial permission boundary. GitHub supports fine-grained token permissions and exposes the permissions required by individual REST endpoints. GitHub Apps also use explicit permission sets and can be installed with access scoped to selected repositories. [15] [16] The official GitHub MCP server supports toolsets and individual-tool allowlists, and its read-only mode suppresses write tools even when they are requested. [17]
+
+**Recommended connector sequence:** begin with a repository allowlist and read-only operations such as repository metadata, file contents, issues, pull requests, commits, and search. Prefer a GitHub App installation scoped to the owner’s selected repositories when account setup permits; use a fine-grained token only as a reviewed fallback. Store credentials in the protected local connector store, never in prompts, memory, logs, ZIP packages, or Git. The connector must pass every request through Ryze owner/session authorization, record the repository and operation, and redact secrets from results.
+
+Write operations should be separate tools and separate approvals. Creating branches, issues, comments, pull requests, workflow runs, releases, settings changes, deleting data, or changing repository files must require exact repository/operation confirmation and an auditable result. A connector must not grant shell access to a local checkout by default. If code changes are later authorized, use an isolated worktree or disposable workspace, run tests and secret scanning, and return a patch or pull request for review rather than silently changing the live Ryze repository. The first implementation target is therefore a **read-only GitHub connector proof of concept**, not broad account automation.
+
+### Decision gates added to the plan
+
+1. **MemPalace authority gate:** retain SQLite authority; separately evaluate derived search using approved synthetic and sanitized records, with owner/version/deletion revalidation and measurable resource limits.
+2. **Skill-evolution gate:** implement candidate → isolated test → owner approval → versioned promotion → rollback; do not enable live self-rewriting or permission mutation.
+3. **Browser gate:** prove isolated read-only navigation and extraction before allowing any login, upload, download, or external write action.
+4. **GitHub gate:** prove a least-privilege, read-only repository connector before enabling any write tool or local-code execution path.
+
+These proposals extend the implementation plan but do not close Stage 2, start origin Stage 3 runtime activation, or change the origin blueprint. They must remain separate work packages with their own authorization, evidence, rollback, and completion criteria.
+
+## References for the 2 December 2026 owner-comment review
+
+[5]: https://www.sqlite.org/wal.html "SQLite Write-Ahead Logging"
+[6]: https://www.sqlite.org/backup.html "SQLite Online Backup API"
+[7]: https://github.com/MemPalace/mempalace "MemPalace repository and documentation"
+[8]: https://github.com/unisone/self-improving-skills "Self-Improving Skills repository"
+[9]: https://github.com/OpenHands/software-agent-sdk "OpenHands Software Agent SDK"
+[10]: https://github.com/SWE-agent/SWE-agent "SWE-agent repository"
+[11]: https://github.com/SWE-agent/mini-swe-agent "mini-SWE-agent repository"
+[12]: https://playwright.dev/docs/auth "Playwright authentication and browser contexts"
+[13]: https://playwright.dev/docs/test-use-options "Playwright browser context configuration"
+[14]: https://github.com/browser-use/browser-use "Browser Use repository"
+[15]: https://docs.github.com/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens "GitHub fine-grained token permissions"
+[16]: https://docs.github.com/en/apps/creating-github-apps/registering-github-app/choosing-permissions-for-a-github-app "GitHub App permissions"
+[17]: https://github.com/github/github-mcp-server "Official GitHub MCP Server"
