@@ -164,7 +164,7 @@ On 24 November 2026, the installed dashboard provider fault self-test passed all
 - Root cause was text-only requests including `fileId: null`, rejected by the server before logging/task creation. Commit `d35b770` omits absent file IDs and preserves real IDs for caption requests; focused tests cover both. The owner confirms text-only ingress/file-reading feedback and existing-file attachment return/opening PASS on package `d35b770` (**owner-reported; ZIP checksum not separately reconfirmed**). A separate new-Markdown request returned the original README and Ryze said it could not create a file (**owner-reported FAIL for this creation/delivery flow**). File receipt with and without accompanying text remains owner-reported PASS. See the [Windows text-ingress/file-feedback addendum](./evidence/stage1-windows-text-ingress-file-feedback-2026-11-25.md).
 - Owner-reported: Telegram acknowledgement mismatch PASS and provider failure PASS. These claims have not been independently verified here; the retained 18:33 self-test continues to show its original Gate 1/5/8 `NOT_RUN` and Gate 7 `WARN` statuses.
 - The owner-reported README file-feedback and existing-file return are evidence for a narrow bounded task, not broad tool execution. New-note creation/delivery from Telegram remains failed/unverified until Ryze can create a distinct note and send it as an attachment.
-- The 24-hour analysis lookup window does not delete stored files. File retention/deletion policy remains open.
+- The separate analysis-age guard has been removed: authorized requests can analyze retained readable files through the owner-scoped conversation. The production file-retention/deletion policy is 30 days, with earlier deletion available through the File Manifest.
 
 ---
 

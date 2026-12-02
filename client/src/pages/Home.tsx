@@ -313,6 +313,7 @@ export default function Home() {
       await refresh();
       toast.success("New sandbox session created.");
     },
+    onError: mutationError => toast.error(`New chat could not be created: ${mutationError.message}`),
   });
   const deleteSession = trpc.ryze.deleteSession.useMutation({
     onSuccess: async result => {
@@ -547,7 +548,8 @@ export default function Home() {
         </p>
         <button
           onClick={() => createSession.mutate({})}
-          className="text-cyan-300 transition hover:text-white"
+          disabled={createSession.isPending}
+          className="text-cyan-300 transition hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
           aria-label="Create sandbox session"
         >
           <Plus className="size-4" />
@@ -649,6 +651,7 @@ export default function Home() {
             session => session.id === activeSessionId
           )}
           onNewSession={() => createSession.mutate({})}
+          creatingSession={createSession.isPending}
           onDeleteSession={() => {
             if (!activeSessionId) return;
             if (window.confirm("Delete this session and its task history? This cannot be undone.")) deleteSession.mutate({ sessionId: activeSessionId });
@@ -884,6 +887,7 @@ function Workspace({
   logsFor,
   activeSession,
   onNewSession,
+  creatingSession,
   onDeleteSession,
   onSummarizeSession,
   uploadInput,
@@ -902,6 +906,7 @@ function Workspace({
   logsFor: (taskId: string) => any[];
   activeSession: any;
   onNewSession: () => void;
+  creatingSession: boolean;
   onDeleteSession: () => void;
   onSummarizeSession: () => void;
   uploadInput: React.RefObject<HTMLInputElement | null>;
@@ -925,7 +930,7 @@ function Workspace({
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={onSummarizeSession} disabled={!activeSession || !conversation.length} className="rounded-xl border-white/10 bg-white/[0.03] text-slate-200 hover:bg-white/[0.08]"><BrainCircuit className="mr-2 size-4" />Save context</Button>
           <Button variant="outline" onClick={onDeleteSession} disabled={!activeSession} className="rounded-xl border-rose-300/15 bg-rose-300/[0.03] text-rose-200 hover:bg-rose-300/[0.1]"><Trash2 className="mr-2 size-4" />Delete</Button>
-          <Button onClick={onNewSession} className="rounded-xl bg-white text-slate-950 hover:bg-cyan-100"><Plus className="mr-2 size-4" />New chat</Button>
+          <Button onClick={onNewSession} disabled={creatingSession} className="rounded-xl bg-white text-slate-950 hover:bg-cyan-100"><Plus className="mr-2 size-4" />{creatingSession ? "Opening…" : "New chat"}</Button>
         </div>
       </section>
       <section className="grid min-h-[680px] gap-5 xl:grid-cols-[minmax(0,1fr)_260px]">

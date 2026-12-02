@@ -64,7 +64,7 @@ The owner then requested exactly two separate Markdown bullet lines twice. The r
 
 ## Telegram file-transfer implementation checkpoint — 25 November 2026
 
-The Telegram worker/server implementation now supports authorized private-chat file receipt (maximum 5 MiB, allowlisted types, actual-byte validation, and owner/chat/sender/source-message binding), same-originating-chat file delivery through acknowledged commands, and opt-in analysis of UTF-8 TXT/Markdown/CSV/JSON files up to 64 KiB. The analysis treats file contents as untrusted data and leaves OpenCode tools deny-all. Groups and non-private chats are not supported. The 24-hour file lookup window does not expire or delete persistent stored file bytes; automatic expiry and an in-dashboard deletion control are not implemented.
+The Telegram worker/server implementation now supports authorized private-chat file receipt (maximum 5 MiB, allowlisted types, actual-byte validation, and owner/chat/sender/source-message binding), same-originating-chat file delivery through acknowledged commands, and opt-in analysis of UTF-8 TXT/Markdown/CSV/JSON files up to 64 KiB. The analysis treats file contents as untrusted data and leaves OpenCode tools deny-all. Groups and non-private chats are not supported. Dashboard and Telegram requests use the same owner-scoped conversation path; the separate 30-day local retention policy governs stored-file availability and deletion.
 
 Sandbox validation passed: `pnpm run check`; `pnpm test` (49 tests across 18 files); `pnpm run worker:test` (8 tests); `pnpm run build:local` (with a non-fatal large-chunk advisory); and `git diff --check`. The code tests cover integration and worker safety paths, but do not establish live Telegram or target-Windows behavior.
 

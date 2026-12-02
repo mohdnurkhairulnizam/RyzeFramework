@@ -327,6 +327,25 @@ describe("Telegram file transfer boundary", () => {
     expect((await db.listFiles(ownerId)).filter((file) => file.telegramMessageId === "9050")).toHaveLength(1);
   });
 
+  it("analyzes a retained Telegram file after 24 hours", async () => {
+    const upload = await uploadFile({ "X-Ryze-Message-Id": "9080" });
+    const source = await upload.json() as { fileId: string };
+    const database = await db.getDb();
+    await database!.update(ryzeFiles)
+      .set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
+      .where(eq(ryzeFiles.id, source.fileId));
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: "Please summarize this file.", messageId: "9081", isPrivate: true,
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, replyQueued: true, fileQueued: false });
+  });
+
   it("serves only the command-bound bytes and accepts exact same-chat delivery acknowledgements once", async () => {
     const response = await uploadFile({ "X-Ryze-Message-Id": "9010" });
     const received = await response.json() as { fileId: string };

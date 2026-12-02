@@ -313,7 +313,6 @@ async function loadTextFileContext(userId: number, chatId: string, senderId: str
     ? await getFileForUser(fileId, userId)
     : await getLatestTelegramFile(userId, chatId, senderId);
   if (!file || file.telegramChatId !== chatId || file.telegramSenderId !== senderId) return { error: "I could not find a recent file from this private chat. Please send the file again and ask about it in the same message." };
-  if (!file.createdAt || Date.now() - file.createdAt.getTime() > 24 * 60 * 60 * 1000) return { error: "That file is older than the 24-hour analysis window. Please send it again." };
   if (!readableMimeTypes.has(file.mimeType)) return { error: `I received ${file.originalName}, but content reading currently supports only TXT, Markdown, CSV, and JSON files.` };
   if (file.byteSize > MAX_ANALYSIS_BYTES) return { error: `I received ${file.originalName}, but text analysis is limited to ${MAX_ANALYSIS_BYTES / 1024} KiB per file. The file itself remains stored locally.` };
   const bytes = await readFile(await getStoredFilePath(file.storageKey));
@@ -458,7 +457,7 @@ export function registerWorkerRoutes(app: Express) {
     const originalName = cleanFilename(decodedName);
     const existing = await getTelegramFileByOrigin(userId, chatId.data, messageId.data);
     if (existing && existing.createdAt.getTime() + FILE_RETENTION_MS > Date.now()) {
-      if (!hasCaption) await queueTextReply(userId, { workerId: workerId.data, chatId: chatId.data, senderId: senderId.data, messageId: messageId.data }, `Ryze: I received and stored ${existing.originalName} in your local file store. Ask me about it in this private chat within 24 hours. Text analysis supports TXT, Markdown, CSV, or JSON up to 64 KiB; file content is sent to your configured model provider only when you ask for analysis. Stored files are automatically deleted after 30 days; you can delete them sooner from the local File manifest.`, undefined, "file-received");
+      if (!hasCaption) await queueTextReply(userId, { workerId: workerId.data, chatId: chatId.data, senderId: senderId.data, messageId: messageId.data }, `Ryze: I received and stored ${existing.originalName} in your local file store. Ask me about it in this private chat whenever you need. Text analysis supports TXT, Markdown, CSV, or JSON up to 64 KiB; file content is sent to your configured model provider only when you ask for analysis. Stored files are automatically deleted after 30 days; you can delete them sooner from the local File manifest.`, undefined, "file-received");
       return void res.status(202).json({ accepted: true, duplicate: true, fileId: existing.id, originalName: existing.originalName, mimeType: existing.mimeType, byteSize: existing.byteSize });
     }
     if (existing) await deleteUserFile(userId, existing.id);
@@ -480,7 +479,7 @@ export function registerWorkerRoutes(app: Express) {
     }
     if (!file) throw new Error("Telegram file metadata could not be persisted.");
     await addTelegramLog(userId, { direction: "incoming", telegramUserId: senderId.data, chatId: chatId.data, messagePreview: `[File received; ${file.mimeType}; ${file.byteSize} bytes]`, status: "file-received" });
-    if (!hasCaption) await queueTextReply(userId, { workerId: workerId.data, chatId: chatId.data, senderId: senderId.data, messageId: messageId.data }, `Ryze: I received and stored ${file.originalName} in your local file store. Ask me about it in this private chat within 24 hours. Text analysis supports TXT, Markdown, CSV, or JSON up to 64 KiB; file content is sent to your configured model provider only when you ask for analysis. Stored files are automatically deleted after 30 days; you can delete them sooner from the local File manifest.`, undefined, "file-received");
+    if (!hasCaption) await queueTextReply(userId, { workerId: workerId.data, chatId: chatId.data, senderId: senderId.data, messageId: messageId.data }, `Ryze: I received and stored ${file.originalName} in your local file store. Ask me about it in this private chat whenever you need. Text analysis supports TXT, Markdown, CSV, or JSON up to 64 KiB; file content is sent to your configured model provider only when you ask for analysis. Stored files are automatically deleted after 30 days; you can delete them sooner from the local File manifest.`, undefined, "file-received");
     res.status(202).json({ accepted: true, fileId: file.id, originalName: file.originalName, mimeType: file.mimeType, byteSize: file.byteSize });
   }));
 
@@ -613,7 +612,7 @@ export function registerWorkerRoutes(app: Express) {
 
     if (!wantsGeneratedSummaryFile && requestsLatestFile(input.data.text)) {
       const latest = await getLatestTelegramFile(userId, input.data.chatId, input.data.senderId);
-      if (latest && latest.createdAt && Date.now() - latest.createdAt.getTime() <= 24 * 60 * 60 * 1000) {
+      if (latest) {
         await updateTask(userId, task.id, { status: "IN_PROGRESS" });
         const delivery = await queueTelegramFile(userId, { workerId: input.data.workerId, chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId }, latest.id, task.id);
         if (delivery === "queued" || delivery === "existing") {
@@ -622,7 +621,7 @@ export function registerWorkerRoutes(app: Express) {
           return void res.status(202).json({ taskId: task.id, accepted: true, fileQueued: delivery === "queued", duplicate: delivery === "existing" });
         }
       }
-      const summary = latest ? "File delivery is paused or failed a same-chat integrity check." : "No file from this authorized private chat is available within the 24-hour window.";
+      const summary = latest ? "File delivery is paused or failed a same-chat integrity check." : "No file from this authorized private chat is available in the retained local file store.";
       await updateTask(userId, task.id, { status: "FAILED", summary, completedAt: new Date() });
       await addTaskLog(userId, task.id, "system", "warning", summary);
       const queued = await queueTextReply(userId, input.data, `Ryze: ${summary}`, task.id, "file-send-unavailable");
