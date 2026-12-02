@@ -262,19 +262,31 @@ export async function listSessions(userId: number) {
 export async function createSession(userId: number, name?: string) {
   const db = await requireDb();
   const requestedName = name?.trim();
-  let sessionName = requestedName?.slice(0, 80) || "New sandbox chat";
-  if (!requestedName) {
+  if (requestedName) {
+    const session = { id: `sess_${nanoid(12)}`, userId, name: requestedName.slice(0, 80) };
+    await db.insert(ryzeSessions).values(session);
+    return session;
+  }
+
+  for (let attempt = 0; attempt < 32; attempt += 1) {
     const existingNames = await db.select({ name: ryzeSessions.name }).from(ryzeSessions).where(eq(ryzeSessions.userId, userId));
     const usedNames = new Set(existingNames.map(session => session.name));
     let suffix = 1;
+    let sessionName = "New sandbox chat";
     while (usedNames.has(sessionName)) {
       suffix += 1;
       sessionName = `New sandbox chat ${suffix}`.slice(0, 80);
     }
+    const session = { id: `sess_${nanoid(12)}`, userId, name: sessionName };
+    try {
+      await db.insert(ryzeSessions).values(session);
+      return session;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes("ryze_sessions.userId") || !message.includes("ryze_sessions.name")) throw error;
+    }
   }
-  const session = { id: `sess_${nanoid(12)}`, userId, name: sessionName };
-  await db.insert(ryzeSessions).values(session);
-  return session;
+  throw new Error("Could not create a unique sandbox chat after concurrent retries.");
 }
 
 export async function deleteSessionForUser(userId: number, sessionId: string) {
