@@ -51,4 +51,19 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(serializedManifest).not.toMatch(/api[_-]?key|ENCRYPTION_KEY|freeapi\.db/i);
     expect(manifest.databaseBoundary).toMatch(/separate|FreeLLMAPI/i);
   });
+
+  it("uses unique runtime revisions instead of deleting a same-version tree", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
+    expect(manager).toContain("$Manifest.version + '-' + $revision");
+    expect(manager).toContain("Remove-DevelopmentMetadata $extracted.FullName");
+    expect(manager).not.toContain("$versionPath) { Repair-TreePermissions $versionPath; Remove-Item -LiteralPath $versionPath");
+  });
+
+  it("ships a cleanup utility that protects the sidecar data boundary", () => {
+    const cleanup = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Cleanup-FreeLLMAPI-StaleVersions.ps1"), "utf8");
+    expect(cleanup).toContain("$dataRoot = Join-Path $resolvedSidecarRoot 'data'");
+    expect(cleanup).toContain("$_.Name -notin @('current', 'previous')");
+    expect(cleanup).toContain("freeapi.db");
+    expect(existsSync(path.join(repositoryRoot, "Cleanup-FreeLLMAPI-StaleVersions.cmd"))).toBe(true);
+  });
 });

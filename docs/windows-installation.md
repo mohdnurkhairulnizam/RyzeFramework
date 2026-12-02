@@ -147,6 +147,8 @@ The harness reports `sanitized_input=PASS`, `disposable_sqlite_integrity=PASS`, 
 - If port 3777 is occupied, stop the other program or ask for help before changing configuration. Do not delete the database to fix an integration issue.
 - If startup reports a migration error, stop and keep the data folder intact rather than deleting it.
 - If PowerShell says that `Configure-TelegramWorker.ps1` or `Start-TelegramWorker.ps1` cannot be loaded because script execution is disabled, do not change the permanent execution policy. Use `Configure-TelegramWorker.cmd` and `Start-TelegramWorker.cmd` from the installed Ryze folder instead. They apply the bypass only to that individual Ryze process.
+- FreeLLMAPI updates now build into a unique revision directory and remove upstream development-only `.claude` content before dependency installation. The updater does not delete an existing same-version source tree in place. Old runtime trees can remain under `%LOCALAPPDATA%\RyzeFramework\freellmapi-sidecar\versions` until deliberately cleaned.
+- If a previous update left stale runtime trees, stop Ryze and run `Cleanup-FreeLLMAPI-StaleVersions.cmd`. It preserves `freellmapi-sidecar\data\freeapi.db`, `sidecar.env`, `state.json`, and logs. Use `Cleanup-FreeLLMAPI-StaleVersions.cmd -WhatIf` first to preview targets; use `-RepairAcl` only when an administrator-assisted ACL reset is needed. Do not manually delete the `data` directory.
 
 ### Confirmed ACL incident and fresh installation recovery
 

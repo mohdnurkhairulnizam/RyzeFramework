@@ -476,7 +476,9 @@ The first-run sequence is:
 
 Use `Manage-FreeLLMAPI.cmd status` to inspect the installed version, process state, and sanitized health state. The supported lifecycle commands are `install`, `verify`, `start`, `stop`, `restart`, `health`, `status`, `rollback`, `backup`, and `restore`. Stop Ryze before using backup, restore, or rollback. Sidecar backups are sensitive because they contain FreeLLMAPI's encrypted provider-key database and encryption key; never send them in chat.
 
-For an existing Ryze installation, extract the update ZIP to a temporary folder and run `Update-Ryze.cmd`. The updater preserves Ryze `.env`, SQLite, files, logs, and the FreeLLMAPI sidecar data while building the pinned sidecar revision. If the new payload fails to install, the existing Ryze data is not deliberately replaced. The sidecar manager retains the previous working version so `Manage-FreeLLMAPI.cmd rollback` can return to it after a stopped, disposable test.
+For an existing Ryze installation, extract the update ZIP to a temporary folder and run `Update-Ryze.cmd`. The updater preserves Ryze `.env`, SQLite, files, logs, and the FreeLLMAPI sidecar data while building the pinned sidecar revision. Each sidecar build uses a unique directory under `versions`; the old current tree is retained as a uniquely named rollback tree instead of being deleted or overwritten, and upstream `.claude` development metadata is excluded before the build. If the new payload fails to install, the existing Ryze data is not deliberately replaced. The sidecar manager retains the previous working version so `Manage-FreeLLMAPI.cmd rollback` can return to it after a stopped, disposable test.
+
+If an older package left a stale same-version tree such as `versions\0.9.9`, stop Ryze and preview cleanup with `Cleanup-FreeLLMAPI-StaleVersions.cmd -WhatIf`. Run it without `-WhatIf` only after reviewing the listed paths. The cleanup script targets stale runtime directories only; it does not target `freellmapi-sidecar\data`, `sidecar.env`, `state.json`, or logs. The authoritative encrypted provider-key database remains at `freellmapi-sidecar\data\freeapi.db`.
 
 ### Sidecar acceptance test
 
@@ -489,5 +491,6 @@ On target Windows, record these separately from repository tests:
 - `Stop-Ryze.cmd` stops Ryze, OpenCode, and FreeLLMAPI; `Start-Ryze.cmd` starts them again.
 - A sidecar backup and restore work in a disposable installation, and a deliberately failed health check does not delete the FreeLLMAPI database.
 - After installing a second pinned sidecar version in a disposable test, `rollback` restores the previous runtime and the health check succeeds.
+- After a repeat update, `versions` contains a unique current revision and a retained rollback revision; no `.claude` directory exists inside the new current runtime, and the old same-version tree is not required to be deleted for the update to complete.
 
 Native Ryze CRUD for FreeLLMAPI upstream provider keys is not exposed in this revision. That is deliberate: the upstream key-management authentication contract must be verified before adding a narrow proxy. The bundled sidecar and its own dashboard remain the provider-key authority.
