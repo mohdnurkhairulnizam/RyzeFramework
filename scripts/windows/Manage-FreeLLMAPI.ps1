@@ -64,14 +64,17 @@ function Repair-SidecarPermissions() {
   if (-not (Test-Path -LiteralPath $SidecarRoot)) { return }
   $identity = (& whoami).Trim()
   & attrib.exe -R "$SidecarRoot\*" /S /D 2>$null | Out-Null
-  & icacls.exe $SidecarRoot /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C /Q | Out-Null
+  & icacls.exe $SidecarRoot /reset /T /C /Q | Out-Null
   if ($LASTEXITCODE -ne 0) {
-    Write-Host 'Existing FreeLLMAPI sidecar permissions are not readable by this Windows account. Attempting ownership recovery; Windows may request administrator approval.' -ForegroundColor Yellow
+    Write-Host 'Existing FreeLLMAPI sidecar permissions are not repairable by this Windows account. Attempting ownership recovery; Windows may request administrator approval.' -ForegroundColor Yellow
     & takeown.exe /F $SidecarRoot /R /D Y /A | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not take ownership of the FreeLLMAPI sidecar data. Re-run Update-Ryze.cmd as Administrator, using the same Windows account that owns the Ryze installation.' }
     & icacls.exe $SidecarRoot /reset /T /C /Q | Out-Null
-    & icacls.exe $SidecarRoot /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C /Q | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Could not restore access to the FreeLLMAPI sidecar data. Re-run Update-Ryze.cmd as Administrator.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Could not reset permissions on the FreeLLMAPI sidecar data. Re-run Update-Ryze.cmd as Administrator.' }
+  }
+  & icacls.exe $SidecarRoot /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C /Q | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Could not restore access to the FreeLLMAPI sidecar data. Re-run Update-Ryze.cmd as Administrator.'
   }
 }
 function Ensure-SidecarEnv() {
@@ -158,7 +161,7 @@ function Install-Sidecar($Manifest) {
     } finally { Pop-Location }
     if (-not (Test-Path -LiteralPath (Join-Path $versionPath 'server\dist\index.js'))) { throw 'The FreeLLMAPI server build did not produce server\dist\index.js.' }
     if (Test-Path -LiteralPath $CurrentPath) {
-      if (Test-Path -LiteralPath $PreviousPath) { Remove-Item -LiteralPath $PreviousPath -Recurse -Force }
+      if (Test-Path -LiteralPath $PreviousPath) { Repair-SidecarPermissions; Remove-Item -LiteralPath $PreviousPath -Recurse -Force }
       Move-Item -LiteralPath $CurrentPath -Destination $PreviousPath
     }
     Move-Item -LiteralPath $versionPath -Destination $CurrentPath
