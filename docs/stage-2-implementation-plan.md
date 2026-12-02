@@ -229,6 +229,14 @@ Write operations should be separate tools and separate approvals. Creating branc
 
 These proposals extend the implementation plan but do not close Stage 2, start origin Stage 3 runtime activation, or change the origin blueprint. They must remain separate work packages with their own authorization, evidence, rollback, and completion criteria.
 
+### SQLite-authoritative MemPalace fusion implementation checkpoint — 2 December 2026
+
+The owner-approved hybrid is now implemented as the next code checkpoint. The live provider boundary remains SQLite-first: canonical store, owner scope, provenance, versions, lifecycle, approvals, export/restore, and rollback continue to be handled by Ryze. When an exact, unexpired `projection-only` manifest and approval are configured, the runtime may project only the approved normal active records through the durable SQLite outbox to the pinned MemPalace bridge. The provider remains rebuildable and optional; System Memory, restricted records, unresolved records, archived/superseded records, automatic capture, broad MCP writes, and cross-agent sharing remain excluded.
+
+The runtime now performs bounded outbox recovery and replay during server startup, but only when the approved projection provider is actually selected. Disabled mode remains a no-op. A replay or provider error is reported through the health endpoint and does not replace or block SQLite-backed operation. Derived search remains disabled by default and is not enabled by this checkpoint; if it is evaluated later, every hit must continue to be rehydrated and revalidated against canonical SQLite under the separate acceptance gate.
+
+This checkpoint is repository-level implementation evidence, not new target-Windows or live-production acceptance. The exact manifest, provider revision, namespace, branch, lease, replay bound, and rollback procedure remain mandatory for any activation. The safe defaults remain `RYZE_MEMPALACE_MODE=disabled` and `RYZE_MEMPALACE_SEARCH_DERIVED=false`.
+
 ## References for the 2 December 2026 owner-comment review
 
 [5]: https://www.sqlite.org/wal.html "SQLite Write-Ahead Logging"

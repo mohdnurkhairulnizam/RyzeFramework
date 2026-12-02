@@ -26,6 +26,7 @@ let configurationError: string | undefined;
 let approvedManifestSha256: string | undefined;
 let approvedOperationCount: number | undefined;
 let approvalExpiresAt: string | undefined;
+let startupRecoveryError: string | undefined;
 
 if (mode === "projection-only") {
   try {
@@ -78,6 +79,25 @@ if (mode === "projection-only") {
 
 export const activeMemoryProvider = provider;
 
+/**
+ * Recover interrupted projection operations once before the server accepts
+ * requests. This is intentionally a no-op for the normal SQLite-only runtime.
+ * Projection failures remain observable through health and never replace the
+ * canonical provider or prevent SQLite-backed operation.
+ */
+export async function initializeMemoryProviderRuntime() {
+  if (!projectionProvider) return { recovered: false, replay: { attempted: 0, applied: 0, failed: 0 } };
+
+  try {
+    await sqliteMemPalaceProjectionOutbox.recoverAfterRestart();
+    const replay = await projectionProvider.replayProjectionQueue(ENV.memPalaceMaxReplayItems);
+    return { recovered: true, replay };
+  } catch (error) {
+    startupRecoveryError = error instanceof Error ? error.message : String(error);
+    return { recovered: true, replay: { attempted: 0, applied: 0, failed: 1 } };
+  }
+}
+
 export async function getMemoryProviderRuntimeHealth() {
   if (!projectionProvider) {
     return {
@@ -85,7 +105,7 @@ export async function getMemoryProviderRuntimeHealth() {
       enabled: false,
       searchable: false,
       failClosed: Boolean(configurationError),
-      configurationError,
+      configurationError: configurationError ?? startupRecoveryError,
       manifestSha256: approvedManifestSha256,
       approvedOperationCount,
       leaseActive: false,
@@ -98,8 +118,8 @@ export async function getMemoryProviderRuntimeHealth() {
   return {
     mode,
     ...(await projectionProvider.getProjectionHealth()),
-    failClosed: false,
-    configurationError,
+    failClosed: Boolean(configurationError || startupRecoveryError),
+    configurationError: configurationError ?? startupRecoveryError,
     manifestSha256: approvedManifestSha256,
     approvedOperationCount,
   };

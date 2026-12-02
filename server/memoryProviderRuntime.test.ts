@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeMemoryProvider, getMemoryProviderRuntimeHealth } from "./memoryProviderRuntime";
+import { activeMemoryProvider, getMemoryProviderRuntimeHealth, initializeMemoryProviderRuntime } from "./memoryProviderRuntime";
 import { sqliteMemoryProvider } from "./sqliteMemoryProvider";
 
 describe("memory provider runtime selector", () => {
@@ -10,6 +10,13 @@ describe("memory provider runtime selector", () => {
       enabled: false,
       searchable: false,
       canonicalSqliteAvailable: true,
+    });
+  });
+
+  it("does not recover or replay a projection when the safe default is disabled", async () => {
+    await expect(initializeMemoryProviderRuntime()).resolves.toEqual({
+      recovered: false,
+      replay: { attempted: 0, applied: 0, failed: 0 },
     });
   });
 });

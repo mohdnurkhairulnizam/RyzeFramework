@@ -15,6 +15,7 @@ import { registerOpenCodeToolBridge } from "../openCodeToolBridge";
 import { ENV } from "./env";
 import { assertRuntimeConfiguration } from "../runtimeConfig";
 import { startFileRetentionSweeper } from "../fileRetention";
+import { initializeMemoryProviderRuntime } from "../memoryProviderRuntime";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -72,6 +73,7 @@ async function startServer() {
     await getDb();
     await ensureLocalOwner();
   }
+  await initializeMemoryProviderRuntime();
   startFileRetentionSweeper();
 
   const app = express();
