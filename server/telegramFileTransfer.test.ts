@@ -27,7 +27,7 @@ vi.mock("./routers/ryze", async (importOriginal) => {
 });
 
 const db = await import("./db");
-const { registerWorkerRoutes, buildGeneratedSummaryArtifact, requestsGeneratedSummaryFile, requestsMemorySummary } = await import("./workerApi");
+const { registerWorkerRoutes, buildGeneratedSummaryArtifact, buildGeneratedPdfArtifact, requestsGeneratedSummaryFile, requestsMemorySummary, requestsArtifactConversion } = await import("./workerApi");
 const storage = await import("./storage");
 
 let server: Server;
@@ -105,6 +105,15 @@ describe("Telegram file transfer boundary", () => {
     expect(requestsMemorySummary(prompt)).toBe(true);
     expect(requestsMemorySummary("Please summarize the content of this file.")).toBe(false);
     expect(requestsMemorySummary("Send me the latest file back.")).toBe(false);
+  });
+
+  it("recognizes conversion of the latest generated Markdown artifact", () => {
+    expect(requestsArtifactConversion("create it in pdf file")).toBe(true);
+    expect(requestsArtifactConversion("no. i mean the .md file u just send now. create it in pdf instead of .md file")).toBe(true);
+    expect(requestsArtifactConversion("Please summarize the content of this file.")).toBe(false);
+    const pdf = buildGeneratedPdfArtifact("summary-memory.md", "# Memory summary\n\n- Approved owner lesson");
+    expect(pdf.originalName).toBe("summary-memory.pdf");
+    expect(pdf.bytes.subarray(0, 5).toString("ascii")).toBe("%PDF-");
   });
 
   it("accepts stable text-only worker payloads without weakening the private-chat boundary", async () => {
@@ -356,5 +365,21 @@ describe("Telegram file transfer boundary", () => {
     });
     expect(duplicateAck.status).toBe(409);
     expect(await db.hasTelegramReplyBeenSent(ownerId, replyKey)).toBe(true);
+  });
+
+  it("converts the latest generated Markdown artifact instead of analyzing the uploaded file", async () => {
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: "create it in pdf instead of the md file", messageId: "9070", isPrivate: true,
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, replyQueued: true, fileQueued: true });
+    const generated = (await db.listFiles(ownerId)).find((file) => file.source === "generated" && file.telegramMessageId?.startsWith("generated:9070:"));
+    expect(generated).toMatchObject({ mimeType: "application/pdf", generatorLabel: "local-markdown-to-pdf-v1", sourceFileId: expect.any(String) });
+    expect((await readFile(await storage.getStoredFilePath(generated!.storageKey))).subarray(0, 5).toString("ascii")).toBe("%PDF-");
   });
 });

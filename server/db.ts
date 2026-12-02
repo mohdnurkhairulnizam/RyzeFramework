@@ -748,6 +748,23 @@ export async function getLatestTelegramFile(
   return file && file.createdAt.getTime() + retentionPolicy.retentionMs > Date.now() ? file : null;
 }
 
+export async function getLatestGeneratedTelegramFile(
+  userId: number,
+  chatId: string,
+  senderId: string,
+  retentionPolicy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeFiles).where(and(
+    eq(ryzeFiles.userId, userId),
+    eq(ryzeFiles.telegramChatId, chatId),
+    eq(ryzeFiles.telegramSenderId, senderId),
+    eq(ryzeFiles.source, "generated"),
+  )).orderBy(desc(ryzeFiles.createdAt)).limit(1);
+  const file = rows[0] ?? null;
+  return file && file.createdAt.getTime() + retentionPolicy.retentionMs > Date.now() ? file : null;
+}
+
 export async function getTelegramFileByOrigin(userId: number, chatId: string, messageId: string) {
   const db = await requireDb();
   const rows = await db.select().from(ryzeFiles).where(and(

@@ -10,6 +10,7 @@ import {
   createTask,
   ensureSession,
   getFileForUser,
+  getLatestGeneratedTelegramFile,
   getLatestTelegramFile,
   getTelegramFileByOrigin,
   getWorkerCommand,
@@ -169,6 +170,12 @@ export function requestsMemorySummary(text: string) {
     && /\b(summar(?:y|ry|ies|ize|ise)|what\s+(?:do|does)\s+(?:i|ryze|you)\s+(?:have|know))\b/i.test(text);
 }
 
+export function requestsArtifactConversion(text: string) {
+  return /\b(?:convert|change|create|make|save|return|send)\b/i.test(text)
+    && /\bpdf\b|\.pdf\b/i.test(text)
+    && /\b(?:md|markdown|file|document|it|that)\b/i.test(text);
+}
+
 function requestsConversationSummary(text: string) {
   return /\b(whole|entire|full|our)\s+conversation\b/i.test(text)
     || /\bconversation\s+(summary|summar(?:y|ry|ies|ize|ise))\b/i.test(text);
@@ -193,6 +200,62 @@ export function buildGeneratedSummaryArtifact(sourceName: string, summary: strin
     throw new Error("Generated summary did not pass bounded UTF-8 and size validation.");
   }
   return { content, bytes };
+}
+
+function pdfText(value: string) {
+  return value
+    .replace(/\r/g, "")
+    .replace(/[^\x20-\x7E\n]/g, "?")
+    .replace(/\\/g, "\\\\")
+    .replace(/\(/g, "\\(")
+    .replace(/\)/g, "\\)");
+}
+
+export function buildGeneratedPdfArtifact(sourceName: string, markdown: string) {
+  const plain = markdown
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "• ")
+    .trim();
+  const wrapped = plain.split("\n").flatMap(line => {
+    const words = line.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return [""];
+    const lines: string[] = [];
+    let current = "";
+    for (const word of words) {
+      if ((current ? current.length + 1 : 0) + word.length > 92) {
+        lines.push(current);
+        current = word;
+      } else current = current ? `${current} ${word}` : word;
+    }
+    if (current) lines.push(current);
+    return lines;
+  });
+  const pageLines = 54;
+  const pages = Array.from({ length: Math.max(1, Math.ceil(wrapped.length / pageLines)) }, (_, index) => wrapped.slice(index * pageLines, (index + 1) * pageLines));
+  const objects: string[] = [];
+  const pageObjectNumbers = pages.map((_, index) => 5 + index * 2);
+  const contentObjectNumbers = pages.map((_, index) => 6 + index * 2);
+  objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+  objects[2] = `<< /Type /Pages /Kids [${pageObjectNumbers.map(number => `${number} 0 R`).join(" ")}] /Count ${pages.length} >>`;
+  objects[4] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+  pages.forEach((lines, index) => {
+    const stream = ["BT", "/F1 10 Tf", "50 750 Td", "12 TL", ...lines.map(line => `(${pdfText(line)}) Tj T*`), "ET"].join("\n");
+    objects[pageObjectNumbers[index]] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents ${contentObjectNumbers[index]} 0 R >>`;
+    objects[contentObjectNumbers[index]] = `<< /Length ${Buffer.byteLength(stream, "ascii")} >>\nstream\n${stream}\nendstream`;
+  });
+  let pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+  const offsets: number[] = [0];
+  for (let number = 1; number < objects.length; number++) {
+    offsets[number] = Buffer.byteLength(pdf, "ascii");
+    pdf += `${number} 0 obj\n${objects[number]}\nendobj\n`;
+  }
+  const xrefOffset = Buffer.byteLength(pdf, "ascii");
+  pdf += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
+  for (let number = 1; number < objects.length; number++) pdf += `${String(offsets[number]).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  const bytes = Buffer.from(pdf, "ascii");
+  if (!bytes.length || bytes.length > MAX_FILE_BYTES || !bytes.subarray(0, 5).toString("ascii").startsWith("%PDF-")) throw new Error("Generated PDF did not pass bounded validation.");
+  return { content: pdf, bytes, originalName: cleanFilename(sourceName.replace(/\.[^.]+$/, "") + ".pdf") };
 }
 
 function summaryFilename(sourceName: string, taskId: string) {
@@ -458,8 +521,9 @@ export function registerWorkerRoutes(app: Express) {
 
     const wantsGeneratedSummaryFile = requestsGeneratedSummaryFile(input.data.text);
     const wantsMemorySummary = wantsGeneratedSummaryFile && requestsMemorySummary(input.data.text);
+    const wantsArtifactConversion = requestsArtifactConversion(input.data.text);
     const wantsConversationSummary = wantsGeneratedSummaryFile && requestsConversationSummary(input.data.text);
-    const requestFile = (requestsFileContent(input.data.text) && !wantsConversationSummary && !wantsMemorySummary) || Boolean(input.data.fileId);
+    const requestFile = (requestsFileContent(input.data.text) && !wantsConversationSummary && !wantsMemorySummary && !wantsArtifactConversion) || Boolean(input.data.fileId);
     const session = await ensureSession(userId, undefined);
     const teaching = await handleConversationalTeaching(userId, session.id, input.data.text);
     if (teaching.handled) {
@@ -496,9 +560,56 @@ export function registerWorkerRoutes(app: Express) {
         content: JSON.stringify(memoryContext, null, 2),
       };
     }
+    const conversionSource = wantsArtifactConversion
+      ? await getLatestGeneratedTelegramFile(userId, input.data.chatId, input.data.senderId)
+      : null;
     const action = fileContext || wantsGeneratedSummaryFile ? "safe_analysis" : determineDemoAction(input.data.text);
     const task = await createTask(userId, session.id, input.data.text, action);
     await addTaskLog(userId, task.id, "system", "info", "Task accepted from an authorized private Telegram chat; reply destination is bound to that chat.");
+
+    if (wantsArtifactConversion) {
+      if (!conversionSource) {
+        const summary = "I could not find a recent generated Markdown artifact from this private chat to convert. Ask me to create the summary file first.";
+        await updateTask(userId, task.id, { status: "FAILED", summary, completedAt: new Date() });
+        await addTaskLog(userId, task.id, "system", "warning", summary);
+        const queued = await queueTextReply(userId, input.data, `Ryze: ${summary}`, task.id, "artifact-conversion-unavailable");
+        return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false });
+      }
+      try {
+        const sourceBytes = await readFile(await getStoredFilePath(conversionSource.storageKey));
+        if (!readableMimeTypes.has(conversionSource.mimeType)) throw new Error("The latest generated artifact is not a text document.");
+        const sourceText = new TextDecoder("utf-8", { fatal: true }).decode(sourceBytes);
+        const artifact = buildGeneratedPdfArtifact(conversionSource.originalName, sourceText);
+        const stored = await storagePut(`ryze/${userId}/generated/${artifact.originalName}`, artifact.bytes, "application/pdf");
+        validateGeneratedArtifact({ originalName: artifact.originalName, mimeType: "application/pdf", byteSize: artifact.bytes.length, storageKey: stored.key, source: "generated", category: "documents" });
+        const file = await saveFileMetadata(userId, {
+          taskId: task.id,
+          storageKey: stored.key,
+          originalName: artifact.originalName,
+          mimeType: "application/pdf",
+          byteSize: artifact.bytes.length,
+          category: "documents",
+          source: "generated",
+          telegramOrigin: { chatId: input.data.chatId, senderId: input.data.senderId, messageId: `generated:${input.data.messageId}:${task.id}` },
+          sourceFileId: conversionSource.id,
+          sourceContentHash: crypto.createHash("sha256").update(sourceBytes).digest("hex"),
+          generatorLabel: "local-markdown-to-pdf-v1",
+        });
+        const summary = `The PDF file ${artifact.originalName} was created from the latest Markdown artifact and queued for delivery to this private chat.`;
+        await updateTask(userId, task.id, { status: "COMPLETED", summary, completedAt: new Date() });
+        await addTaskLog(userId, task.id, "system", "success", "A PDF artifact was converted locally from the latest generated Markdown file and bound to the originating authorized private chat.");
+        const textQueued = await queueTextReply(userId, input.data, `Ryze: ${summary}`, task.id, "artifact-conversion");
+        const delivery = await queueTelegramFile(userId, input.data, file.id, task.id, "Here is the PDF version of the Markdown file you requested.");
+        const fileQueued = delivery === "queued" || delivery === "existing";
+        return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: textQueued, fileQueued });
+      } catch (error) {
+        const summary = "I found the generated artifact, but could not convert it to a valid PDF.";
+        await updateTask(userId, task.id, { status: "FAILED", summary, completedAt: new Date() });
+        await addTaskLog(userId, task.id, "system", "error", `${summary} (${error instanceof Error ? error.name : "unknown error"})`);
+        const queued = await queueTextReply(userId, input.data, `Ryze: ${summary}`, task.id, "artifact-conversion-failed");
+        return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false });
+      }
+    }
 
     if (!wantsGeneratedSummaryFile && requestsLatestFile(input.data.text)) {
       const latest = await getLatestTelegramFile(userId, input.data.chatId, input.data.senderId);
