@@ -63,8 +63,16 @@ function Read-SidecarEnv() {
 function Repair-SidecarPermissions() {
   if (-not (Test-Path -LiteralPath $SidecarRoot)) { return }
   $identity = (& whoami).Trim()
+  & attrib.exe -R "$SidecarRoot\*" /S /D 2>$null | Out-Null
   & icacls.exe $SidecarRoot /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C /Q | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'Could not access or restrict the FreeLLMAPI sidecar data permissions. Run the updater as the same Windows user that owns the existing Ryze installation.' }
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host 'Existing FreeLLMAPI sidecar permissions are not readable by this Windows account. Attempting ownership recovery; Windows may request administrator approval.' -ForegroundColor Yellow
+    & takeown.exe /F $SidecarRoot /R /D Y /A | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not take ownership of the FreeLLMAPI sidecar data. Re-run Update-Ryze.cmd as Administrator, using the same Windows account that owns the Ryze installation.' }
+    & icacls.exe $SidecarRoot /reset /T /C /Q | Out-Null
+    & icacls.exe $SidecarRoot /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not restore access to the FreeLLMAPI sidecar data. Re-run Update-Ryze.cmd as Administrator.' }
+  }
 }
 function Ensure-SidecarEnv() {
   if (Test-Path -LiteralPath $SidecarRoot) { Repair-SidecarPermissions }
@@ -97,11 +105,9 @@ function Ensure-WorkspaceLinks([string]$RuntimePath) {
     $linkPath = Join-Path $nodeModules $link.name
     $targetPath = Join-Path $RuntimePath $link.target
     if (-not (Test-Path -LiteralPath $targetPath -PathType Container)) { throw "The FreeLLMAPI workspace target is missing: $targetPath" }
-    if (-not (Test-Path -LiteralPath $linkPath)) {
-      $dangling = Get-Item -LiteralPath $linkPath -Force -ErrorAction SilentlyContinue
-      if ($dangling) { Remove-Item -LiteralPath $linkPath -Force -Recurse -ErrorAction Stop }
-      New-Item -ItemType Junction -Path $linkPath -Target $targetPath -Force | Out-Null
-    }
+    $existing = Get-Item -LiteralPath $linkPath -Force -ErrorAction SilentlyContinue
+    if ($existing) { Remove-Item -LiteralPath $linkPath -Force -Recurse -ErrorAction Stop }
+    New-Item -ItemType Junction -Path $linkPath -Target $targetPath -Force | Out-Null
     if (-not (Test-Path -LiteralPath $linkPath -PathType Container)) { throw "The FreeLLMAPI workspace link is missing or unusable: $linkPath" }
   }
 }
