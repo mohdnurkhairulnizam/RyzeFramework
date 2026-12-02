@@ -77,6 +77,20 @@ function Repair-SidecarPermissions() {
     throw 'Could not restore access to the FreeLLMAPI sidecar data. Re-run Update-Ryze.cmd as Administrator.'
   }
 }
+function Repair-TreePermissions([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path)) { return }
+  Repair-SidecarPermissions
+  $items = @(Get-ChildItem -LiteralPath $Path -Force -Recurse -ErrorAction Stop)
+  foreach ($item in $items) {
+    & icacls.exe $item.FullName /reset /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not reset ACLs on the FreeLLMAPI runtime item: $($item.FullName)" }
+  }
+  & icacls.exe $Path /reset /C /Q | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Could not reset ACLs on the FreeLLMAPI runtime tree: $Path" }
+  $identity = (& whoami).Trim()
+  & icacls.exe $Path /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C /Q | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Could not restore access to the FreeLLMAPI runtime tree: $Path" }
+}
 function Ensure-SidecarEnv() {
   if (Test-Path -LiteralPath $SidecarRoot) { Repair-SidecarPermissions }
   New-Item -ItemType Directory -Path $SidecarData,$LogRoot -Force | Out-Null
@@ -142,7 +156,7 @@ function Install-Sidecar($Manifest) {
   New-Item -ItemType Directory -Path $VersionsRoot,$SidecarData,$LogRoot -Force | Out-Null
   $versionPath = Join-Path $VersionsRoot $Manifest.version
   $stagePath = Join-Path $VersionsRoot (".staging-" + [guid]::NewGuid().ToString('N'))
-  if (Test-Path -LiteralPath $versionPath) { Remove-Item -LiteralPath $versionPath -Recurse -Force }
+  if (Test-Path -LiteralPath $versionPath) { Repair-TreePermissions $versionPath; Remove-Item -LiteralPath $versionPath -Recurse -Force }
   New-Item -ItemType Directory -Path $stagePath -Force | Out-Null
   try {
     & tar.exe -xzf $archive -C $stagePath
@@ -161,7 +175,7 @@ function Install-Sidecar($Manifest) {
     } finally { Pop-Location }
     if (-not (Test-Path -LiteralPath (Join-Path $versionPath 'server\dist\index.js'))) { throw 'The FreeLLMAPI server build did not produce server\dist\index.js.' }
     if (Test-Path -LiteralPath $CurrentPath) {
-      if (Test-Path -LiteralPath $PreviousPath) { Repair-SidecarPermissions; Remove-Item -LiteralPath $PreviousPath -Recurse -Force }
+      if (Test-Path -LiteralPath $PreviousPath) { Repair-TreePermissions $PreviousPath; Remove-Item -LiteralPath $PreviousPath -Recurse -Force }
       Move-Item -LiteralPath $CurrentPath -Destination $PreviousPath
     }
     Move-Item -LiteralPath $versionPath -Destination $CurrentPath
