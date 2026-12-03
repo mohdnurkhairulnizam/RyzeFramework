@@ -74,8 +74,8 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
   });
 
   it("runs a read-only diagnostic preflight before creating a new sidecar tree", () => {
-    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
-    const update = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8");
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8").replace(/\r\n/g, "\n");
+    const update = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8").replace(/\r\n/g, "\n");
     expect(manager).toContain("ValidateSet('Install','Verify','Start','Stop','Restart','Health','Status','Doctor','Repair','Rollback','Backup','Restore')");
     expect(manager).toContain("function Invoke-Doctor()");
     expect(manager).toContain("[IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)");
@@ -139,6 +139,23 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(startScript).toContain("$sidecarManifest = Join-Path $InstallDirectory 'vendor\\freellmapi\\runtime-manifest.json'");
     expect(startScript).toContain("-File $sidecarManager -Action Start -InstallDirectory $InstallDirectory");
     expect(startScript).toContain("The managed FreeLLMAPI sidecar could not be started");
+  });
+
+  it("does not use PowerShell's read-only PID automatic variable", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
+    expect(manager).toContain("$recordedPid = 0");
+    expect(manager).toContain("[ref]$recordedPid");
+    expect(manager).toContain('ProcessId = $recordedPid');
+    expect(manager).not.toMatch(/\$pid\s*=/i);
+    expect(manager).not.toMatch(/\[ref\]\$pid\b/i);
+  });
+
+  it("keeps FreeLLMAPI profile transactions synchronous for better-sqlite3", () => {
+    const db = readFileSync(path.join(repositoryRoot, "server", "db.ts"), "utf8");
+    expect(db).not.toMatch(/db\.transaction\(async\s+tx\s*=>/);
+    expect(db).toContain("tx.insert(ryzeFreeLlmApiProfiles)");
+    expect(db).toContain(".onConflictDoUpdate");
+    expect(db).toContain(".run();");
   });
 
   it("ships a cleanup utility that protects the sidecar data boundary", () => {

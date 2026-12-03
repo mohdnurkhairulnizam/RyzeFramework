@@ -501,10 +501,12 @@ Native Ryze CRUD for FreeLLMAPI upstream provider keys is not exposed in this re
 
 ### Current Windows startup incident record
 
-The 3 December 2026 startup failure was caused by an unparenthesized PowerShell condition in `Start-Ryze.ps1`:
+The 3 December 2026 startup failures included two separate defects. The first was an unparenthesized PowerShell condition in `Start-Ryze.ps1`:
 
 ```powershell
 if (Test-Path -LiteralPath $sidecarManager -PathType Leaf -and Test-Path -LiteralPath $sidecarManifest -PathType Leaf)
 ```
 
-PowerShell treated the second command's `-LiteralPath` as a duplicate parameter of the first command. The fixed form parenthesizes each `Test-Path` call. The repository now scans every Windows `.ps1` for the same unsafe `Test-Path ... -and/-or` pattern and statically covers the `Start-Ryze.cmd` → `Start-Ryze.ps1` → `Manage-FreeLLMAPI.ps1 -Action Start` chain. These checks passed locally; actual Windows startup remains **UNVERIFIED** until the owner runs the updated ZIP.
+PowerShell treated the second command's `-LiteralPath` as a duplicate parameter of the first command. The fixed form parenthesizes each `Test-Path` call. A later target-Windows report exposed a second startup defect in `Manage-FreeLLMAPI.ps1`: the sidecar PID reader used `$pid`, which is PowerShell's read-only automatic `$PID` variable. The reader now uses `$recordedPid`.
+
+The same Windows report exposed a profile-save defect: better-sqlite3 transactions cannot return promises, so the profile save/select callbacks are now synchronous and execute their statements with `.run()`. Repository regression tests cover both defects. These fixes pass the Linux repository checks; actual Windows startup and profile-save acceptance remain **UNVERIFIED** until the owner runs the updated ZIP.

@@ -126,9 +126,9 @@ export async function saveFreeLlmApiProfile(userId: number, input: { id?: string
   const normalized = validateProfileInput(input);
   const id = input.id ?? `freellmapi_${nanoid(16)}`;
   const values = { id, userId, label: normalized.label, baseUrl: normalized.baseUrl, model: normalized.model, encryptedApiKey: encryptStoredApiKey(normalized.apiKey), apiKeyMask: maskApiKey(normalized.apiKey), selected: Boolean(input.selected), updatedAt: new Date() };
-  await db.transaction(async tx => {
-    if (input.selected) await tx.update(ryzeFreeLlmApiProfiles).set({ selected: false, updatedAt: new Date() }).where(eq(ryzeFreeLlmApiProfiles.userId, userId));
-    await tx.insert(ryzeFreeLlmApiProfiles).values({ ...values, createdAt: new Date() }).onConflictDoUpdate({ target: ryzeFreeLlmApiProfiles.id, set: { label: values.label, baseUrl: values.baseUrl, model: values.model, encryptedApiKey: values.encryptedApiKey, apiKeyMask: values.apiKeyMask, selected: values.selected, updatedAt: values.updatedAt } });
+  db.transaction(tx => {
+    if (input.selected) tx.update(ryzeFreeLlmApiProfiles).set({ selected: false, updatedAt: new Date() }).where(eq(ryzeFreeLlmApiProfiles.userId, userId)).run();
+    tx.insert(ryzeFreeLlmApiProfiles).values({ ...values, createdAt: new Date() }).onConflictDoUpdate({ target: ryzeFreeLlmApiProfiles.id, set: { label: values.label, baseUrl: values.baseUrl, model: values.model, encryptedApiKey: values.encryptedApiKey, apiKeyMask: values.apiKeyMask, selected: values.selected, updatedAt: values.updatedAt } }).run();
   });
   const [row] = await db.select().from(ryzeFreeLlmApiProfiles).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id))).limit(1);
   return row ? profileView(row) : null;
@@ -138,9 +138,9 @@ export async function selectFreeLlmApiProfile(userId: number, id: string) {
   const db = await requireDb();
   const [row] = await db.select().from(ryzeFreeLlmApiProfiles).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id))).limit(1);
   if (!row) throw new Error("FreeLLMAPI profile not found.");
-  await db.transaction(async tx => {
-    await tx.update(ryzeFreeLlmApiProfiles).set({ selected: false, updatedAt: new Date() }).where(eq(ryzeFreeLlmApiProfiles.userId, userId));
-    await tx.update(ryzeFreeLlmApiProfiles).set({ selected: true, updatedAt: new Date() }).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id)));
+  db.transaction(tx => {
+    tx.update(ryzeFreeLlmApiProfiles).set({ selected: false, updatedAt: new Date() }).where(eq(ryzeFreeLlmApiProfiles.userId, userId)).run();
+    tx.update(ryzeFreeLlmApiProfiles).set({ selected: true, updatedAt: new Date() }).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id))).run();
   });
   return { ...profileView(row), apiKey: decryptProfileSecret(row.encryptedApiKey) };
 }

@@ -236,10 +236,10 @@ function Get-LatestPreviousRuntime() {
 }
 function Get-RunningProcess() {
   if (-not (Test-Path -LiteralPath $PidPath)) { return $null }
-  $pid = 0
-  [void][int]::TryParse((Get-Content -LiteralPath $PidPath -Raw), [ref]$pid)
-  if ($pid -le 0) { return $null }
-  $process = Get-CimInstance Win32_Process -Filter "ProcessId = $pid" -ErrorAction SilentlyContinue
+  $recordedPid = 0
+  [void][int]::TryParse((Get-Content -LiteralPath $PidPath -Raw), [ref]$recordedPid)
+  if ($recordedPid -le 0) { return $null }
+  $process = Get-CimInstance Win32_Process -Filter "ProcessId = $recordedPid" -ErrorAction SilentlyContinue
   if (-not $process) { Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue; return $null }
   if ($process.Name -notmatch '^node(\.exe)?$' -or $process.CommandLine -notmatch 'server[\\/]dist[\\/]index\.js') { throw 'The recorded FreeLLMAPI PID does not match the managed sidecar. No process was stopped.' }
   return $process
