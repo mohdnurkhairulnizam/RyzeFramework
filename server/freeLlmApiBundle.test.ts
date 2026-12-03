@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -114,6 +114,31 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     const startScript = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Start-Ryze.ps1"), "utf8");
     expect(startScript).toContain("if ((Test-Path -LiteralPath $sidecarManager -PathType Leaf) -and (Test-Path -LiteralPath $sidecarManifest -PathType Leaf))");
     expect(startScript).not.toContain("Test-Path -LiteralPath $sidecarManager -PathType Leaf -and Test-Path -LiteralPath $sidecarManifest");
+  });
+
+  it("rejects unparenthesized Test-Path conjunctions across every Windows PowerShell script", () => {
+    const unsafe: string[] = [];
+    for (const scriptPath of readdirSync(path.join(repositoryRoot, "scripts", "windows"))) {
+      if (!scriptPath.endsWith(".ps1")) continue;
+      const source = readFileSync(path.join(repositoryRoot, "scripts", "windows", scriptPath), "utf8");
+      for (const [lineNumber, line] of source.split(/\r?\n/).entries()) {
+        if (/Test-Path\s+-LiteralPath[^\r\n]*\s-(?:and|or)\s+Test-Path\s+-LiteralPath/.test(line)) {
+          unsafe.push(`${scriptPath}:${lineNumber + 1}`);
+        }
+      }
+    }
+    expect(unsafe).toEqual([]);
+  });
+
+  it("covers the Windows Start-Ryze.cmd to managed sidecar startup chain", () => {
+    const cmd = readFileSync(path.join(repositoryRoot, "Start-Ryze.cmd"), "utf8");
+    const startScript = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Start-Ryze.ps1"), "utf8");
+    expect(cmd).toContain('set "SCRIPT=%~dp0scripts\\windows\\Start-Ryze.ps1"');
+    expect(cmd).toContain('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%"');
+    expect(startScript).toContain("$sidecarManager = Join-Path $InstallDirectory 'scripts\\windows\\Manage-FreeLLMAPI.ps1'");
+    expect(startScript).toContain("$sidecarManifest = Join-Path $InstallDirectory 'vendor\\freellmapi\\runtime-manifest.json'");
+    expect(startScript).toContain("-File $sidecarManager -Action Start -InstallDirectory $InstallDirectory");
+    expect(startScript).toContain("The managed FreeLLMAPI sidecar could not be started");
   });
 
   it("ships a cleanup utility that protects the sidecar data boundary", () => {
