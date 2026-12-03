@@ -22,6 +22,7 @@ import {
   saveFileMetadata,
   searchMemory,
   saveOpenCodeSessionId,
+  clearOpenCodeSessionMappings,
   updateSafeSettings,
   updateTask,
   ensureRyzeIdentity,
@@ -395,6 +396,7 @@ export const ryzeRouter = router({
       try {
         if (input.selected) configureFreeLlmApi({ baseUrl: input.baseUrl, model: input.model, apiKey: input.apiKey });
         const saved = await saveFreeLlmApiProfile(ctx.user.id, input);
+        if (input.selected) await clearOpenCodeSessionMappings(ctx.user.id);
         return saved;
       } catch (error) {
         throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "FreeLLMAPI profile could not be saved." });
@@ -405,6 +407,7 @@ export const ryzeRouter = router({
     .mutation(async ({ ctx, input }) => {
       try {
         const profile = await selectFreeLlmApiProfile(ctx.user.id, input.id);
+        await clearOpenCodeSessionMappings(ctx.user.id);
         return { ...configureFreeLlmApi({ baseUrl: profile.baseUrl, model: profile.model, apiKey: profile.apiKey }), profile: { ...profile, apiKey: undefined } };
       } catch (error) {
         throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "FreeLLMAPI profile could not be selected." });

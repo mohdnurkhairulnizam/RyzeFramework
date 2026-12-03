@@ -8,9 +8,13 @@ export type FreeLlmApiInput = {
   apiKey: string;
 };
 
+export function normalizeFreeLlmApiModel(model: string) {
+  return model.trim() || "auto";
+}
+
 function validateInput(input: FreeLlmApiInput) {
   const apiKey = input.apiKey.trim();
-  const model = input.model.trim();
+  const model = normalizeFreeLlmApiModel(input.model);
   const baseUrl = input.baseUrl.trim();
   if (apiKey.length < 8 || apiKey.length > 512 || !/^[A-Za-z0-9._~+/=-]+$/.test(apiKey)) {
     throw new Error("The FreeLLMAPI key format was not accepted.");

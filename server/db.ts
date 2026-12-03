@@ -384,6 +384,11 @@ export async function saveOpenCodeSessionId(userId: number, ryzeSessionId: strin
     });
 }
 
+export async function clearOpenCodeSessionMappings(userId: number) {
+  const db = await requireDb();
+  await db.delete(ryzeOpenCodeSessions).where(eq(ryzeOpenCodeSessions.userId, userId));
+}
+
 export async function createTask(userId: number, sessionId: string, prompt: string, action: string) {
   const db = await requireDb();
   const task = { id: `task_${nanoid(14)}`, userId, sessionId, prompt: prompt.slice(0, 5000), action, status: "PENDING" as const, totalSteps: 1 };

@@ -206,7 +206,7 @@ export default function Home() {
     onError: mutationError => toast.error(mutationError.message),
   });
   const freeLlmApiProfiles = trpc.ryze.freeLlmApiProfiles.useQuery(undefined, { enabled: localBuild && isAuthenticated });
-  const saveFreeLlmApiProfile = trpc.ryze.saveFreeLlmApiProfile.useMutation({ onSuccess: async () => { await freeLlmApiProfiles.refetch(); toast.success("FreeLLMAPI profile saved."); }, onError: error => toast.error(error.message) });
+  const saveFreeLlmApiProfile = trpc.ryze.saveFreeLlmApiProfile.useMutation({ onSuccess: async () => { await freeLlmApiProfiles.refetch(); toast.success("FreeLLMAPI profile saved. Restart Ryze before sending a prompt."); }, onError: error => toast.error(error.message) });
   const selectFreeLlmApiProfile = trpc.ryze.selectFreeLlmApiProfile.useMutation({ onSuccess: async result => { await Promise.all([freeLlmApiProfiles.refetch(), integrationStatus.refetch()]); toast.success(result.message); }, onError: error => toast.error(error.message) });
   const deleteFreeLlmApiProfile = trpc.ryze.deleteFreeLlmApiProfile.useMutation({ onSuccess: async () => { await freeLlmApiProfiles.refetch(); toast.success("FreeLLMAPI profile removed."); }, onError: error => toast.error(error.message) });
   const exportFreeLlmApiProfiles = trpc.ryze.exportFreeLlmApiProfiles.useMutation({ onError: error => toast.error(error.message) });
