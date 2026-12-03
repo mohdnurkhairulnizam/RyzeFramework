@@ -27,6 +27,8 @@ if ([IO.Path]::GetFullPath($SourceDirectory) -eq [IO.Path]::GetFullPath($Install
 if (-not (Test-Path (Join-Path $SourceDirectory 'scripts\windows\ensure-opencode-config.mjs'))) { throw 'The extracted update package is incomplete. Extract the full Windows Installer ZIP and try again.' }
 
 $doctorScript = Join-Path $SourceDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1'
+$sidecarManager = $doctorScript
+$sidecarWasRunning = $false
 if (Test-Path -LiteralPath $doctorScript -PathType Leaf) {
   Write-Host 'Running read-only FreeLLMAPI sidecar Doctor before replacing application files.' -ForegroundColor Cyan
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $doctorScript -Action Doctor -InstallDirectory $SourceDirectory
@@ -56,6 +58,22 @@ foreach ($workerProcess in $workerProcesses) {
   try { Wait-Process -Id $workerProcess.ProcessId -Timeout 10 -ErrorAction SilentlyContinue } catch { }
   if (Get-Process -Id $workerProcess.ProcessId -ErrorAction SilentlyContinue) {
     throw "Telegram worker PID $($workerProcess.ProcessId) could not be stopped; no application files were updated."
+  }
+}
+
+if (Test-Path -LiteralPath $doctorScript -PathType Leaf) {
+  $statusOutput = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Status -InstallDirectory $SourceDirectory 2>&1)
+  if ($LASTEXITCODE -ne 0) { throw 'Could not determine the managed FreeLLMAPI sidecar state before update. No application files were changed.' }
+  try { $sidecarStatus = ($statusOutput -join "`n") | ConvertFrom-Json } catch { throw 'The managed FreeLLMAPI sidecar status was not valid JSON. No application files were changed.' }
+  $sidecarWasRunning = [bool]$sidecarStatus.running
+  if ($sidecarWasRunning) {
+    Write-Host 'Stopping the managed FreeLLMAPI sidecar before replacing its active runtime.' -ForegroundColor Cyan
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Stop -InstallDirectory $SourceDirectory
+    if ($LASTEXITCODE -ne 0) { throw 'The managed FreeLLMAPI sidecar could not be stopped. No application files were changed.' }
+    $afterStop = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Status -InstallDirectory $SourceDirectory 2>&1)
+    if ($LASTEXITCODE -ne 0) { throw 'Could not verify that the managed FreeLLMAPI sidecar stopped. No application files were changed.' }
+    try { $afterStopStatus = ($afterStop -join "`n") | ConvertFrom-Json } catch { throw 'The managed FreeLLMAPI post-stop status was not valid JSON. No application files were changed.' }
+    if ([bool]$afterStopStatus.running) { throw 'The managed FreeLLMAPI sidecar is still running. No application files were changed.' }
   }
 }
 
@@ -114,6 +132,11 @@ if (Test-Path -LiteralPath (Join-Path $InstallDirectory 'vendor\freellmapi\runti
   Write-Host 'Updating the pinned FreeLLMAPI Windows sidecar. Existing provider-key data remains in its separate encrypted database.'
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1') -Action Install -InstallDirectory $InstallDirectory
   if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI sidecar update failed. Existing Ryze configuration and data were preserved.' }
+  if ($sidecarWasRunning) {
+    Write-Host 'Restarting the managed FreeLLMAPI sidecar after the successful update.' -ForegroundColor Cyan
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1') -Action Start -InstallDirectory $InstallDirectory
+    if ($LASTEXITCODE -ne 0) { throw 'The FreeLLMAPI sidecar was updated but could not be restarted. Review freellmapi-error.log before starting Ryze.' }
+  }
 } else {
   Write-Host 'This update package does not include the FreeLLMAPI sidecar payload; the existing gateway configuration was preserved.' -ForegroundColor Yellow
 }

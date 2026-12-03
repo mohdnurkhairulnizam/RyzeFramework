@@ -87,6 +87,24 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(update.indexOf("-Action Doctor -InstallDirectory $SourceDirectory")).toBeLessThan(update.indexOf("robocopy.exe $SourceDirectory"));
   });
 
+  it("stops the managed sidecar before update and restores its prior running state", () => {
+    const update = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8").replace(/\r\n/g, "\n");
+    expect(update).toContain("$sidecarWasRunning = [bool]$sidecarStatus.running");
+    expect(update).toContain("-Action Stop -InstallDirectory $SourceDirectory");
+    expect(update).toContain("The managed FreeLLMAPI sidecar is still running");
+    expect(update).toContain("-Action Start -InstallDirectory $InstallDirectory");
+    expect(update.indexOf("-Action Stop -InstallDirectory $SourceDirectory")).toBeLessThan(update.indexOf("robocopy.exe $SourceDirectory"));
+  });
+
+  it("treats stale sidecar PIDs safely and hashes readable files with sharing", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8").replace(/\r\n/g, "\n");
+    expect(manager).toContain("Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue");
+    expect(manager).toContain("$entryPoint = [IO.Path]::GetFullPath");
+    expect(manager).toContain("[IO.FileShare]::ReadWrite");
+    expect(manager).toContain("$sha256.ComputeHash($stream)");
+    expect(manager).not.toContain("The recorded FreeLLMAPI PID does not match the managed sidecar");
+  });
+
   it("captures native ACL output instead of returning it from Read-SidecarEnv", () => {
     const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
     expect(manager).toContain("[hashtable]$values = @{}");

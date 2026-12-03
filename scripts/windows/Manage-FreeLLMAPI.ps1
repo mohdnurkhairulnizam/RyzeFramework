@@ -235,14 +235,22 @@ function Get-LatestPreviousRuntime() {
   return $null
 }
 function Get-RunningProcess() {
-  if (-not (Test-Path -LiteralPath $PidPath)) { return $null }
-  $recordedPid = 0
-  [void][int]::TryParse((Get-Content -LiteralPath $PidPath -Raw), [ref]$recordedPid)
-  if ($recordedPid -le 0) { return $null }
-  $process = Get-CimInstance Win32_Process -Filter "ProcessId = $recordedPid" -ErrorAction SilentlyContinue
-  if (-not $process) { Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue; return $null }
-  if ($process.Name -notmatch '^node(\.exe)?$' -or $process.CommandLine -notmatch 'server[\\/]dist[\\/]index\.js') { throw 'The recorded FreeLLMAPI PID does not match the managed sidecar. No process was stopped.' }
-  return $process
+  if (Test-Path -LiteralPath $PidPath) {
+    $recordedPid = 0
+    [void][int]::TryParse((Get-Content -LiteralPath $PidPath -Raw), [ref]$recordedPid)
+    if ($recordedPid -gt 0) {
+      $process = Get-CimInstance Win32_Process -Filter "ProcessId = $recordedPid" -ErrorAction SilentlyContinue
+      if ($process -and $process.Name -match '^node(\.exe)?$' -and $process.CommandLine -match 'server[\\/]dist[\\/]index\.js') { return $process }
+    }
+    Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue
+  }
+  $entryPoint = [IO.Path]::GetFullPath((Join-Path $CurrentPath 'server\dist\index.js'))
+  $orphan = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.Name -match '^node(\.exe)?$' -and $_.CommandLine -and
+    $_.CommandLine.IndexOf($entryPoint, [StringComparison]::OrdinalIgnoreCase) -ge 0
+  } | Select-Object -First 1)
+  if ($orphan.Count -gt 0) { return $orphan[0] }
+  return $null
 }
 function Invoke-Health($Manifest) {
   $url = "http://127.0.0.1:$((Read-SidecarEnv).PORT)$($Manifest.healthPath)"
@@ -282,8 +290,11 @@ function Test-ReadableFile([string]$Path) {
   $result.exists = $true
   try {
     $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
-    try { $result.readable = $true } finally { $stream.Dispose() }
-    $result.sha256 = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToUpperInvariant()
+    try {
+      $result.readable = $true
+      $sha256 = [Security.Cryptography.SHA256]::Create()
+      try { $result.sha256 = ([BitConverter]::ToString($sha256.ComputeHash($stream))).Replace('-', '').ToUpperInvariant() } finally { $sha256.Dispose() }
+    } finally { $stream.Dispose() }
   } catch { $result.error = $_.Exception.Message }
   return [pscustomobject]$result
 }
