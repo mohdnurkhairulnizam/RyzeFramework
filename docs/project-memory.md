@@ -1,10 +1,10 @@
 # RyzeFramework Project Memory
 
-**Record date:** 28 November 2026
+**Record date:** 3 December 2026
 **Repository:** `mohdnurkhairulnizam/RyzeFramework`
 **Working branch:** `feature/mempalace-production-gate`
-**Current implementation commit:** `1ef9d778741c5a77f5bd882c3dee5e0aaf17ddba`
-**Pushed checkpoint:** `1ef9d77` on `origin/feature/mempalace-production-gate`; it contains the reversible MemPalace adapter/outbox/bridge, Windows runner, evidence, and refreshed next-AI continuation prompt. PR #1 remains open and unmerged.
+**Current implementation commit:** `020e2502db44c2dd3c965a00c1f65ffcdd0d4762`
+**Pushed checkpoint:** `020e250` on `origin/feature/mempalace-production-gate`; it contains the diagnostic-first FreeLLMAPI sidecar/startup documentation checkpoint and the dated next-AI continuation prompt. Earlier implementation commits remain in branch history; PR #1 remains open and unmerged.
 
 This file is the durable project-memory index for the work completed in this repository. It records decisions and evidence boundaries; it does not contain passwords, API keys, Telegram sessions, databases, backups, logs, or personal data.
 
@@ -301,3 +301,22 @@ Next work is review of the synthetic executor contract and a separately authoriz
 ## Next-AI continuation handoff package — 30 November 2026
 
 The owner requested a copy-ready prompt and single-upload archive for another AI to continue this project. The authoritative prompt is `docs/next-ai-handoff-prompt-2026-11-30.md`; the companion ZIP is `docs/handoff/RyzeFramework-AI-Handoff-2026-11-30.zip`. The prompt is based on source checkpoint `3b312530ece4a408fd9a7b18e5b28773b5019c31`, where `package.json` declared `ryze-sandbox` version `1.0.0`; the handoff-only commit does not imply an application version bump. It requires the next AI to fetch the existing branch, explain its understanding of the true product goal, stage statuses, evidence and next work to the owner, and wait for correction before implementation. The ZIP contains selected non-private project documents/evidence only; GitHub remains the source of truth.
+
+
+## Current checkpoint — FreeLLMAPI diagnostic-first sidecar and startup hardening — 3 December 2026
+
+This entry supersedes older current-status summaries for the sidecar work while preserving their historical evidence. The product-level FreeLLMAPI integration is pinned to v0.9.9 under `vendor/freellmapi/freellmapi-v0.9.9.tar.gz`, upstream commit `1edb8d56f8b9e0361e8c75987591794a3dd028d5`, archive SHA-256 `aedcda4cbf45b4b6ecc0c4a8166cb576e8079186acef549e7fde9d740e54dc75`, with the upstream MIT license retained. The Windows installer builds this clean source payload locally and does not ship `node_modules`, live databases, provider keys, owner passwords, Telegram secrets, logs, or private backups.
+
+The authoritative FreeLLMAPI provider-key boundary is `%LOCALAPPDATA%\\RyzeFramework\\freellmapi-sidecar\\data\\freeapi.db`. The sidecar has its own protected `sidecar.env` and `ENCRYPTION_KEY`, runs beside Ryze at loopback `127.0.0.1:31415`, and uses unique runtime revision directories under `versions\\current`, `versions\\previous`, and retained rollback trees. Ryze does not copy, query, or store FreeLLMAPI upstream provider keys in Ryze SQLite, memory, task logs, ordinary exports, or installer packages. Native Ryze provider-key CRUD remains intentionally unimplemented; the bundled FreeLLMAPI dashboard remains the provider-key management surface until its API authentication contract is safely reviewed.
+
+The sidecar manager now has diagnostic-first behavior. `doctor` is read-only and reports elevation/admin state, `whoami` identity/groups, profile paths, owner/ACL/inheritance/deny/attributes, EFS `cipher /c`, real `File.Open` read probes, SHA-256 evidence, provider-database presence/hash, and junction-target safety. `repair` is explicit rather than hidden inside normal install/update/start/verify behavior. Repair captures native command output, records hash-only protected-configuration evidence, and never traverses or modifies the provider-key `data\\` boundary. Existing readable `sidecar.env` and `ENCRYPTION_KEY` are preserved and validated rather than rewritten; invalid existing configuration fails clearly instead of silently generating a replacement.
+
+The confirmed Fix4 root cause was native `icacls`/`takeown` output leaking into the PowerShell pipeline. That caused `Read-SidecarEnv()` to return strings instead of a hashtable, which then caused the `ContainsKey('ENCRYPTION_KEY')` failure. The fix explicitly captures native output, gives `Read-SidecarEnv()` an explicit hashtable contract, adds a hard type guard before key access, and limits repair evidence to hashes. `Update-Ryze.ps1` and sidecar installation now run read-only Doctor/preflight before copying, building, or creating a new runtime tree. Native `better-sqlite3` and `esbuild` runtime checks are covered by the pinned workspace build allowlist and focused tests.
+
+A separate startup defect was fixed in `Start-Ryze.ps1`. Two unparenthesized `Test-Path` calls joined by `-and` caused PowerShell to bind `-LiteralPath` twice and raise `ParameterAlreadyBound`. Each call is now parenthesized. Regression coverage scans all Windows PowerShell scripts for the unsafe form and covers `Start-Ryze.cmd` → `Start-Ryze.ps1` → `Manage-FreeLLMAPI.ps1 -Action Start`.
+
+Evidence for this checkpoint: `pnpm run check` PASS; focused `server/freeLlmApiBundle.test.ts` PASS with 12 tests; `git diff --check` PASS; PowerShell delimiter/static scans PASS across 18 scripts; and final ZIP audit PASS. Relevant implementation commits are `4331a2e` (`fix: diagnose sidecar permissions before update`), `0b0cca2` (`fix: parenthesize Windows startup path checks`), and `79e7e06` (`test: guard Windows startup path conditions`). The final Windows update/test package is `RyzeFramework-Windows-FreeLLMAPI-Sidecar-20261203-DiagnosticFix3.zip`, SHA-256 `cdc6fe0e2fe18e1924b3a5d9279a6634ead7612efd599dd9ca4e251d6f729f28`.
+
+Repository and Linux-sandbox evidence are **PASS**; actual target-Windows/NTFS/EFS/junction/native-binding/startup acceptance is **UNVERIFIED** because no Windows execution occurred in this environment. The owner must run the package on the existing installation and retain sanitized evidence for Doctor, update preservation, startup, sidecar health, FreeLLMAPI first-run/provider-key setup, Ryze unified-key configuration, stop/start, backup/restore, failed-health handling, and rollback. Do not infer Windows acceptance from package creation or Linux tests.
+
+Current stage disposition remains: Stage 1 **PARTIAL — closed for sequencing, not complete**; Stage 2 **CLOSED WITH OWNER APPROVAL for its documented signoff scope**; Stage 3 **INCOMPLETE**; Stage 4 **NOT IMPLEMENTED / DESIGN ONLY**. OpenCode remains chat-only/deny-all in the current implementation; arbitrary tools are not active. After Windows sidecar acceptance, the next bounded Stage 3 work should use candidate → isolated test → owner approval → versioned promotion → rollback. SQLite remains authoritative and MemPalace remains optional/rebuildable and non-authoritative.
