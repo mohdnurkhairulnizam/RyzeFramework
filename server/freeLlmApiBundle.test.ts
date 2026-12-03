@@ -65,6 +65,7 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(manager).toContain("Ensure-WorkspaceLinks $CurrentPath");
     expect(manager).toContain("cmd.exe /d /c \"rmdir");
     expect(manager).toContain("Junctions contain absolute Windows targets");
+    expect(manager).not.toMatch(/Remove-Item -LiteralPath \$linkPath/);
   });
 
   it("ships a cleanup utility that protects the sidecar data boundary", () => {

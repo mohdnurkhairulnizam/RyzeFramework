@@ -158,7 +158,9 @@ function Ensure-WorkspaceLinks([string]$RuntimePath) {
       # itself keeps activation independent of the previous absolute target.
       $attributes = [IO.FileAttributes]$existing.Attributes
       if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-        Remove-Item -LiteralPath $linkPath -Force -ErrorAction SilentlyContinue
+        # Do not use Remove-Item here. Windows PowerShell may follow the
+        # junction and prompt to delete its children. rmdir removes the
+        # directory junction entry itself without traversing its target.
         & cmd.exe /d /c "rmdir `"$linkPath`"" 2>$null | Out-Null
         if (Get-Item -LiteralPath $linkPath -Force -ErrorAction SilentlyContinue) { throw "Could not replace the FreeLLMAPI workspace link: $linkPath" }
       } else {
