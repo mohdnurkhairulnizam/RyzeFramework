@@ -62,6 +62,10 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
   it("repairs protected configuration before reading it and rewires moved Windows junctions", () => {
     const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
     expect(manager.indexOf("Repair-SidecarPermissions }\n  if (Test-Path -LiteralPath $SidecarEnv")).toBeGreaterThan(-1);
+    expect(manager).toContain("catch [System.UnauthorizedAccessException]");
+    expect(manager).toContain("Repair-ExactFileAcl $SidecarEnv");
+    expect(manager).toContain("$managedPath -ne $SidecarRoot");
+    expect(manager).toContain("$recurse = $isContainer -and $managedPath -ne $SidecarRoot");
     expect(manager).toContain("Ensure-WorkspaceLinks $CurrentPath");
     expect(manager).toContain("cmd.exe /d /c \"rmdir");
     expect(manager).toContain("Junctions contain absolute Windows targets");

@@ -55,11 +55,35 @@ function Read-SidecarEnv() {
   $values = @{}
   if (Test-Path -LiteralPath $SidecarRoot -PathType Container) { Repair-SidecarPermissions }
   if (Test-Path -LiteralPath $SidecarEnv) {
-    foreach ($line in Get-Content -LiteralPath $SidecarEnv) {
+    try { $envLines = @(Get-Content -LiteralPath $SidecarEnv -ErrorAction Stop) }
+    catch [System.UnauthorizedAccessException] {
+      Repair-ExactFileAcl $SidecarEnv
+      $envLines = @(Get-Content -LiteralPath $SidecarEnv -ErrorAction Stop)
+    }
+    foreach ($line in $envLines) {
       if ($line -match '^(\w+)=(.*)$') { $values[$Matches[1]] = $Matches[2] }
     }
   }
   return $values
+}
+function Repair-ExactFileAcl([string]$Path) {
+  $identity = (& whoami).Trim()
+  Write-Host "Repairing access to protected FreeLLMAPI configuration file: $Path" -ForegroundColor Yellow
+  & attrib.exe -R $Path 2>$null | Out-Null
+  & icacls.exe $Path /reset /C
+  $resetExit = $LASTEXITCODE
+  $grantArgs = @($Path, '/grant:r', "${identity}:F", '/C')
+  & icacls.exe @grantArgs
+  $grantExit = $LASTEXITCODE
+  if ($resetExit -ne 0 -or $grantExit -ne 0) {
+    Write-Host 'The exact file ACL was not sufficient; attempting ownership recovery.' -ForegroundColor Yellow
+    & takeown.exe /F $Path /D Y /A
+    if ($LASTEXITCODE -ne 0) { throw "Could not take ownership of protected FreeLLMAPI configuration file: $Path. Re-run Update-Ryze.cmd as Administrator." }
+    & icacls.exe $Path /reset /C
+    if ($LASTEXITCODE -ne 0) { throw "Could not reset the ACL on protected FreeLLMAPI configuration file: $Path. Re-run Update-Ryze.cmd as Administrator." }
+    & icacls.exe @grantArgs
+    if ($LASTEXITCODE -ne 0) { throw "Could not grant the current Windows account access to: $Path. Re-run Update-Ryze.cmd as Administrator." }
+  }
 }
 function Repair-SidecarPermissions() {
   $sidecarExists = Test-Path -LiteralPath $SidecarRoot -PathType Container -ErrorAction SilentlyContinue
@@ -82,15 +106,16 @@ function Repair-SidecarPermissions() {
       if ($entry.kind -eq 'file' -and $managedPath -notin @($SidecarEnv, $StatePath, $PidPath)) { continue }
     }
     $isContainer = $entry.kind -eq 'container'
-    if ($isContainer) { & attrib.exe -R "$managedPath\*" /S /D 2>$null | Out-Null }
+    $recurse = $isContainer -and $managedPath -ne $SidecarRoot
+    if ($recurse) { & attrib.exe -R "$managedPath\*" /S /D 2>$null | Out-Null }
     $resetArgs = @($managedPath, '/reset')
-    if ($isContainer) { $resetArgs += '/T' }
+    if ($recurse) { $resetArgs += '/T' }
     $resetArgs += @('/C', '/Q')
     & icacls.exe @resetArgs | Out-Null
     if ($LASTEXITCODE -ne 0 -and ($exists -or $entry.required)) {
       Write-Host "ACL reset could not fully repair $managedPath. Attempting ownership recovery; Windows may request administrator approval." -ForegroundColor Yellow
       $takeownArgs = @('/F', $managedPath)
-      if ($isContainer) { $takeownArgs += '/R' }
+      if ($recurse) { $takeownArgs += '/R' }
       $takeownArgs += @('/D', 'Y', '/A')
       & takeown.exe @takeownArgs | Out-Null
       if ($LASTEXITCODE -ne 0) { throw "Could not take ownership of protected FreeLLMAPI data path: $managedPath. Re-run Update-Ryze.cmd as Administrator." }
@@ -98,7 +123,7 @@ function Repair-SidecarPermissions() {
       if ($LASTEXITCODE -ne 0) { throw "Could not reset permissions on protected FreeLLMAPI data path: $managedPath. Re-run Update-Ryze.cmd as Administrator." }
     }
     $grantArgs = @($managedPath, '/inheritance:r', '/grant:r', "${identity}:(OI)(CI)F")
-    if ($isContainer) { $grantArgs += '/T' }
+    if ($recurse) { $grantArgs += '/T' }
     $grantArgs += @('/C', '/Q')
     & icacls.exe @grantArgs | Out-Null
     if ($LASTEXITCODE -ne 0 -and ($exists -or $entry.required)) { throw "Could not restore access to protected FreeLLMAPI data path: $managedPath. Re-run Update-Ryze.cmd as Administrator." }
