@@ -110,6 +110,12 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(workspace).toContain("  - esbuild");
   });
 
+  it("keeps the Windows startup sidecar existence check PowerShell-safe", () => {
+    const startScript = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Start-Ryze.ps1"), "utf8");
+    expect(startScript).toContain("if ((Test-Path -LiteralPath $sidecarManager -PathType Leaf) -and (Test-Path -LiteralPath $sidecarManifest -PathType Leaf))");
+    expect(startScript).not.toContain("Test-Path -LiteralPath $sidecarManager -PathType Leaf -and Test-Path -LiteralPath $sidecarManifest");
+  });
+
   it("ships a cleanup utility that protects the sidecar data boundary", () => {
     const cleanup = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Cleanup-FreeLLMAPI-StaleVersions.ps1"), "utf8");
     expect(cleanup).toContain("$dataRoot = Join-Path $resolvedSidecarRoot 'data'");

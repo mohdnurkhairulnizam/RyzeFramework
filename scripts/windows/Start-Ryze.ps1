@@ -56,7 +56,7 @@ try {
 
 $sidecarManager = Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1'
 $sidecarManifest = Join-Path $InstallDirectory 'vendor\freellmapi\runtime-manifest.json'
-if (Test-Path -LiteralPath $sidecarManager -PathType Leaf -and Test-Path -LiteralPath $sidecarManifest -PathType Leaf) {
+if ((Test-Path -LiteralPath $sidecarManager -PathType Leaf) -and (Test-Path -LiteralPath $sidecarManifest -PathType Leaf)) {
   Write-Host 'Starting the managed FreeLLMAPI localhost sidecar.'
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Start -InstallDirectory $InstallDirectory
   if ($LASTEXITCODE -ne 0) { throw 'The managed FreeLLMAPI sidecar could not be started. Review freellmapi-error.log before starting OpenCode.' }
