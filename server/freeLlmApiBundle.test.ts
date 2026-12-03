@@ -59,17 +59,55 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(manager).not.toContain("$versionPath) { Repair-TreePermissions $versionPath; Remove-Item -LiteralPath $versionPath");
   });
 
-  it("repairs protected configuration before reading it and rewires moved Windows junctions", () => {
+  it("keeps protected configuration repair explicit and rewires moved Windows junctions", () => {
     const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
-    expect(manager.indexOf("Repair-SidecarPermissions }\n  if (Test-Path -LiteralPath $SidecarEnv")).toBeGreaterThan(-1);
-    expect(manager).toContain("catch [System.UnauthorizedAccessException]");
+    expect(manager).toContain("'Repair' { if (Test-Path -LiteralPath $SidecarEnv");
+    expect(manager).toContain("cannot be read. Run Manage-FreeLLMAPI.cmd doctor");
     expect(manager).toContain("Repair-ExactFileAcl $SidecarEnv");
     expect(manager).toContain("$managedPath -ne $SidecarRoot");
     expect(manager).toContain("$recurse = $isContainer -and $managedPath -ne $SidecarRoot");
+    expect(manager).not.toContain("[pscustomobject]@{ path = $SidecarData; kind = 'container'");
     expect(manager).toContain("Ensure-WorkspaceLinks $CurrentPath");
     expect(manager).toContain("cmd.exe /d /c \"rmdir");
     expect(manager).toContain("Junctions contain absolute Windows targets");
     expect(manager).not.toMatch(/Remove-Item -LiteralPath \$linkPath/);
+  });
+
+  it("runs a read-only diagnostic preflight before creating a new sidecar tree", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
+    const update = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8");
+    expect(manager).toContain("ValidateSet('Install','Verify','Start','Stop','Restart','Health','Status','Doctor','Repair','Rollback','Backup','Restore')");
+    expect(manager).toContain("function Invoke-Doctor()");
+    expect(manager).toContain("[IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)");
+    expect(manager).toContain("cipher.exe");
+    expect(manager).toContain("$result.aclProtected");
+    expect(manager).toContain("$result.safe = $resolved.StartsWith($root");
+    expect(manager.indexOf("Invoke-Doctor\n  New-Item -ItemType Directory -Path $VersionsRoot")).toBeGreaterThan(-1);
+    expect(update).toContain("-Action Doctor -InstallDirectory $SourceDirectory");
+    expect(update.indexOf("-Action Doctor -InstallDirectory $SourceDirectory")).toBeLessThan(update.indexOf("robocopy.exe $SourceDirectory"));
+  });
+
+  it("captures native ACL output instead of returning it from Read-SidecarEnv", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
+    expect(manager).toContain("[hashtable]$values = @{}");
+    expect(manager).toContain("return [hashtable]$values");
+    expect(manager).toContain("expected a hashtable");
+    expect(manager).toContain("Protected configuration SHA-256 before explicit repair");
+    expect(manager).toContain("Protected configuration SHA-256 after explicit repair");
+    expect(manager).toContain("if (Test-Path -LiteralPath $SidecarEnv -PathType Leaf)");
+    expect(manager).toContain("Existing FreeLLMAPI sidecar.env is missing a valid ENCRYPTION_KEY; it was not replaced.");
+    expect(manager).toContain("$resetOutput = @(& icacls.exe $Path /reset /C 2>&1)");
+    expect(manager).toContain("$grantOutput = @(& icacls.exe @grantArgs 2>&1)");
+    expect(manager).toContain("$takeownOutput = @(& takeown.exe /F $Path /D Y /A 2>&1)");
+    expect(manager).toContain("if (-not $exists -and -not $entry.required) { continue }");
+    expect(manager).toContain("better-sqlite3 binding loaded");
+    expect(manager).toContain("esbuild loaded");
+  });
+
+  it("allows native build scripts needed by the Windows runtime", () => {
+    const workspace = readFileSync(path.join(repositoryRoot, "pnpm-workspace.yaml"), "utf8");
+    expect(workspace).toContain("  - better-sqlite3");
+    expect(workspace).toContain("  - esbuild");
   });
 
   it("ships a cleanup utility that protects the sidecar data boundary", () => {

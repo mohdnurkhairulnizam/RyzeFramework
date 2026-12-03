@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-  [ValidateSet('Install','Verify','Start','Stop','Restart','Health','Status','Rollback','Backup','Restore')]
+  [ValidateSet('Install','Verify','Start','Stop','Restart','Health','Status','Doctor','Repair','Rollback','Backup','Restore')]
   [string]$Action = 'Status',
   [string]$RestoreArchive,
   [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\RyzeFramework')
@@ -52,38 +52,52 @@ function Assert-Archive($Manifest) {
   return $archive
 }
 function Read-SidecarEnv() {
-  $values = @{}
-  if (Test-Path -LiteralPath $SidecarRoot -PathType Container) { Repair-SidecarPermissions }
+  [hashtable]$values = @{}
   if (Test-Path -LiteralPath $SidecarEnv) {
     try { $envLines = @(Get-Content -LiteralPath $SidecarEnv -ErrorAction Stop) }
     catch [System.UnauthorizedAccessException] {
-      Repair-ExactFileAcl $SidecarEnv
-      $envLines = @(Get-Content -LiteralPath $SidecarEnv -ErrorAction Stop)
+      throw 'FreeLLMAPI sidecar.env exists but cannot be read. Run Manage-FreeLLMAPI.cmd doctor for owner, ACL, attributes, EFS, and elevation evidence; use the explicit Repair action only after reviewing that evidence.'
     }
     foreach ($line in $envLines) {
       if ($line -match '^(\w+)=(.*)$') { $values[$Matches[1]] = $Matches[2] }
     }
   }
-  return $values
+  return [hashtable]$values
+}
+function Assert-SidecarEnvValues($Values, [string]$Context) {
+  if ($null -eq $Values -or $Values -isnot [hashtable]) { throw "$Context returned an invalid environment value type; expected a hashtable. The configuration was not replaced and ENCRYPTION_KEY was not generated." }
+  return [hashtable]$Values
 }
 function Repair-ExactFileAcl([string]$Path) {
   $identity = (& whoami).Trim()
+  $beforeHash = '<unavailable>'
+  try { if (Test-Path -LiteralPath $Path -PathType Leaf -ErrorAction Stop) { $beforeHash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToUpperInvariant() } } catch { }
+  Write-Host "Protected configuration SHA-256 before explicit repair: $beforeHash"
   Write-Host "Repairing access to protected FreeLLMAPI configuration file: $Path" -ForegroundColor Yellow
-  & attrib.exe -R $Path 2>$null | Out-Null
-  & icacls.exe $Path /reset /C
+  $attribOutput = @(& attrib.exe -R $Path 2>&1)
+  $attribOutput | ForEach-Object { Write-Host $_ }
+  $resetOutput = @(& icacls.exe $Path /reset /C 2>&1)
   $resetExit = $LASTEXITCODE
+  $resetOutput | ForEach-Object { Write-Host $_ }
   $grantArgs = @($Path, '/grant:r', "${identity}:F", '/C')
-  & icacls.exe @grantArgs
+  $grantOutput = @(& icacls.exe @grantArgs 2>&1)
   $grantExit = $LASTEXITCODE
+  $grantOutput | ForEach-Object { Write-Host $_ }
   if ($resetExit -ne 0 -or $grantExit -ne 0) {
     Write-Host 'The exact file ACL was not sufficient; attempting ownership recovery.' -ForegroundColor Yellow
-    & takeown.exe /F $Path /D Y /A
+    $takeownOutput = @(& takeown.exe /F $Path /D Y /A 2>&1)
+    $takeownOutput | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw "Could not take ownership of protected FreeLLMAPI configuration file: $Path. Re-run Update-Ryze.cmd as Administrator." }
-    & icacls.exe $Path /reset /C
+    $resetOutput = @(& icacls.exe $Path /reset /C 2>&1)
+    $resetOutput | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw "Could not reset the ACL on protected FreeLLMAPI configuration file: $Path. Re-run Update-Ryze.cmd as Administrator." }
-    & icacls.exe @grantArgs
+    $grantOutput = @(& icacls.exe @grantArgs 2>&1)
+    $grantOutput | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw "Could not grant the current Windows account access to: $Path. Re-run Update-Ryze.cmd as Administrator." }
   }
+  $afterHash = '<unavailable>'
+  try { if (Test-Path -LiteralPath $Path -PathType Leaf -ErrorAction Stop) { $afterHash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToUpperInvariant() } } catch { }
+  Write-Host "Protected configuration SHA-256 after explicit repair: $afterHash"
 }
 function Repair-SidecarPermissions() {
   $sidecarExists = Test-Path -LiteralPath $SidecarRoot -PathType Container -ErrorAction SilentlyContinue
@@ -91,42 +105,47 @@ function Repair-SidecarPermissions() {
   $identity = (& whoami).Trim()
   $managedPaths = @(
     [pscustomobject]@{ path = $SidecarRoot; kind = 'container'; required = $true },
-    [pscustomobject]@{ path = $SidecarData; kind = 'container'; required = $false },
     [pscustomobject]@{ path = $LogRoot; kind = 'container'; required = $false },
-    [pscustomobject]@{ path = $SidecarEnv; kind = 'file'; required = $false },
     [pscustomobject]@{ path = $StatePath; kind = 'file'; required = $false },
     [pscustomobject]@{ path = $PidPath; kind = 'file'; required = $false }
   )
   foreach ($entry in $managedPaths) {
     $managedPath = $entry.path
     $exists = Test-Path -LiteralPath $managedPath -ErrorAction SilentlyContinue
-    if (-not $exists -and -not $entry.required) {
-      # Test-Path can return false for a protected file. icacls below is still
-      # invoked for sidecar.env/state files so it can repair that exact ACL.
-      if ($entry.kind -eq 'file' -and $managedPath -notin @($SidecarEnv, $StatePath, $PidPath)) { continue }
-    }
+    if (-not $exists -and -not $entry.required) { continue }
     $isContainer = $entry.kind -eq 'container'
     $recurse = $isContainer -and $managedPath -ne $SidecarRoot
-    if ($recurse) { & attrib.exe -R "$managedPath\*" /S /D 2>$null | Out-Null }
+    if ($recurse) {
+      $attribOutput = @(& attrib.exe -R "$managedPath\*" /S /D 2>&1)
+      $attribOutput | ForEach-Object { Write-Host $_ }
+    }
     $resetArgs = @($managedPath, '/reset')
     if ($recurse) { $resetArgs += '/T' }
     $resetArgs += @('/C', '/Q')
-    & icacls.exe @resetArgs | Out-Null
-    if ($LASTEXITCODE -ne 0 -and ($exists -or $entry.required)) {
+    $resetOutput = @(& icacls.exe @resetArgs 2>&1)
+    $resetExit = $LASTEXITCODE
+    $resetOutput | ForEach-Object { Write-Host $_ }
+    if ($resetExit -ne 0 -and ($exists -or $entry.required)) {
       Write-Host "ACL reset could not fully repair $managedPath. Attempting ownership recovery; Windows may request administrator approval." -ForegroundColor Yellow
       $takeownArgs = @('/F', $managedPath)
       if ($recurse) { $takeownArgs += '/R' }
       $takeownArgs += @('/D', 'Y', '/A')
-      & takeown.exe @takeownArgs | Out-Null
-      if ($LASTEXITCODE -ne 0) { throw "Could not take ownership of protected FreeLLMAPI data path: $managedPath. Re-run Update-Ryze.cmd as Administrator." }
-      & icacls.exe @resetArgs | Out-Null
-      if ($LASTEXITCODE -ne 0) { throw "Could not reset permissions on protected FreeLLMAPI data path: $managedPath. Re-run Update-Ryze.cmd as Administrator." }
+      $takeownOutput = @(& takeown.exe @takeownArgs 2>&1)
+      $takeownExit = $LASTEXITCODE
+      $takeownOutput | ForEach-Object { Write-Host $_ }
+      if ($takeownExit -ne 0) { throw "Could not take ownership of protected FreeLLMAPI data path: $managedPath. Re-run Update-Ryze.cmd as Administrator." }
+      $resetOutput = @(& icacls.exe @resetArgs 2>&1)
+      $resetExit = $LASTEXITCODE
+      $resetOutput | ForEach-Object { Write-Host $_ }
+      if ($resetExit -ne 0) { throw "Could not reset permissions on protected FreeLLMAPI data path: $managedPath. Re-run Update-Ryze.cmd as Administrator." }
     }
     $grantArgs = @($managedPath, '/inheritance:r', '/grant:r', "${identity}:(OI)(CI)F")
     if ($recurse) { $grantArgs += '/T' }
     $grantArgs += @('/C', '/Q')
-    & icacls.exe @grantArgs | Out-Null
-    if ($LASTEXITCODE -ne 0 -and ($exists -or $entry.required)) { throw "Could not restore access to protected FreeLLMAPI data path: $managedPath. Re-run Update-Ryze.cmd as Administrator." }
+    $grantOutput = @(& icacls.exe @grantArgs 2>&1)
+    $grantExit = $LASTEXITCODE
+    $grantOutput | ForEach-Object { Write-Host $_ }
+    if ($grantExit -ne 0 -and ($exists -or $entry.required)) { throw "Could not restore access to protected FreeLLMAPI data path: $managedPath. Re-run Update-Ryze.cmd as Administrator." }
   }
 }
 function Repair-TreePermissions([string]$Path) {
@@ -134,33 +153,38 @@ function Repair-TreePermissions([string]$Path) {
   Repair-SidecarPermissions
   $items = @(Get-ChildItem -LiteralPath $Path -Force -Recurse -ErrorAction Stop)
   foreach ($item in $items) {
-    & icacls.exe $item.FullName /reset /C /Q | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Could not reset ACLs on the FreeLLMAPI runtime item: $($item.FullName)" }
+    $itemOutput = @(& icacls.exe $item.FullName /reset /C /Q 2>&1)
+    $itemExit = $LASTEXITCODE
+    $itemOutput | ForEach-Object { Write-Host $_ }
+    if ($itemExit -ne 0) { throw "Could not reset ACLs on the FreeLLMAPI runtime item: $($item.FullName)" }
   }
-  & icacls.exe $Path /reset /C /Q | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "Could not reset ACLs on the FreeLLMAPI runtime tree: $Path" }
+  $treeOutput = @(& icacls.exe $Path /reset /C /Q 2>&1)
+  $treeExit = $LASTEXITCODE
+  $treeOutput | ForEach-Object { Write-Host $_ }
+  if ($treeExit -ne 0) { throw "Could not reset ACLs on the FreeLLMAPI runtime tree: $Path" }
   $identity = (& whoami).Trim()
-  & icacls.exe $Path /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C /Q | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "Could not restore access to the FreeLLMAPI runtime tree: $Path" }
+  $grantOutput = @(& icacls.exe $Path /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C /Q 2>&1)
+  $grantExit = $LASTEXITCODE
+  $grantOutput | ForEach-Object { Write-Host $_ }
+  if ($grantExit -ne 0) { throw "Could not restore access to the FreeLLMAPI runtime tree: $Path" }
 }
 function Ensure-SidecarEnv() {
-  # Repair the exact file ACL before Read-SidecarEnv calls Get-Content. A
-  # parent-only or post-read repair cannot recover a protected sidecar.env.
-  if (Test-Path -LiteralPath $SidecarRoot) { Repair-SidecarPermissions }
   New-Item -ItemType Directory -Path $SidecarData,$LogRoot -Force | Out-Null
-  $values = Read-SidecarEnv
-  if (-not $values.ContainsKey('ENCRYPTION_KEY') -or $values.ENCRYPTION_KEY -notmatch '^[0-9a-fA-F]{64}$') {
-    $key = (& node.exe -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))").Trim()
-    if ($LASTEXITCODE -ne 0 -or $key -notmatch '^[0-9a-fA-F]{64}$') { throw 'Could not create the FreeLLMAPI encryption key.' }
-    $values['ENCRYPTION_KEY'] = $key
+  if (Test-Path -LiteralPath $SidecarEnv -PathType Leaf) {
+    $existing = Assert-SidecarEnvValues (Read-SidecarEnv) 'Read-SidecarEnv'
+    if (-not $existing.ContainsKey('ENCRYPTION_KEY') -or $existing.ENCRYPTION_KEY -notmatch '^[0-9a-fA-F]{64}$') { throw 'Existing FreeLLMAPI sidecar.env is missing a valid ENCRYPTION_KEY; it was not replaced. Review it with Doctor or restore an owner backup.' }
+    return
   }
+  $values = Assert-SidecarEnvValues (Read-SidecarEnv) 'Read-SidecarEnv'
+  $key = (& node.exe -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))").Trim()
+  if ($LASTEXITCODE -ne 0 -or $key -notmatch '^[0-9a-fA-F]{64}$') { throw 'Could not create the FreeLLMAPI encryption key.' }
+  $values['ENCRYPTION_KEY'] = $key
   $values['HOST'] = '127.0.0.1'
   if (-not $values.ContainsKey('PORT')) { $values['PORT'] = '31415' }
   $values['FREEAPI_DB_PATH'] = (Join-Path $SidecarData 'freeapi.db')
   $values['NODE_ENV'] = 'production'
   $lines = @($values.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Key)=$($_.Value)" })
   $lines | Set-Content -LiteralPath $SidecarEnv -Encoding UTF8
-  Repair-SidecarPermissions
 }
 function Ensure-WorkspaceLinks([string]$RuntimePath) {
   $nodeModules = Join-Path $RuntimePath 'node_modules'
@@ -232,10 +256,78 @@ function Invoke-Health($Manifest) {
     return [pscustomobject]@{ state = 'unavailable'; httpStatus = $status; url = $url }
   }
 }
+function Get-NativeDiagnostic([string]$FilePath, [string[]]$Arguments) {
+  $output = @(& $FilePath @Arguments 2>&1)
+  $exitCode = $LASTEXITCODE
+  return [pscustomobject]@{ exitCode = $exitCode; output = @($output | ForEach-Object { [string]$_ }) }
+}
+function Get-PathDiagnostic([string]$Path) {
+  $result = [ordered]@{ path = $Path; exists = $false }
+  try {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    $result.exists = $true
+    $result.attributes = [string]$item.Attributes
+    $result.owner = (Get-Acl -LiteralPath $Path -ErrorAction Stop).Owner
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $result.aclProtected = [bool]$acl.AreAccessRulesProtected
+    $result.acl = @($acl.Access | ForEach-Object {
+      [ordered]@{ identity = [string]$_.IdentityReference; type = [string]$_.AccessControlType; rights = [string]$_.FileSystemRights; inherited = [bool]$_.IsInherited; inheritance = [string]$_.InheritanceFlags; propagation = [string]$_.PropagationFlags }
+    })
+  } catch { $result.error = $_.Exception.Message }
+  return [pscustomobject]$result
+}
+function Test-ReadableFile([string]$Path) {
+  $result = [ordered]@{ path = $Path; readable = $false }
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf -ErrorAction SilentlyContinue)) { return [pscustomobject]$result }
+  $result.exists = $true
+  try {
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try { $result.readable = $true } finally { $stream.Dispose() }
+    $result.sha256 = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToUpperInvariant()
+  } catch { $result.error = $_.Exception.Message }
+  return [pscustomobject]$result
+}
+function Assert-JunctionTarget([string]$Path) {
+  $result = [ordered]@{ path = $Path; exists = $false; safe = $true }
+  if (-not (Test-Path -LiteralPath $Path -ErrorAction SilentlyContinue)) { return [pscustomobject]$result }
+  try {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    $result.exists = $true
+    $result.linkType = [string]$item.LinkType
+    $target = @($item.Target | Select-Object -First 1)[0]
+    if ($target) {
+      $resolved = [IO.Path]::GetFullPath([string]$target)
+      $root = [IO.Path]::GetFullPath($VersionsRoot).TrimEnd('\') + '\'
+      $result.target = $resolved
+      $result.safe = $resolved.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)
+      if (-not $result.safe) { $result.error = 'Junction target resolves outside the managed versions directory.' }
+    }
+  } catch { $result.safe = $false; $result.error = $_.Exception.Message }
+  return [pscustomobject]$result
+}
+function Invoke-Doctor() {
+  $admin = $false
+  try { $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent()); $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { }
+  $identity = Get-NativeDiagnostic 'whoami.exe' @('/user')
+  $groups = Get-NativeDiagnostic 'whoami.exe' @('/groups')
+  $cipher = if (Test-Path -LiteralPath $SidecarEnv -PathType Leaf -ErrorAction SilentlyContinue) { Get-NativeDiagnostic 'cipher.exe' @('/c', $SidecarEnv) } else { [pscustomobject]@{ exitCode = 0; output = @('sidecar.env is absent; first-run configuration is expected.') } }
+  $report = [ordered]@{
+    action = 'Doctor'; readOnly = $true; administrator = $admin; userProfile = $env:USERPROFILE; localAppData = $env:LOCALAPPDATA
+    whoamiUser = $identity.output; whoamiGroups = $groups.output
+    sidecarRoot = Get-PathDiagnostic $SidecarRoot; sidecarEnv = Get-PathDiagnostic $SidecarEnv; sidecarEnvRead = Test-ReadableFile $SidecarEnv
+    efs = [ordered]@{ exitCode = $cipher.exitCode; output = $cipher.output }
+    data = Get-PathDiagnostic $SidecarData; providerDatabase = Test-ReadableFile (Join-Path $SidecarData 'freeapi.db')
+    current = Assert-JunctionTarget $CurrentPath; previous = Assert-JunctionTarget $PreviousPath
+  }
+  $report | ConvertTo-Json -Depth 12
+  $envResult = $report.sidecarEnvRead
+  if ($envResult.exists -and -not $envResult.readable) { throw 'Doctor preflight failed: protected sidecar.env exists but cannot be read. Review the owner, ACL, attributes, EFS output, and elevation evidence above; no new runtime was created.' }
+  foreach ($junction in @($report.current, $report.previous)) { if (-not $junction.safe) { throw "Doctor preflight failed: unsafe managed junction target at $($junction.path)." } }
+}
 function Install-Sidecar($Manifest) {
   Assert-NodeRuntime $Manifest
   $archive = Assert-Archive $Manifest
-  if (Test-Path -LiteralPath $SidecarRoot -PathType Container) { Repair-SidecarPermissions }
+  Invoke-Doctor
   New-Item -ItemType Directory -Path $VersionsRoot,$SidecarData,$LogRoot -Force | Out-Null
   $revision = (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
   $versionPath = Join-Path $VersionsRoot ($Manifest.version + '-' + $revision)
@@ -256,6 +348,10 @@ function Install-Sidecar($Manifest) {
       Write-Host 'Installing pinned FreeLLMAPI dependencies. Internet access is required.'
       & npm.cmd ci --no-audit --no-fund
       if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI dependency installation failed.' }
+      & node.exe -e "const Database=require('better-sqlite3'); const db=new Database(':memory:'); db.close(); console.log('better-sqlite3 binding loaded');"
+      if ($LASTEXITCODE -ne 0) { throw 'The FreeLLMAPI runtime cannot load its better-sqlite3 native binding.' }
+      & node.exe -e "const esbuild=require('esbuild'); if (!esbuild.version) process.exit(1); console.log('esbuild loaded '+esbuild.version);"
+      if ($LASTEXITCODE -ne 0) { throw 'The FreeLLMAPI runtime cannot load its esbuild package.' }
       Ensure-WorkspaceLinks $versionPath
       & npm.cmd run build:server
       if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI server build failed.' }
@@ -322,6 +418,8 @@ switch ($Action) {
   'Stop' { Stop-Sidecar }
   'Restart' { Stop-Sidecar; Start-Sidecar $manifest | ConvertTo-Json -Compress }
   'Health' { Invoke-Health $manifest | ConvertTo-Json -Compress }
+  'Doctor' { Invoke-Doctor }
+  'Repair' { if (Test-Path -LiteralPath $SidecarEnv -PathType Leaf -ErrorAction SilentlyContinue) { Repair-ExactFileAcl $SidecarEnv }; Repair-SidecarPermissions; Write-Host 'Explicit FreeLLMAPI sidecar ACL repair completed without traversing provider data. Run Doctor and review its evidence before retrying Install or Update.' -ForegroundColor Yellow }
   'Status' { [pscustomobject]@{ installed = (Test-Path -LiteralPath (Join-Path $CurrentPath 'server\dist\index.js')); version = $manifest.version; running = [bool](Get-RunningProcess); health = (Invoke-Health $manifest).state; port = (Read-SidecarEnv).PORT; providerKeyDatabase = 'FreeLLMAPI sidecar data only' } | ConvertTo-Json -Compress }
   'Rollback' { Stop-Sidecar; $previousRuntime = Get-LatestPreviousRuntime; if (-not $previousRuntime) { throw 'No previous FreeLLMAPI sidecar version is available for rollback.' }; $failed = Join-Path $VersionsRoot ("failed-" + (Get-Date -Format 'yyyyMMddHHmmss')); Move-Item -LiteralPath $CurrentPath -Destination $failed; Move-Item -LiteralPath $previousRuntime -Destination $CurrentPath; Ensure-WorkspaceLinks $CurrentPath; Write-Host 'FreeLLMAPI sidecar rolled back to the previous version. Start it again to verify health.' -ForegroundColor Yellow }
   'Backup' { New-Item -ItemType Directory -Path (Join-Path $env:USERPROFILE 'Documents\RyzeFramework-backups\freellmapi-sidecar') -Force | Out-Null; $target = Join-Path (Join-Path $env:USERPROFILE 'Documents\RyzeFramework-backups\freellmapi-sidecar') ("freellmapi-sidecar-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.zip'); Compress-Archive -Path (Join-Path $SidecarRoot 'data'),$SidecarEnv,$StatePath -DestinationPath $target -CompressionLevel Optimal; Write-Host "Sensitive FreeLLMAPI sidecar backup created: $target" -ForegroundColor Yellow }

@@ -26,6 +26,13 @@ if (-not (Test-Path -LiteralPath $EnvFile)) { throw "No existing Ryze configurat
 if ([IO.Path]::GetFullPath($SourceDirectory) -eq [IO.Path]::GetFullPath($InstallDirectory)) { throw 'Extract the updated ZIP to a temporary folder; do not run the updater from inside the installed folder.' }
 if (-not (Test-Path (Join-Path $SourceDirectory 'scripts\windows\ensure-opencode-config.mjs'))) { throw 'The extracted update package is incomplete. Extract the full Windows Installer ZIP and try again.' }
 
+$doctorScript = Join-Path $SourceDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1'
+if (Test-Path -LiteralPath $doctorScript -PathType Leaf) {
+  Write-Host 'Running read-only FreeLLMAPI sidecar Doctor before replacing application files.' -ForegroundColor Cyan
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $doctorScript -Action Doctor -InstallDirectory $SourceDirectory
+  if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI sidecar Doctor failed. No application files or new sidecar runtime were created.' }
+}
+
 $DataRoot = Join-Path $env:LOCALAPPDATA 'RyzeFramework'
 foreach ($pidName in @('ryze.pid', 'opencode.pid')) {
   $pidFile = Join-Path $DataRoot $pidName
@@ -63,8 +70,10 @@ $excludeDirs = @(
   (Join-Path $SourceDirectory 'worker\data'),
   (Join-Path $SourceDirectory 'worker\.venv')
 )
-& robocopy.exe $SourceDirectory $InstallDirectory /E /NFL /NDL /NJH /NJS /NC /NS /XD $excludeDirs /XF '.env' '.env.local' '.env.*.local'
-if ($LASTEXITCODE -ge 8) { throw "Copying update files failed (robocopy exit $LASTEXITCODE). Existing local data and configuration were not changed." }
+$robocopyOutput = @(& robocopy.exe $SourceDirectory $InstallDirectory /E /NFL /NDL /NJH /NJS /NC /NS /XD $excludeDirs /XF '.env' '.env.local' '.env.*.local' 2>&1)
+$robocopyExit = $LASTEXITCODE
+$robocopyOutput | ForEach-Object { Write-Host $_ }
+if ($robocopyExit -ge 8) { throw "Copying update files failed (robocopy exit $robocopyExit). Existing local data and configuration were not changed." }
 Assert-CriticalDeploymentFiles $InstallDirectory 'The installed Ryze files after update'
 
 $workerTokenLine = Get-Content -LiteralPath $EnvFile | Where-Object { $_ -match '^RYZE_WORKER_TOKEN=' } | Select-Object -First 1
