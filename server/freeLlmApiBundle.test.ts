@@ -145,6 +145,12 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(installer).not.toContain("Invoke-WebRequest");
   });
 
+  it("invokes the pinned Windows pnpm executable explicitly through npx", () => {
+    const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
+    expect(installer).toContain("npx.cmd --yes --package pnpm@10.18.0 pnpm.cmd @PnpmArgs");
+    expect(installer).not.toContain("npx.cmd --yes pnpm@10.18.0 @PnpmArgs");
+  });
+
   it("rejects unparenthesized Test-Path conjunctions across every Windows PowerShell script", () => {
     const unsafe: string[] = [];
     for (const scriptPath of readdirSync(path.join(repositoryRoot, "scripts", "windows"))) {

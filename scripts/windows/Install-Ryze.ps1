@@ -77,7 +77,7 @@ Assert-CriticalDeploymentFiles $InstallDirectory 'The installed Ryze files'
 
 function Invoke-Pnpm {
   param([Parameter(ValueFromRemainingArguments = $true)][string[]]$PnpmArgs)
-  & npx.cmd --yes pnpm@10.18.0 @PnpmArgs
+  & npx.cmd --yes --package pnpm@10.18.0 pnpm.cmd @PnpmArgs
   if ($LASTEXITCODE -ne 0) { throw "pnpm command failed with exit code $LASTEXITCODE." }
 }
 

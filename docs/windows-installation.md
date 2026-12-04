@@ -143,6 +143,7 @@ The harness reports `sanitized_input=PASS`, `disposable_sqlite_integrity=PASS`, 
 
   Then start Ryze again. Do not delete the database, WAL, or SHM files to address an access-control error.
 - If the dashboard opens but FreeLLMAPI is “Not reachable,” check the URL, internet connection, and whether the gateway is running. If it is “Key rejected,” stop Ryze and run `Configure-FreeLLMAPI.cmd` again.
+- If a fresh installer reports that `pnpm` is not recognized after successfully detecting Node.js, use the newest package. The installer invokes the pinned `pnpm.cmd` executable explicitly through npx; this avoids a Windows npm/npx command-resolution failure. Do not install an unrelated global pnpm version for the test.
 - If both services show connected but a chat fails, verify the exact model ID, key permissions/quota, and that the endpoint implements the compatible chat API. Check `opencode-error.log` and `server-error.log`; do not share the `.env` or key.
 - If port 3777 is occupied, stop the other program or ask for help before changing configuration. Do not delete the database to fix an integration issue.
 - If startup reports a migration error, stop and keep the data folder intact rather than deleting it.
