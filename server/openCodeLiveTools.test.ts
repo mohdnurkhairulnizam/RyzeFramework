@@ -11,6 +11,7 @@ describe("live OpenCode Ryze tool registry", () => {
       "ryze_search_public_api_catalog",
       "ryze_get_weather",
       "ryze_prepare_catalog_adapter_proposal",
+      "ryze_simulate_controlled_script",
     ]);
     expect(definitions.map(definition => definition.risk)).toEqual([
       "L0_READ",
@@ -19,6 +20,7 @@ describe("live OpenCode Ryze tool registry", () => {
       "L0_READ",
       "L0_READ",
       "L0_READ",
+      "L2_CONTROLLED_EXECUTION",
     ]);
   });
 
@@ -29,11 +31,13 @@ describe("live OpenCode Ryze tool registry", () => {
     const catalog = registry.get("ryze_search_public_api_catalog");
     const weather = registry.get("ryze_get_weather");
     const proposal = registry.get("ryze_prepare_catalog_adapter_proposal");
+    const simulation = registry.get("ryze_simulate_controlled_script");
     expect(memory).toBeDefined();
     expect(note).toBeDefined();
     expect(catalog).toBeDefined();
     expect(weather).toBeDefined();
     expect(proposal).toBeDefined();
+    expect(simulation).toBeDefined();
     expect(memory!.validateResult({ entries: [] })).toEqual({ entries: [] });
     expect(() => memory!.validateResult({ entries: [{ id: "mem_1", content: 42 }] })).toThrow();
     expect(note!.validateResult({ fileId: "file_12345678901234", originalName: "ryze-note-task.md", byteSize: 10 })).toEqual({
@@ -63,5 +67,8 @@ describe("live OpenCode Ryze tool registry", () => {
       boundary: { providerKey: "example-weather", documentationUrl: "https://example.test/docs", allowedOrigins: ["https://api.example.test"], allowedPaths: ["/v1/current"], method: "GET", authMode: "none", inputContract: { location: "string" }, outputContract: { temperature: "number" }, timeoutMs: 5000, maxResponseBytes: 32000 },
       note: "Proposal only.",
     })).toMatchObject({ status: "proposed", requiresOwnerApproval: true });
+    expect(simulation!.risk).toBe("L2_CONTROLLED_EXECUTION");
+    expect(simulation!.validateInput({ scriptName: "approval-test.ps1", scriptText: "Write-Output test", dryRun: true })).toEqual({ scriptName: "approval-test.ps1", scriptText: "Write-Output test", dryRun: true });
+    expect(() => simulation!.validateInput({ scriptName: "approval-test.ps1", scriptText: "Write-Output test", dryRun: false })).toThrow();
   });
 });

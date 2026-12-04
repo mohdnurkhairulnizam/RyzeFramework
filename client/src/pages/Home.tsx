@@ -607,7 +607,7 @@ export default function Home() {
         </div>
         <p className="mt-2 text-xs leading-5 text-slate-500">
           {localBuild
-            ? "OpenCode exposes six bounded owner-scoped Ryze tools, including catalog discovery, an approved weather adapter, and governed adapter proposals. Shell, credentials, and external delivery remain denied."
+            ? "OpenCode exposes seven bounded owner-scoped Ryze tools, including catalog discovery, an approved weather adapter, governed adapter proposals, and an owner-approved controlled-script simulation. Shell, credentials, and external delivery remain denied."
             : "Shell, external LLM, email, and Telegram actions are disabled in this hosted test environment."}
         </p>
       </div>
@@ -782,7 +782,7 @@ function IntegrationStatusBanner({
   const guidance = !status
     ? "Checking the local chat services…"
     : status.chatReady
-      ? "Chat is ready. Prompts go through FreeLLMAPI; six bounded owner-scoped Ryze tools are available, including catalog discovery, an approved weather adapter, and governed adapter proposals."
+      ? "Chat is ready. Prompts go through FreeLLMAPI; seven bounded owner-scoped Ryze tools are available, including catalog discovery, an approved weather adapter, governed adapter proposals, and an owner-approved controlled-script simulation."
       : status.freeLlmApi === "not_configured"
         ? "Safe local demo actions remain available. Configure the gateway URL, model, and key to enable AI chat."
         : "AI chat is unavailable until both services show Connected. Local demo actions remain available; chat errors will be recorded clearly.";

@@ -48,6 +48,19 @@ const adapterProposalResult = z.object({
   boundary: z.object({ providerKey: z.string().max(80), documentationUrl: z.string().url(), allowedOrigins: z.array(z.string().max(160)).max(3), allowedPaths: z.array(z.string().max(180)).max(8), method: z.enum(["GET", "POST"]), authMode: z.enum(["none", "configured-secret-reference"]), inputContract: z.record(z.string(), z.unknown()), outputContract: z.record(z.string(), z.unknown()), timeoutMs: z.number().int(), maxResponseBytes: z.number().int() }).strict(),
   note: z.string().max(300),
 }).strict();
+const controlledScriptInput = z.object({
+  scriptName: z.string().trim().regex(/^[A-Za-z0-9._-]{1,80}$/),
+  scriptText: z.string().trim().min(1).max(2000),
+  dryRun: z.literal(true),
+}).strict();
+const controlledScriptResult = z.object({
+  simulated: z.literal(true),
+  scriptName: z.string().max(80),
+  exitCode: z.literal(0),
+  stdout: z.string().max(600),
+  stderr: z.literal(""),
+  note: z.string().max(300),
+}).strict();
 
 let publicApiCatalogPromise: ReturnType<typeof loadVendedPublicApiCatalog> | undefined;
 function getPublicApiCatalog() {
@@ -155,6 +168,20 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     validateResult: value => adapterProposalResult.parse(value),
     timeoutMs: 10_000,
     maxResultBytes: 30_000,
+  });
+  registry.register({
+    name: "ryze_simulate_controlled_script",
+    description: "Simulate one bounded controlled-script execution for approval testing. This never starts a process, invokes a shell, reads arbitrary files, or changes the system; dryRun must be true and owner approval is required.",
+    risk: "L2_CONTROLLED_EXECUTION",
+    inputSchema: { type: "object", properties: { scriptName: { type: "string", pattern: "^[A-Za-z0-9._-]{1,80}$" }, scriptText: { type: "string", minLength: 1, maxLength: 2000 }, dryRun: { type: "boolean", const: true } }, required: ["scriptName", "scriptText", "dryRun"], additionalProperties: false },
+    validateInput: value => controlledScriptInput.parse(value),
+    execute: async rawInput => {
+      const input = controlledScriptInput.parse(rawInput);
+      return { simulated: true as const, scriptName: input.scriptName, exitCode: 0 as const, stdout: `[simulation] Would run ${input.scriptName} (${input.scriptText.length} characters). No process was started.`, stderr: "" as const, note: "Simulation only. This tool never executes code or changes the host." };
+    },
+    validateResult: value => controlledScriptResult.parse(value),
+    timeoutMs: 5_000,
+    maxResultBytes: 5_000,
   });
   return registry;
 }
