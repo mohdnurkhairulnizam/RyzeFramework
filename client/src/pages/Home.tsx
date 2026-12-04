@@ -600,7 +600,7 @@ export default function Home() {
         </div>
         <p className="mt-2 text-xs leading-5 text-slate-500">
           {localBuild
-            ? "OpenCode exposes three bounded owner-scoped Ryze tools. Shell, credentials, and external delivery remain denied."
+            ? "OpenCode exposes six bounded owner-scoped Ryze tools, including catalog discovery, an approved weather adapter, and governed adapter proposals. Shell, credentials, and external delivery remain denied."
             : "Shell, external LLM, email, and Telegram actions are disabled in this hosted test environment."}
         </p>
       </div>
@@ -772,7 +772,7 @@ function IntegrationStatusBanner({
   const guidance = !status
     ? "Checking the local chat services…"
     : status.chatReady
-      ? "Chat is ready. Prompts go through FreeLLMAPI; only three bounded owner-scoped Ryze tools are available."
+      ? "Chat is ready. Prompts go through FreeLLMAPI; six bounded owner-scoped Ryze tools are available, including catalog discovery, an approved weather adapter, and governed adapter proposals."
       : status.freeLlmApi === "not_configured"
         ? "Safe local demo actions remain available. Configure the gateway URL, model, and key to enable AI chat."
         : "AI chat is unavailable until both services show Connected. Local demo actions remain available; chat errors will be recorded clearly.";
@@ -962,7 +962,17 @@ function Workspace({
   chatConfigured: boolean;
 }) {
   const conversation = [...scopedTasks].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  const conversationViewport = useRef<HTMLDivElement>(null);
+  const conversationTail = conversation.map(task => `${task.id}:${task.status}:${task.summary ?? ""}`).join("|");
   const activeFileNames = files.slice(0, 3).map(file => file.originalName);
+  useEffect(() => {
+    const viewport = conversationViewport.current;
+    if (!viewport) return;
+    const frame = window.requestAnimationFrame(() => {
+      viewport.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [conversationTail]);
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-5">
       <section className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-5 sm:flex-row sm:items-center">
@@ -980,7 +990,7 @@ function Workspace({
       <section className="grid min-h-[680px] gap-5 xl:grid-cols-[minmax(0,1fr)_260px]">
         <div className="ryze-glass flex min-h-[680px] flex-col overflow-hidden rounded-[1.5rem]">
           <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4"><div><p className="text-sm font-semibold text-white">Conversation</p><p className="text-xs text-slate-500">{conversation.length ? `${conversation.length} exchange${conversation.length === 1 ? "" : "s"}` : "Start a new thread with Ryze"}</p></div><Badge className="border border-cyan-300/15 bg-cyan-300/[0.06] text-cyan-200">Owner scoped</Badge></div>
-          <div className="flex-1 space-y-5 overflow-y-auto px-5 py-6 sm:px-8">
+          <div ref={conversationViewport} className="flex-1 space-y-5 overflow-y-auto px-5 py-6 sm:px-8">
             {!conversation.length ? <div className="flex min-h-[420px] flex-col items-center justify-center text-center"><div className="flex size-14 items-center justify-center rounded-2xl bg-cyan-300/10"><Sparkles className="size-7 text-cyan-200" /></div><h2 className="mt-5 text-xl font-semibold text-white">What would you like to work on?</h2><p className="mt-2 max-w-md text-sm leading-6 text-slate-500">Ask normally, correct Ryze when it misunderstands, or attach a file for a safe local task.</p></div> : conversation.map(task => <ConversationTurn key={task.id} task={task} logs={logsFor(task.id)} />)}
           </div>
           <form onSubmit={event => { event.preventDefault(); submitTask(); }} className="border-t border-white/[0.07] bg-black/10 p-4 sm:p-5">

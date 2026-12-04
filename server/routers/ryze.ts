@@ -307,7 +307,7 @@ export async function runOpenCodeChat(
     task.id,
     "system",
     "warning",
-    "Chat-only mode is active: OpenCode tool permissions are denied, and the prompt is sent to the configured FreeLLMAPI model providers."
+    "Bounded tool mode is active: OpenCode may use only the allowlisted Ryze tools, while shell execution, credentials, arbitrary files, generic HTTP, and external delivery remain denied."
   );
   if (fileContext) {
     await addTaskLog(userId, task.id, "system", "warning", `An authorized private-chat ${fileContext.mimeType} document was supplied as untrusted data; file content is excluded from task logs.`);

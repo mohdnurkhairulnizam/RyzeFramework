@@ -121,6 +121,11 @@ function extractText(message: OpenCodeMessage) {
     .trim();
 }
 
+function containsToolPart(message: OpenCodeMessage) {
+  const content = message.content ?? message.parts ?? [];
+  return content.some((part) => typeof part.type === "string" && /^(tool|tool[-_]call|tool[-_]use|tool[-_]result)$/i.test(part.type));
+}
+
 export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(sessionId)) throw new OpenCodeError("The saved OpenCode conversation ID is invalid.");
   const encodedId = encodeURIComponent(sessionId);
@@ -143,6 +148,11 @@ export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
     if (typeof latest.time?.completed === "number" || latest.finish) {
       const answer = extractText(latest);
       if (answer) return answer.slice(0, 10_000);
+      // A bounded Ryze tool call is an intermediate assistant message. OpenCode
+      // may mark it complete before the model receives the tool result and emits
+      // the user-visible answer. Keep polling instead of reporting a false
+      // empty-response failure.
+      if (containsToolPart(latest) || latest.finish === "tool-calls" || latest.finish === "tool_call") continue;
       throw new OpenCodeError("The model completed without a text reply. Check the FreeLLMAPI model configuration.");
     }
   }

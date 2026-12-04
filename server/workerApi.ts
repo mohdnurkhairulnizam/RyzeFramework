@@ -649,7 +649,7 @@ export function registerWorkerRoutes(app: Express) {
           : task;
         result = await runOpenCodeChat(userId, session.id, summaryTask, fileContext ?? conversationContext);
       }
-    } else if (ENV.localMode && Boolean(ENV.freeLlmApiKey) && action === "safe_analysis") {
+    } else if (ENV.localMode && Boolean(ENV.freeLlmApiKey)) {
       result = await runOpenCodeChat(userId, session.id, task);
     } else {
       const telegramOrigin = { chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId };

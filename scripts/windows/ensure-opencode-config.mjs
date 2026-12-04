@@ -87,6 +87,27 @@ export default {
         options: { codemode: false },
         execute: (input, context) => callRyze("ryze_generate_note", input, context),
       });
+      editor.add({
+        name: "ryze_search_public_api_catalog",
+        description: "When an ordinary user task may require current external information or an API capability, search Ryze's local read-only public-apis catalog to discover suitable providers. This returns discovery metadata only and never calls a provider.",
+        input: { type: "object", properties: { query: { type: "string", maxLength: 160 }, category: { type: "string", maxLength: 100 }, auth: { type: "string", maxLength: 80 }, https: { type: "string", enum: ["Yes", "No", "Unknown"] }, cors: { type: "string", enum: ["Yes", "No", "Unknown"] } }, additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_search_public_api_catalog", input, context),
+      });
+      editor.add({
+        name: "ryze_get_weather",
+        description: "Get current weather for a place through Ryze's single approved Open-Meteo adapter. Uses fixed HTTPS endpoints, bounded requests, validated responses, and no credentials; never accepts arbitrary URLs or performs generic HTTP.",
+        input: { type: "object", properties: { location: { type: "string", minLength: 2, maxLength: 120 }, countryCode: { type: "string", pattern: "^[A-Za-z]{2}$" } }, required: ["location"], additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_get_weather", input, context),
+      });
+      editor.add({
+        name: "ryze_prepare_catalog_adapter_proposal",
+        description: "Prepare a bounded provider-adapter proposal from one catalog match. This only validates a fixed boundary and returns an owner-review proposal; it never executes code, calls a provider, reads credentials, or promotes an adapter.",
+        input: { type: "object", properties: { catalogQuery: { type: "string", minLength: 2, maxLength: 160 }, providerKey: { type: "string", maxLength: 80 }, revision: { type: "string", maxLength: 64 }, rollbackRevision: { type: "string", maxLength: 64 }, allowedOrigins: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", maxLength: 160 } }, allowedPaths: { type: "array", minItems: 1, maxItems: 8, items: { type: "string", maxLength: 180 } }, method: { type: "string", enum: ["GET", "POST"] }, authMode: { type: "string", enum: ["none", "configured-secret-reference"] }, inputContract: { type: "object" }, outputContract: { type: "object" }, timeoutMs: { type: "integer", minimum: 250, maximum: 15000 }, maxResponseBytes: { type: "integer", minimum: 1024, maximum: 262144 }, recipeKey: { type: "string", maxLength: 100 } }, required: ["catalogQuery", "providerKey", "revision", "rollbackRevision", "allowedOrigins", "allowedPaths", "method", "authMode", "inputContract", "outputContract", "timeoutMs", "maxResponseBytes"], additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_prepare_catalog_adapter_proposal", input, context),
+      });
     });
   },
 };
@@ -102,6 +123,9 @@ const toolPermissions = [
   { action: "ryze_read_memory", resource: "*", effect: "allow" },
   { action: "ryze_list_files", resource: "*", effect: "allow" },
   { action: "ryze_generate_note", resource: "*", effect: "allow" },
+  { action: "ryze_search_public_api_catalog", resource: "*", effect: "allow" },
+  { action: "ryze_get_weather", resource: "*", effect: "allow" },
+  { action: "ryze_prepare_catalog_adapter_proposal", resource: "*", effect: "allow" },
 ];
 const selectedModel = gatewayConfigured
   ? { name: gatewayModel ? `FreeLLMAPI (${gatewayModel})` : "FreeLLMAPI (automatic model selection)", modelID: gatewayModel || "auto" }
@@ -123,10 +147,10 @@ const config = {
   } : {},
   agents: {
     "ryze-agent": {
-      description: "Owner-scoped Ryze agent with three bounded local tools; all other OpenCode actions are denied.",
+      description: "Owner-scoped Ryze agent with six bounded tools, including one approved weather provider adapter and governed catalog-adapter proposal preparation; infer the required workflow from ordinary user requests and keep provider execution governed.",
       mode: "primary",
       ...(selectedModel ? { model: "freellmapi/selected" } : {}),
-      system: "You are Ryze, a single-owner local agent. Use only the ryze_* tools when the user's request requires an authorized local operation. These tools are owner-scoped and bounded. Never claim a result until the tool returns success. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.",
+      system: "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Internally determine the information, memory, file, catalog, or approved workflow needed to solve the request. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.",
       permissions: toolPermissions,
     },
   },
