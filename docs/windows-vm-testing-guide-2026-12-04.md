@@ -41,6 +41,16 @@ Resolve-DnsName open-meteo.com
 
 The simulation tool is intentionally not a real shell executor. Its result is synthetic and exists only to verify the approval lifecycle.
 
+## VirtualBox setup troubleshooting record
+
+The owner created a VM named `Ryze Ecosystem` and selected **Microsoft Windows → Windows 11 (64-bit)**. VirtualBox then displayed its **Set up unattended guest OS installation** screen. For a controlled Ryze baseline, go back and clear **Proceed with Unattended Installation** so Windows can be installed manually. If unattended installation is used, use a hostname such as `RyzeVM` or `Ryze-Ecosystem`; do not use an underscore in the hostname.
+
+On the first boot attempt, VirtualBox displayed `BdsDxe: No bootable option or device was found` and reported that the VM failed to boot. This means the VM did not have a bootable operating system; it is normally caused by a missing or unmounted Windows ISO while the virtual disk is still empty. It is not a Ryze runtime failure.
+
+To recover, power off the VM, open **Settings → Storage**, select the optical drive's `Empty` entry, choose the official Windows 11 `.iso`, and start the VM again. When `Press any key to boot from CD or DVD.....` appears, press a key immediately. After Windows is installed and boots from the virtual disk, detach the ISO through **Devices → Optical Drives → Remove disk from virtual drive**. Then install Windows updates, verify NAT connectivity, and create the clean snapshot before installing Ryze.
+
+The detailed owner-reported bootstrap record is [`evidence/windows-vm-bootstrap-2026-12-04.md`](./evidence/windows-vm-bootstrap-2026-12-04.md). This sequence did not run Ryze or establish target-Windows acceptance.
+
 ## Sources
 
 - [1]: https://www.microsoft.com/en-us/windows/windows-11-specifications "Windows 11 specifications and system requirements"

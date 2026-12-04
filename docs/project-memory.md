@@ -1,10 +1,10 @@
 # RyzeFramework Project Memory
 
-**Record date:** 3 December 2026
+**Record date:** 4 December 2026
 **Repository:** `mohdnurkhairulnizam/RyzeFramework`
 **Working branch:** `feature/mempalace-production-gate`
-**Current implementation commit:** `3d0ce5f9f0ff6085ff16305f2123e2e619c531b8`
-**Pushed checkpoint:** `3d0ce5f` on `origin/feature/mempalace-production-gate`; it contains the durable project-memory update on top of the latest sidecar runtime fixes. Earlier implementation and documentation commits remain in branch history; PR #1 remains open and unmerged.
+**Current implementation commit:** `996197f1ffccd2f95d048198126278393a142824`
+**Pushed checkpoint:** `996197f` on `origin/feature/mempalace-production-gate`; it contains the approval-gated controlled-script simulation, focused approval tests, dashboard/configuration wording, and Windows VM testing guide. Earlier implementation and documentation commits remain in branch history; PR #1 remains open and unmerged.
 
 This file is the durable project-memory index for the work completed in this repository. It records decisions and evidence boundaries; it does not contain passwords, API keys, Telegram sessions, databases, backups, logs, or personal data.
 
@@ -320,3 +320,12 @@ Evidence for this checkpoint: `pnpm run check` PASS; focused `server/freeLlmApiB
 Repository and Linux-sandbox evidence are **PASS**; actual target-Windows/NTFS/EFS/junction/native-binding/startup acceptance is **UNVERIFIED** because no Windows execution occurred in this environment. The owner must run the package on the existing installation and retain sanitized evidence for Doctor, update preservation, startup, sidecar health, FreeLLMAPI first-run/provider-key setup, Ryze unified-key configuration, stop/start, backup/restore, failed-health handling, and rollback. Do not infer Windows acceptance from package creation or Linux tests.
 
 Current stage disposition remains: Stage 1 **PARTIAL — closed for sequencing, not complete**; Stage 2 **CLOSED WITH OWNER APPROVAL for its documented signoff scope**; Stage 3 **INCOMPLETE**; Stage 4 **NOT IMPLEMENTED / DESIGN ONLY**. OpenCode remains chat-only/deny-all in the current implementation; arbitrary tools are not active. After Windows sidecar acceptance, the next bounded Stage 3 work should use candidate → isolated test → owner approval → versioned promotion → rollback. SQLite remains authoritative and MemPalace remains optional/rebuildable and non-authoritative.
+
+
+## Current checkpoint — VirtualBox Windows 11 bootstrap and approval simulation — 4 December 2026
+
+The owner began the target-Windows test in Oracle VirtualBox using a guest named `Ryze Ecosystem` and selected **Microsoft Windows → Windows 11 (64-bit)**. The documented deployment profile is manual Windows installation, Adapter 1 = NAT for outbound internet through the laptop, EFI/UEFI with Windows 11-compatible TPM/Secure Boot settings, and a clean snapshot before Ryze installation.
+
+VirtualBox displayed the unattended-installation form and then failed the first boot with `BdsDxe: No bootable option or device was found`. The classification is VM bootstrap failure: no bootable Windows ISO/operating system was mounted while the virtual disk was empty. It is not evidence of a Ryze defect. The recovery procedure is to mount the official Windows 11 ISO through **Settings → Storage**, boot from the optical drive, press a key when prompted, complete Windows setup, detach the ISO after installation, verify NAT connectivity, and create the clean baseline snapshot.
+
+The detailed owner-reported record is `docs/evidence/windows-vm-bootstrap-2026-12-04.md`. No Ryze installer, FreeLLMAPI sidecar, OpenCode session, controlled-script simulation, or production acceptance was run on Windows in this checkpoint. The current source package remains Linux/sandbox-validated only: `ryze-windows-source-20261204-996197f.zip`, SHA-256 `d32383d61d4bfbd535b56f49be48e57072f140b26fc9ddd62df9cb48d6407448`, source commit `996197f1ffccd2f95d048198126278393a142824`. The approval simulation is synthetic and never starts a process.

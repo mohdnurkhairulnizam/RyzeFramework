@@ -53,3 +53,12 @@ The new governed evolution tests cover safe proposal generation, unsafe-boundary
 ## Remaining Stage 3 work
 
 This implementation does not complete all of Stage 3. Governed self-mutation persistence and isolated executable promotion, provider configuration UI/persistence, independent production watchdog integration, and disposable Windows crash/restart/rollback acceptance remain outstanding. Additional public API adapters require separate review and separate fixed boundaries. No generic HTTP tool is authorized.
+
+
+## Approval-gated controlled-script simulation and Windows VM bootstrap — 4 December 2026
+
+The live bounded registry now includes `ryze_simulate_controlled_script` at risk `L2_CONTROLLED_EXECUTION`. It accepts only `dryRun: true`, requires the durable owner-approval workflow, and returns synthetic output stating `simulated: true`, `exitCode: 0`, and `No process was started.` It never invokes a shell, starts a process, reads arbitrary files, or changes the host. Focused registry, policy, executor, and integration tests passed; this is a simulation of the approval lifecycle, not controlled execution capability.
+
+The owner began target-Windows testing in Oracle VirtualBox with a Windows 11 (64-bit) guest named `Ryze Ecosystem`. VirtualBox showed the unattended-installation form and then reported `BdsDxe: No bootable option or device was found` because a bootable Windows ISO/operating system was not mounted. The recovery steps and NAT/manual-installation procedure are recorded in `docs/evidence/windows-vm-bootstrap-2026-12-04.md` and `docs/windows-vm-testing-guide-2026-12-04.md`.
+
+No Ryze installer, FreeLLMAPI sidecar, OpenCode session, approval request, or Windows production acceptance was run in that checkpoint. The source package `ryze-windows-source-20261204-996197f.zip` passed Linux/sandbox source-package validation only; target-Windows acceptance remains pending.

@@ -311,3 +311,11 @@ Target-Windows acceptance remains **UNVERIFIED**. The owner must run the update 
 ### Next-stage direction
 
 After target-Windows sidecar acceptance is recorded, continue the next bounded Stage 3 work package: a protected versioned Core/Evolving Skill candidate lifecycle or an isolated watchdog/recovery prototype. Use observe/inspect → propose → isolate/test → owner approval → versioned promotion → rollback. Do not enable unrestricted self-rewriting, arbitrary OpenCode tools, broad filesystem access, provider-key CRUD, or autonomous external actions as a shortcut. Keep SQLite authoritative and MemPalace optional/rebuildable unless the owner separately approves a reviewed authority change.
+
+## Current deployment/testing checkpoint — VirtualBox Windows 11 bootstrap — 4 December 2026
+
+The owner is preparing an Oracle VirtualBox test guest named `Ryze Ecosystem` with **Microsoft Windows 11 (64-bit)**. The deployment recommendation is Adapter 1 = **NAT** for outbound internet through the laptop, with EFI/UEFI and Windows 11-compatible TPM/Secure Boot settings. A practical test profile is 4 vCPUs, 8 GB RAM, and an 80–120 GB dynamically allocated disk, followed by a clean snapshot before Ryze installation.
+
+VirtualBox displayed the unattended-installation form and then failed its first boot with `BdsDxe: No bootable option or device was found`. This is classified as VM bootstrap evidence: the Windows ISO was not mounted or no bootable OS existed yet. It is not a Ryze failure and is not target-Windows installer acceptance. The recovery procedure is to mount the official Windows 11 ISO in **Settings → Storage**, boot from the optical drive, complete Windows setup, detach the ISO after installation, verify NAT connectivity, and snapshot the clean Windows baseline.
+
+The detailed record is [`evidence/windows-vm-bootstrap-2026-12-04.md`](./evidence/windows-vm-bootstrap-2026-12-04.md). The updated source package and controlled-script approval simulation remain Linux/sandbox-validated until the owner runs them inside the Windows VM. This preserves the origin rule that repository/package evidence, disposable-Windows evidence, owner-reported evidence, and full intended-environment acceptance must remain separate.

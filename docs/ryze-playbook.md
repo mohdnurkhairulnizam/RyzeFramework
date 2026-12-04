@@ -2,7 +2,7 @@
 
 A simple user manual for installing, starting, using, verifying, and troubleshooting RyzeFramework. This is a living document and will be updated progressively as new features are completed.
 
-**Current revision:** `Diagnostic-first FreeLLMAPI sidecar and Windows startup checkpoint — 3 December 2026`
+**Current revision:** `Windows 11 VirtualBox bootstrap and approval-simulation checkpoint — 4 December 2026`
 **Current stage:** Stage 1 is **PARTIAL — closed for sequencing, not complete**. Stage 2 is **CLOSED WITH OWNER APPROVAL for the documented memory/identity signoff scope**. The FreeLLMAPI dashboard merge is an additive product-integration workstream and does not change the origin blueprint or claim Stage 3 completion. Stage 3 is incomplete: WP-1 is a bounded metadata/validation slice only, with no autonomous skill mutation, dynamic code loading, watchdog, or production deployment. MemPalace remains optional/rebuildable and SQLite remains authoritative. Historical failures and earlier stale descriptions are retained below as chronology, not current status. Deletion affects active storage only, not prior backups, task logs, or Telegram copies.
 
 Use these project documents this way:
@@ -498,6 +498,16 @@ On target Windows, record these separately from repository tests:
 - After a repeat update, `versions` contains a unique current revision and a retained rollback revision; no `.claude` directory exists inside the new current runtime, and the old same-version tree is not required to be deleted for the update to complete.
 
 Native Ryze CRUD for FreeLLMAPI upstream provider keys is not exposed in this revision. That is deliberate: the upstream key-management authentication contract must be verified before adding a narrow proxy. The bundled sidecar and its own dashboard remain the provider-key authority.
+
+### VirtualBox Windows 11 test VM setup
+
+For the current Ryze installer and approval-workflow test, create a clean **Windows 11 (64-bit)** VirtualBox guest named `Ryze Ecosystem` or a similar name. Use Adapter 1 = **NAT** so the guest can use the laptop's internet connection without being directly exposed for inbound connections. A practical profile is 4 vCPUs, 8 GB RAM, and an 80–120 GB dynamically allocated disk. Enable EFI/UEFI and the Windows 11-compatible TPM/Secure Boot settings required by the selected ISO.
+
+On the New Virtual Machine screen, clear **Proceed with Unattended Installation** for the recommended controlled baseline. Manual installation makes the Windows user, updates, privacy choices, and clean snapshot explicit. If unattended setup is used, use a hostname such as `RyzeVM` or `Ryze-Ecosystem`; Windows hostnames should not contain the underscore used in the displayed `Ryze_Ecosystem` value.
+
+If VirtualBox shows `BdsDxe: No bootable option or device was found`, the VM does not have a bootable operating system yet. Power off the VM, open **Settings → Storage**, mount the official Windows 11 `.iso` in the optical drive, restart, and press a key when `Press any key to boot from CD or DVD.....` appears. After Windows completes installation and boots from the virtual disk, detach the ISO and create the clean baseline snapshot before installing Ryze.
+
+After setup, verify internet access inside Windows with `Test-NetConnection www.microsoft.com -Port 443` and `Resolve-DnsName open-meteo.com`. The full sequence and acceptance boundary are recorded in [`windows-vm-testing-guide-2026-12-04.md`](./windows-vm-testing-guide-2026-12-04.md) and [`evidence/windows-vm-bootstrap-2026-12-04.md`](./evidence/windows-vm-bootstrap-2026-12-04.md). The bootstrap screenshots and boot recovery are not Ryze installer or production acceptance.
 
 ### Current Windows startup incident record
 
