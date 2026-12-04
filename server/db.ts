@@ -15,6 +15,7 @@ import {
   ryzeSkills,
   ryzeTaskLogs,
   ryzeTasks,
+  ryzeApprovalRequests,
   ryzeWorkerCommands,
   ryzeWorkerEvents,
   ryzeWorkers,
@@ -39,6 +40,7 @@ import {
 import { ensureStage2SchemaCompatibility } from "./stage2SchemaCompatibility";
 import { redactSkillRegistryRevision, type SkillRegistryRevision } from "./skillRegistry";
 import { encryptProfileExport, decryptProfileExport, encryptStoredApiKey, maskApiKey, profileView, decryptProfileSecret, validateProfileInput } from "./freeLlmApiProfiles";
+import { approvalArgumentKeys } from "./approvalRequests";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _sqlite: Database.Database | null = null;
@@ -113,6 +115,65 @@ export async function ensureSettings(userId: number) {
   await db.insert(ryzeSettings).values({ userId }).onConflictDoUpdate({ target: ryzeSettings.userId, set: { updatedAt: new Date() } });
   const rows = await db.select().from(ryzeSettings).where(eq(ryzeSettings.userId, userId)).limit(1);
   return rows[0]!;
+}
+
+export async function createApprovalRequest(input: {
+  userId: number;
+  sessionId: string;
+  toolName: string;
+  risk: string;
+  inputDigest: string;
+  input: unknown;
+}) {
+  const db = await requireDb();
+  const [existing] = await db.select().from(ryzeApprovalRequests).where(and(
+    eq(ryzeApprovalRequests.userId, input.userId),
+    eq(ryzeApprovalRequests.sessionId, input.sessionId),
+    eq(ryzeApprovalRequests.toolName, input.toolName),
+    eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    eq(ryzeApprovalRequests.status, "pending"),
+  )).orderBy(desc(ryzeApprovalRequests.requestedAt)).limit(1);
+  if (existing) return existing;
+  const id = `approval_${nanoid(16)}`;
+  const [row] = await db.insert(ryzeApprovalRequests).values({
+    id,
+    userId: input.userId,
+    sessionId: input.sessionId,
+    toolName: input.toolName,
+    risk: input.risk,
+    inputDigest: input.inputDigest,
+    argumentKeys: JSON.stringify(approvalArgumentKeys(input.input)),
+  }).returning();
+  return row!;
+}
+
+export async function listPendingApprovalRequests(userId: number) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeApprovalRequests)
+    .where(and(eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending")))
+    .orderBy(desc(ryzeApprovalRequests.requestedAt));
+  return rows.map(row => ({ ...row, argumentKeys: JSON.parse(row.argumentKeys) as string[] }));
+}
+
+export async function resolveApprovalRequest(userId: number, id: string, status: "approved" | "denied", resolutionRef: string) {
+  const db = await requireDb();
+  const result = await db.update(ryzeApprovalRequests).set({ status, resolvedAt: new Date(), resolutionRef })
+    .where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending")));
+  return result.changes > 0;
+}
+
+export async function consumeApprovedApprovalRequest(input: { userId: number; sessionId: string; toolName: string; inputDigest: string }) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeApprovalRequests).where(and(
+    eq(ryzeApprovalRequests.userId, input.userId),
+    eq(ryzeApprovalRequests.sessionId, input.sessionId),
+    eq(ryzeApprovalRequests.toolName, input.toolName),
+    eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    eq(ryzeApprovalRequests.status, "approved"),
+  )).orderBy(desc(ryzeApprovalRequests.resolvedAt)).limit(1);
+  if (!row) return null;
+  const result = await db.update(ryzeApprovalRequests).set({ status: "consumed" }).where(and(eq(ryzeApprovalRequests.id, row.id), eq(ryzeApprovalRequests.status, "approved")));
+  return result.changes > 0 ? row : null;
 }
 
 export async function listFreeLlmApiProfiles(userId: number) {

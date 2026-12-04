@@ -71,6 +71,23 @@ export const ryzeTaskLogs = sqliteTable("ryze_task_logs", {
   createdAt: timestampMs("createdAt"),
 }, (table) => [uniqueIndex("ryze_task_logs_task_sequence_uq").on(table.taskId, table.sequence)]);
 
+export const ryzeApprovalRequests = sqliteTable("ryze_approval_requests", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  sessionId: text("sessionId").notNull(),
+  toolName: text("toolName").notNull(),
+  risk: text("risk").notNull(),
+  inputDigest: text("inputDigest").notNull(),
+  argumentKeys: text("argumentKeys").notNull().default("[]"),
+  status: text("status", { enum: ["pending", "approved", "denied", "consumed", "expired"] }).notNull().default("pending"),
+  requestedAt: timestampMs("requestedAt"),
+  resolvedAt: integer("resolvedAt", { mode: "timestamp_ms" }),
+  resolutionRef: text("resolutionRef"),
+}, (table) => [
+  index("ryze_approval_requests_owner_status_idx").on(table.userId, table.status, table.requestedAt),
+  index("ryze_approval_requests_match_idx").on(table.userId, table.sessionId, table.toolName, table.inputDigest, table.status),
+]);
+
 export const ryzeMemory = sqliteTable("ryze_memory", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),

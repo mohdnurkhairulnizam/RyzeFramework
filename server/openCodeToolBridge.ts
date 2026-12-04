@@ -1,10 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { getUserByOpenId } from "./db";
+import { consumeApprovedApprovalRequest, createApprovalRequest, getUserByOpenId } from "./db";
 import { ENV } from "./_core/env";
 import { executeOpenCodeToolRequest } from "./openCodeToolIntegration";
 import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
+import { approvalInputDigest } from "./approvalRequests";
 
 const requestSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/),
@@ -52,14 +53,21 @@ export function registerOpenCodeToolBridge(app: Express): void {
         res.status(503).json({ error: "The local owner is not initialized." });
         return;
       }
+      const inputDigest = approvalInputDigest(parsed.data.input);
+      const approved = await consumeApprovedApprovalRequest({ userId: owner.id, sessionId: parsed.data.sessionId, toolName: parsed.data.toolName, inputDigest });
       const result = await executeOpenCodeToolRequest(createOpenCodeLiveToolRegistry(), {
         ...parsed.data,
         ownerId: owner.id,
         origin: { kind: "dashboard", ownerId: owner.id, senderId: "opencode" },
-        ownerConfirmed: false,
-        maximumRisk: "L1_LOCAL_WRITE",
+        ownerConfirmed: Boolean(approved),
+        maximumRisk: "L2_CONTROLLED_EXECUTION",
       }, "enabled");
-      res.status(result.status === "rejected" ? 403 : result.status === "confirmation_required" ? 409 : 200).json(result);
+      if (result.status === "confirmation_required") {
+        const request = await createApprovalRequest({ userId: owner.id, sessionId: parsed.data.sessionId, toolName: parsed.data.toolName, risk: result.audit.risk ?? "L2_CONTROLLED_EXECUTION", inputDigest, input: parsed.data.input });
+        res.status(409).json({ ...result, approvalRequest: { id: request.id, status: request.status, toolName: request.toolName, risk: request.risk, sessionId: request.sessionId, argumentKeys: JSON.parse(request.argumentKeys) } });
+        return;
+      }
+      res.status(result.status === "rejected" ? 403 : 200).json(result);
     } catch {
       res.status(500).json({ error: "OpenCode tool execution failed." });
     }

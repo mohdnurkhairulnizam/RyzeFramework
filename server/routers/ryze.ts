@@ -39,6 +39,8 @@ import {
   deleteFreeLlmApiProfile,
   exportFreeLlmApiProfiles,
   importFreeLlmApiProfiles,
+  listPendingApprovalRequests,
+  resolveApprovalRequest,
 } from "../db";
 import { storagePut } from "../storage";
 import { deleteUserFile } from "../fileRetention";
@@ -371,6 +373,14 @@ export const ryzeRouter = router({
         },
         records: Array.isArray(records) ? records : records ? [records] : [],
       };
+    }),
+  pendingApprovalRequests: protectedProcedure.query(({ ctx }) => listPendingApprovalRequests(ctx.user.id)),
+  resolveApprovalRequest: protectedProcedure
+    .input(z.object({ id: z.string().regex(/^approval_[A-Za-z0-9_-]{16}$/), decision: z.enum(["approved", "denied"]) }))
+    .mutation(async ({ ctx, input }) => {
+      const changed = await resolveApprovalRequest(ctx.user.id, input.id, input.decision, `dashboard:${ctx.user.id}`);
+      if (!changed) throw new TRPCError({ code: "NOT_FOUND", message: "Approval request is missing, already resolved, or not owned by this user." });
+      return { id: input.id, status: input.decision };
     }),
   integrationStatus: protectedProcedure.query(() => getIntegrationStatus()),
   configureFreeLlmApi: protectedProcedure

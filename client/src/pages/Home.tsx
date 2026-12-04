@@ -198,6 +198,17 @@ export default function Home() {
     enabled: localBuild && isAuthenticated,
     refetchInterval: 10000,
   });
+  const pendingApprovals = trpc.ryze.pendingApprovalRequests.useQuery(undefined, {
+    enabled: localBuild && isAuthenticated,
+    refetchInterval: 1500,
+  });
+  const resolveApproval = trpc.ryze.resolveApprovalRequest.useMutation({
+    onSuccess: async result => {
+      await pendingApprovals.refetch();
+      toast.success(result.status === "approved" ? "Approval granted. Ryze may resume the exact requested step." : "Approval denied. Ryze will not run that step.");
+    },
+    onError: error => toast.error(error.message),
+  });
   const configureFreeLlmApi = trpc.ryze.configureFreeLlmApi.useMutation({
     onSuccess: async result => {
       await integrationStatus.refetch();
@@ -667,6 +678,9 @@ export default function Home() {
           uploading={upload.isPending}
           files={data?.files ?? []}
           chatReady={Boolean(integrationStatus.data?.chatReady)}
+          pendingApprovals={pendingApprovals.data ?? []}
+          resolvingApproval={resolveApproval.isPending}
+          onResolveApproval={(id, decision) => resolveApproval.mutate({ id, decision })}
         />
       )}
       {activeView === "memory" && (
@@ -935,6 +949,9 @@ function Workspace({
   uploading,
   files,
   chatReady,
+  pendingApprovals,
+  resolvingApproval,
+  onResolveApproval,
 }: {
   prompt: string;
   setPrompt: (value: string) => void;
@@ -952,6 +969,9 @@ function Workspace({
   uploading: boolean;
   files: any[];
   chatReady: boolean;
+  pendingApprovals: any[];
+  resolvingApproval: boolean;
+  onResolveApproval: (id: string, decision: "approved" | "denied") => void;
 }) {
   const conversation = [...scopedTasks].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   const conversationViewport = useRef<HTMLDivElement>(null);
@@ -982,6 +1002,7 @@ function Workspace({
       <section className="min-h-0 flex-1">
         <div className="ryze-glass flex min-h-0 flex-col overflow-hidden rounded-[1.5rem]">
           <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4"><div><p className="text-sm font-semibold text-white">Conversation</p><p className="text-xs text-slate-500">{conversation.length ? `${conversation.length} exchange${conversation.length === 1 ? "" : "s"}` : "Start a new thread with Ryze"}</p></div><Badge className="border border-cyan-300/15 bg-cyan-300/[0.06] text-cyan-200">Owner scoped</Badge></div>
+          {pendingApprovals.length ? <div className="border-b border-amber-300/15 bg-amber-300/[0.05] px-5 py-4 sm:px-8"><p className="text-sm font-semibold text-amber-100">Ryze is waiting for owner approval</p><div className="mt-3 space-y-2">{pendingApprovals.map(request => <div key={request.id} className="flex flex-col gap-3 rounded-xl border border-amber-300/10 bg-black/10 p-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0 text-xs text-amber-100/80"><p className="font-semibold text-amber-50">{request.toolName.replace(/_/g, " ")} · {request.risk}</p><p className="mt-1 truncate text-amber-100/60">Session {request.sessionId} · arguments: {request.argumentKeys.join(", ") || "none"}</p></div><div className="flex shrink-0 gap-2"><Button type="button" onClick={() => onResolveApproval(request.id, "denied")} disabled={resolvingApproval} variant="outline" className="rounded-lg border-rose-300/20 bg-rose-300/[0.05] px-3 text-xs text-rose-100 hover:bg-rose-300/[0.12]">Deny</Button><Button type="button" onClick={() => onResolveApproval(request.id, "approved")} disabled={resolvingApproval} className="rounded-lg bg-amber-300 px-3 text-xs font-semibold text-slate-950 hover:bg-amber-200">Approve</Button></div></div>)}</div><p className="mt-2 text-[11px] text-amber-100/50">Approval applies only to the exact owner-scoped tool input shown by its digest in the audit record, and is consumed once.</p></div> : null}
           <div ref={conversationViewport} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-6 sm:px-8">
             {!conversation.length ? <div className="flex min-h-[420px] flex-col items-center justify-center text-center"><div className="flex size-14 items-center justify-center rounded-2xl bg-cyan-300/10"><Sparkles className="size-7 text-cyan-200" /></div><h2 className="mt-5 text-xl font-semibold text-white">What would you like to work on?</h2><p className="mt-2 max-w-md text-sm leading-6 text-slate-500">Ask normally, correct Ryze when it misunderstands, or attach a file for a safe local task.</p></div> : conversation.map(task => <ConversationTurn key={task.id} task={task} logs={logsFor(task.id)} />)}
           </div>
