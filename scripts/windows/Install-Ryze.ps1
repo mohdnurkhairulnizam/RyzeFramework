@@ -23,10 +23,36 @@ Assert-CriticalDeploymentFiles $SourceDirectory 'The extracted installer package
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Ryze requires 64-bit Windows 10 or newer.' }
 if (-not $env:LOCALAPPDATA) { throw 'Windows LOCALAPPDATA is unavailable for this account.' }
 
-$node = Get-Command node -ErrorAction SilentlyContinue
-if (-not $node) { throw 'Node.js 22 or 24 LTS is required. Install it from https://nodejs.org/ and run this installer again.' }
-$nodeMajor = [int](& node -p "Number(process.versions.node.split('.')[0])")
-if ($nodeMajor -lt 22 -or $nodeMajor -ge 25) { throw "Node.js 22 or 24 is required; found $(& node --version)." }
+function Refresh-ProcessPath {
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  $env:Path = (($userPath, $machinePath | Where-Object { $_ }) -join ';')
+}
+
+function Get-SupportedNode {
+  $command = Get-Command node.exe -ErrorAction SilentlyContinue
+  if (-not $command) { return $null }
+  try {
+    $major = [int](& $command.Source -p "Number(process.versions.node.split('.')[0])")
+    if ($LASTEXITCODE -eq 0 -and $major -ge 22 -and $major -lt 25) { return $command }
+  } catch { }
+  return $null
+}
+
+$node = Get-SupportedNode
+if (-not $node) {
+  $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+  if (-not $winget) {
+    throw 'Node.js 22 or 24 LTS is required. Automatic installation needs winget; install Node.js 22 or 24 LTS from https://nodejs.org/ and run this installer again.'
+  }
+  Write-Host 'Node.js 22 or 24 LTS was not found. Installing the user-scoped official Node.js LTS package through winget.'
+  & winget.exe install --id OpenJS.NodeJS.LTS --exact --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
+  if ($LASTEXITCODE -ne 0) { throw "winget could not install Node.js LTS (exit $LASTEXITCODE). Install Node.js 22 or 24 LTS manually from https://nodejs.org/ and rerun." }
+  Refresh-ProcessPath
+  $node = Get-SupportedNode
+  if (-not $node) { throw 'Node.js installation completed but a supported node.exe was not available in the current PATH. Open a new PowerShell window, verify node --version reports v22.x or v24.x, and rerun.' }
+}
+Write-Host "Using Node.js $(& $node.Source --version)."
 
 if (Test-Path (Join-Path $InstallDirectory '.env')) {
   throw "Local configuration already exists at $InstallDirectory. Install-Ryze.cmd is for first-time installation and will not overwrite it. For an existing installation, extract the ZIP to a temporary folder and run Update-Ryze.cmd. Your current installation and data were not changed."

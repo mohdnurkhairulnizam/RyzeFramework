@@ -134,6 +134,17 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(startScript).not.toContain("Test-Path -LiteralPath $sidecarManager -PathType Leaf -and Test-Path -LiteralPath $sidecarManifest");
   });
 
+  it("bootstraps supported Node.js through user-scoped winget when needed", () => {
+    const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
+    expect(installer).toContain("Get-Command winget.exe -ErrorAction SilentlyContinue");
+    expect(installer).toContain("--id OpenJS.NodeJS.LTS --exact --scope user");
+    expect(installer).toContain("--accept-package-agreements --accept-source-agreements --disable-interactivity");
+    expect(installer).toContain("Refresh-ProcessPath");
+    expect(installer).toContain("Get-SupportedNode");
+    expect(installer).toContain("winget could not install Node.js LTS");
+    expect(installer).not.toContain("Invoke-WebRequest");
+  });
+
   it("rejects unparenthesized Test-Path conjunctions across every Windows PowerShell script", () => {
     const unsafe: string[] = [];
     for (const scriptPath of readdirSync(path.join(repositoryRoot, "scripts", "windows"))) {

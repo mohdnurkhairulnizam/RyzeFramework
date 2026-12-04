@@ -72,12 +72,13 @@ Use this procedure whenever a new ZIP or revision is received.
 For a disposable test installation:
 
 1. Extract the package to a temporary folder.
-2. Run `Install-Ryze.cmd`.
-3. Set an owner password of at least six characters; use a longer passphrase where practical.
-4. Wait for locked dependencies and the standalone build to finish.
-5. Run `Start-Ryze.cmd` from the installed folder.
-6. Open `http://127.0.0.1:3777/` and sign in.
-7. Confirm the dashboard loads without a server error.
+2. Ensure the Windows VM has NAT internet access. `Install-Ryze.cmd` automatically installs the official user-scoped `OpenJS.NodeJS.LTS` package through `winget` when supported Node.js 22.x–24.x is absent. If `winget` is unavailable, install Node.js 22 or 24 LTS manually and rerun.
+3. Run `Install-Ryze.cmd`.
+4. Set an owner password of at least six characters; use a longer passphrase where practical.
+5. Wait for locked dependencies and the standalone build to finish.
+6. Run `Start-Ryze.cmd` from the installed folder.
+7. Open `http://127.0.0.1:3777/` and sign in.
+8. Confirm the dashboard loads without a server error.
 
 For an existing installation, use the update procedure below rather than running the installer over live data.
 
