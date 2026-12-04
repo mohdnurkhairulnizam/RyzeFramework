@@ -328,7 +328,7 @@ export async function runOpenCodeChat(
       task.id,
       "ryze",
       "success",
-      "OpenCode returned a model response; no local tool or external-delivery action was run."
+      "OpenCode completed the bounded owner-scoped workflow; no unapproved local or external action was run."
     );
     await updateTask(userId, task.id, {
       status: "COMPLETED",
