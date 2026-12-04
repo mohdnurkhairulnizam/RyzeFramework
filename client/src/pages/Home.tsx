@@ -211,10 +211,6 @@ export default function Home() {
   const deleteFreeLlmApiProfile = trpc.ryze.deleteFreeLlmApiProfile.useMutation({ onSuccess: async () => { await freeLlmApiProfiles.refetch(); toast.success("FreeLLMAPI profile removed."); }, onError: error => toast.error(error.message) });
   const exportFreeLlmApiProfiles = trpc.ryze.exportFreeLlmApiProfiles.useMutation({ onError: error => toast.error(error.message) });
   const importFreeLlmApiProfiles = trpc.ryze.importFreeLlmApiProfiles.useMutation({ onSuccess: async result => { await freeLlmApiProfiles.refetch(); toast.success(`Imported ${result.imported} profile${result.imported === 1 ? "" : "s"}.`); }, onError: error => toast.error(error.message) });
-  const chatConfigured = Boolean(
-    integrationStatus.data &&
-      integrationStatus.data.freeLlmApi !== "not_configured"
-  );
   const telegramControl = trpc.ryze.telegramControl.useQuery(undefined, {
     enabled: localBuild && isAuthenticated,
     refetchInterval: 5000,
@@ -643,7 +639,7 @@ export default function Home() {
     <DashboardLayout sidebar={sidebar} contentClassName={activeView === "workspace" ? "h-[calc(100svh-3.5rem)] min-h-0 overflow-hidden p-0 md:h-svh" : undefined}>
       <div className={activeView === "workspace" ? "flex h-full min-h-0 flex-col gap-3 p-3 sm:gap-4 sm:p-4 lg:p-6" : ""}>
       <div className="ryze-ambient pointer-events-none fixed inset-0 -z-10" />
-      {localBuild ? (
+      {localBuild && activeView !== "workspace" ? (
         <IntegrationStatusBanner status={integrationStatus.data} />
       ) : null}
       {activeView === "workspace" && (
@@ -670,9 +666,7 @@ export default function Home() {
           onSelectFile={onFileSelected}
           uploading={upload.isPending}
           files={data?.files ?? []}
-          localBuild={localBuild}
           chatReady={Boolean(integrationStatus.data?.chatReady)}
-          chatConfigured={chatConfigured}
         />
       )}
       {activeView === "memory" && (
@@ -940,9 +934,7 @@ function Workspace({
   onSelectFile,
   uploading,
   files,
-  localBuild,
   chatReady,
-  chatConfigured,
 }: {
   prompt: string;
   setPrompt: (value: string) => void;
@@ -959,9 +951,7 @@ function Workspace({
   onSelectFile: (event: ChangeEvent<HTMLInputElement>) => void;
   uploading: boolean;
   files: any[];
-  localBuild: boolean;
   chatReady: boolean;
-  chatConfigured: boolean;
 }) {
   const conversation = [...scopedTasks].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   const conversationViewport = useRef<HTMLDivElement>(null);
@@ -976,7 +966,7 @@ function Workspace({
     return () => window.cancelAnimationFrame(frame);
   }, [conversationTail]);
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col gap-3 sm:gap-4">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-screen-2xl flex-col gap-3 sm:gap-4">
       <section className="flex shrink-0 flex-col justify-between gap-4 border-b border-white/[0.07] pb-4 sm:flex-row sm:items-center">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200"><span className="size-1.5 rounded-full bg-emerald-300" />{chatReady ? "Conversation ready" : "Safe workspace"}</div>
@@ -989,7 +979,7 @@ function Workspace({
           <Button onClick={onNewSession} disabled={creatingSession} className="rounded-xl bg-white text-slate-950 hover:bg-cyan-100"><Plus className="mr-2 size-4" />{creatingSession ? "Opening…" : "New chat"}</Button>
         </div>
       </section>
-      <section className="grid min-h-0 flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
+      <section className="min-h-0 flex-1">
         <div className="ryze-glass flex min-h-0 flex-col overflow-hidden rounded-[1.5rem]">
           <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4"><div><p className="text-sm font-semibold text-white">Conversation</p><p className="text-xs text-slate-500">{conversation.length ? `${conversation.length} exchange${conversation.length === 1 ? "" : "s"}` : "Start a new thread with Ryze"}</p></div><Badge className="border border-cyan-300/15 bg-cyan-300/[0.06] text-cyan-200">Owner scoped</Badge></div>
           <div ref={conversationViewport} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-6 sm:px-8">
@@ -1001,10 +991,6 @@ function Workspace({
             {activeFileNames.length ? <p className="mt-1.5 text-xs text-slate-500">Recent files: {activeFileNames.join(" · ")}</p> : null}
           </form>
         </div>
-        <aside className="hidden space-y-4 overflow-y-auto xl:block">
-          <div className="ryze-glass rounded-[1.5rem] p-5"><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Conversation tools</p><div className="mt-4 space-y-3"><StatusRow label="Ryze · Architect" status="Online" tone="cyan" /><StatusRow label="Nerd · Executor" status="Allowlisted" tone="violet" /><StatusRow label="Delivery bridge" status="Disabled" tone="muted" /></div><p className="mt-4 text-xs leading-5 text-slate-500">“Save context” creates a reviewed, owner-scoped episodic memory from this session. It does not alter System Memory or permissions.</p></div>
-          <div className="rounded-[1.5rem] border border-white/[0.07] bg-gradient-to-br from-[#101a2c] to-[#0b0f1c] p-5"><div className="flex items-center gap-2 text-sm font-semibold text-white"><TerminalSquare className="size-4 text-cyan-300" />Safe boundary</div><p className="mt-3 text-xs leading-5 text-slate-400">{localBuild ? "OpenCode and FreeLLMAPI remain chat-only. Shell, credentials, and external delivery stay denied." : "This hosted environment never runs shell commands, exposes credentials, or contacts external delivery channels."}</p></div>
-        </aside>
       </section>
     </div>
   );
@@ -1012,33 +998,7 @@ function Workspace({
 
 function ConversationTurn({ task, logs }: { task: any; logs: any[] }) {
   const isFailure = task.status === "FAILED";
-  return <div className="space-y-3"><div className="flex justify-end"><div className="max-w-[88%] rounded-2xl rounded-tr-md bg-cyan-300 px-4 py-3 text-sm leading-6 text-slate-950"><p className="whitespace-pre-wrap">{task.prompt}</p></div></div><div className="flex gap-3"><div className={cn("mt-1 flex size-8 shrink-0 items-center justify-center rounded-xl", isFailure ? "bg-rose-300/10" : "bg-violet-300/10")}><Sparkles className={cn("size-4", isFailure ? "text-rose-300" : "text-violet-200")} /></div><div className="min-w-0 max-w-[88%] rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.04] px-4 py-3"><div className="mb-2 flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-slate-600"><span>{task.action.replace(/_/g, " ")}</span><span>·</span><span>{formatDate(task.createdAt)}</span><Badge className={cn("rounded-full border px-2 py-0.5 text-[10px]", statusTone(task.status))}>{task.status}</Badge></div><p className="whitespace-pre-wrap text-sm leading-6 text-slate-300">{task.summary || "Ryze is preparing a safe delegate instruction."}</p>{logs.length ? <details className="mt-3 border-t border-white/[0.07] pt-2"><summary className="cursor-pointer text-xs text-slate-500">View activity</summary><div className="mt-2 space-y-1.5">{logs.map(log => <p key={log.id} className="text-xs leading-5 text-slate-500"><span className="font-semibold uppercase text-slate-600">{log.actor}: </span>{log.message}</p>)}</div></details> : null}</div></div></div>;
-}
-
-function StatusRow({
-  label,
-  status,
-  tone,
-}: {
-  label: string;
-  status: string;
-  tone: "cyan" | "violet" | "muted";
-}) {
-  const dot =
-    tone === "cyan"
-      ? "bg-cyan-300"
-      : tone === "violet"
-        ? "bg-violet-300"
-        : "bg-slate-500";
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-xs text-slate-400">{label}</span>
-      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-        <span className={cn("size-1.5 rounded-full", dot)} />
-        {status}
-      </span>
-    </div>
-  );
+  return <div className="space-y-3"><div className="flex justify-end"><div className="max-w-[96%] rounded-2xl rounded-tr-md bg-cyan-300 px-4 py-3 text-sm leading-6 text-slate-950"><p className="whitespace-pre-wrap">{task.prompt}</p></div></div><div className="flex gap-3"><div className={cn("mt-1 flex size-8 shrink-0 items-center justify-center rounded-xl", isFailure ? "bg-rose-300/10" : "bg-violet-300/10")}><Sparkles className={cn("size-4", isFailure ? "text-rose-300" : "text-violet-200")} /></div><div className="min-w-0 max-w-[96%] rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.04] px-4 py-3"><div className="mb-2 flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-slate-600"><span>{task.action.replace(/_/g, " ")}</span><span>·</span><span>{formatDate(task.createdAt)}</span><Badge className={cn("rounded-full border px-2 py-0.5 text-[10px]", statusTone(task.status))}>{task.status}</Badge></div><p className="whitespace-pre-wrap text-sm leading-6 text-slate-300">{task.summary || "Ryze is preparing a safe delegate instruction."}</p>{logs.length ? <details className="mt-3 border-t border-white/[0.07] pt-2"><summary className="cursor-pointer text-xs text-slate-500">View activity</summary><div className="mt-2 space-y-1.5">{logs.map(log => <p key={log.id} className="text-xs leading-5 text-slate-500"><span className="font-semibold uppercase text-slate-600">{log.actor}: </span>{log.message}</p>)}</div></details> : null}</div></div></div>;
 }
 
 function TaskSection({
