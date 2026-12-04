@@ -640,7 +640,8 @@ export default function Home() {
     );
 
   return (
-    <DashboardLayout sidebar={sidebar}>
+    <DashboardLayout sidebar={sidebar} contentClassName={activeView === "workspace" ? "h-[calc(100svh-3.5rem)] min-h-0 overflow-hidden p-0 md:h-svh" : undefined}>
+      <div className={activeView === "workspace" ? "flex h-full min-h-0 flex-col gap-3 p-3 sm:gap-4 sm:p-4 lg:p-6" : ""}>
       <div className="ryze-ambient pointer-events-none fixed inset-0 -z-10" />
       {localBuild ? (
         <IntegrationStatusBanner status={integrationStatus.data} />
@@ -750,6 +751,7 @@ export default function Home() {
           privateRestoreRunning={privateRestore.isPending}
         />
       )}
+      </div>
     </DashboardLayout>
   );
 }
@@ -974,8 +976,8 @@ function Workspace({
     return () => window.cancelAnimationFrame(frame);
   }, [conversationTail]);
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-5">
-      <section className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-5 sm:flex-row sm:items-center">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-col gap-3 sm:gap-4">
+      <section className="flex shrink-0 flex-col justify-between gap-4 border-b border-white/[0.07] pb-4 sm:flex-row sm:items-center">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200"><span className="size-1.5 rounded-full bg-emerald-300" />{chatReady ? "Conversation ready" : "Safe workspace"}</div>
           <h1 className="mt-2 truncate text-3xl font-semibold tracking-[-0.04em] text-white">{activeSession?.name || "New conversation"}</h1>
@@ -987,19 +989,19 @@ function Workspace({
           <Button onClick={onNewSession} disabled={creatingSession} className="rounded-xl bg-white text-slate-950 hover:bg-cyan-100"><Plus className="mr-2 size-4" />{creatingSession ? "Opening…" : "New chat"}</Button>
         </div>
       </section>
-      <section className="grid min-h-[680px] gap-5 xl:grid-cols-[minmax(0,1fr)_260px]">
-        <div className="ryze-glass flex min-h-[680px] flex-col overflow-hidden rounded-[1.5rem]">
+      <section className="grid min-h-0 flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
+        <div className="ryze-glass flex min-h-0 flex-col overflow-hidden rounded-[1.5rem]">
           <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4"><div><p className="text-sm font-semibold text-white">Conversation</p><p className="text-xs text-slate-500">{conversation.length ? `${conversation.length} exchange${conversation.length === 1 ? "" : "s"}` : "Start a new thread with Ryze"}</p></div><Badge className="border border-cyan-300/15 bg-cyan-300/[0.06] text-cyan-200">Owner scoped</Badge></div>
-          <div ref={conversationViewport} className="flex-1 space-y-5 overflow-y-auto px-5 py-6 sm:px-8">
+          <div ref={conversationViewport} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-6 sm:px-8">
             {!conversation.length ? <div className="flex min-h-[420px] flex-col items-center justify-center text-center"><div className="flex size-14 items-center justify-center rounded-2xl bg-cyan-300/10"><Sparkles className="size-7 text-cyan-200" /></div><h2 className="mt-5 text-xl font-semibold text-white">What would you like to work on?</h2><p className="mt-2 max-w-md text-sm leading-6 text-slate-500">Ask normally, correct Ryze when it misunderstands, or attach a file for a safe local task.</p></div> : conversation.map(task => <ConversationTurn key={task.id} task={task} logs={logsFor(task.id)} />)}
           </div>
-          <form onSubmit={event => { event.preventDefault(); submitTask(); }} className="border-t border-white/[0.07] bg-black/10 p-4 sm:p-5">
+          <form onSubmit={event => { event.preventDefault(); submitTask(); }} className="shrink-0 border-t border-white/[0.07] bg-[#0b101b]/95 p-3 backdrop-blur-xl sm:p-4">
             <input ref={uploadInput} type="file" className="hidden" onChange={onSelectFile} accept=".txt,.md,.csv,.json,.pdf,.docx,.png,.jpg,.jpeg" />
-            <div className="rounded-2xl border border-white/10 bg-[#080c15]/80 p-3 focus-within:border-cyan-300/30"><Textarea value={prompt} onChange={event => setPrompt(event.target.value)} placeholder={chatReady ? "Message Ryze…" : "Describe a safe task…"} className="min-h-20 resize-none border-0 bg-transparent px-1 py-1 text-sm leading-6 shadow-none focus-visible:ring-0" /><div className="mt-2 flex items-center justify-between gap-2"><div className="flex items-center gap-2 text-xs text-slate-500"><button type="button" onClick={() => uploadInput.current?.click()} disabled={uploading} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 hover:bg-white/[0.06] hover:text-slate-200"><Paperclip className="size-3.5" />{uploading ? "Uploading…" : "Attach file"}</button><span className="hidden sm:inline">No arbitrary execution or external delivery</span></div><Button type="submit" disabled={submitting || prompt.trim().length < 2} className="rounded-xl bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-500 px-4 font-semibold text-white">{submitting ? <Loader2 className="size-4 animate-spin" /> : <Bot className="mr-2 size-4" />}{submitting ? null : "Send"}</Button></div></div>
-            {activeFileNames.length ? <p className="mt-2 text-xs text-slate-500">Recent files: {activeFileNames.join(" · ")}</p> : null}
+            <div className="rounded-2xl border border-white/10 bg-[#080c15]/80 p-2.5 focus-within:border-cyan-300/30"><Textarea value={prompt} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!submitting && prompt.trim().length >= 2) submitTask(); } }} placeholder={chatReady ? "Message Ryze…" : "Describe a safe task…"} className="min-h-16 resize-none border-0 bg-transparent px-1 py-1 text-sm leading-6 shadow-none focus-visible:ring-0" /><div className="mt-2 flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2 text-xs text-slate-500"><button type="button" onClick={() => uploadInput.current?.click()} disabled={uploading} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 hover:bg-white/[0.06] hover:text-slate-200"><Paperclip className="size-3.5" />{uploading ? "Uploading…" : "Attach file"}</button><span className="hidden truncate sm:inline">Enter to send · Shift+Enter for a new line</span></div><Button type="submit" disabled={submitting || prompt.trim().length < 2} className="shrink-0 rounded-xl bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-500 px-4 font-semibold text-white">{submitting ? <Loader2 className="size-4 animate-spin" /> : <Bot className="mr-2 size-4" />}{submitting ? null : "Send"}</Button></div></div>
+            {activeFileNames.length ? <p className="mt-1.5 text-xs text-slate-500">Recent files: {activeFileNames.join(" · ")}</p> : null}
           </form>
         </div>
-        <aside className="space-y-4">
+        <aside className="hidden space-y-4 overflow-y-auto xl:block">
           <div className="ryze-glass rounded-[1.5rem] p-5"><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Conversation tools</p><div className="mt-4 space-y-3"><StatusRow label="Ryze · Architect" status="Online" tone="cyan" /><StatusRow label="Nerd · Executor" status="Allowlisted" tone="violet" /><StatusRow label="Delivery bridge" status="Disabled" tone="muted" /></div><p className="mt-4 text-xs leading-5 text-slate-500">“Save context” creates a reviewed, owner-scoped episodic memory from this session. It does not alter System Memory or permissions.</p></div>
           <div className="rounded-[1.5rem] border border-white/[0.07] bg-gradient-to-br from-[#101a2c] to-[#0b0f1c] p-5"><div className="flex items-center gap-2 text-sm font-semibold text-white"><TerminalSquare className="size-4 text-cyan-300" />Safe boundary</div><p className="mt-3 text-xs leading-5 text-slate-400">{localBuild ? "OpenCode and FreeLLMAPI remain chat-only. Shell, credentials, and external delivery stay denied." : "This hosted environment never runs shell commands, exposes credentials, or contacts external delivery channels."}</p></div>
         </aside>

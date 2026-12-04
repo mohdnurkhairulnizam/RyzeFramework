@@ -13,7 +13,7 @@ import { startLogin } from "@/const";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { LogOut, ShieldCheck, Sparkles } from "lucide-react";
 
-export default function DashboardLayout({ children, sidebar }: { children: React.ReactNode; sidebar: React.ReactNode }) {
+export default function DashboardLayout({ children, sidebar, contentClassName = "" }: { children: React.ReactNode; sidebar: React.ReactNode; contentClassName?: string }) {
   const { loading, user, logout } = useAuth();
 
   if (loading) {
@@ -80,7 +80,7 @@ export default function DashboardLayout({ children, sidebar }: { children: React
           <SidebarTrigger className="text-slate-200 hover:bg-white/[0.08]" />
           <span className="text-sm font-semibold text-white">PROJECT RYZE Sandbox</span>
         </header>
-        <main className="min-h-screen p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className={`min-h-screen p-4 sm:p-6 lg:p-8 ${contentClassName}`}>{children}</main>
       </SidebarInset>
     </SidebarProvider>
   );
