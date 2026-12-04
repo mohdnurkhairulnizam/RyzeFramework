@@ -137,7 +137,7 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
   it("bootstraps supported Node.js through user-scoped winget when needed", () => {
     const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
     expect(installer).toContain("Get-Command winget.exe -ErrorAction SilentlyContinue");
-    expect(installer).toContain("--id OpenJS.NodeJS.LTS --exact --scope user");
+    expect(installer).toContain("--id OpenJS.NodeJS.LTS --exact --source winget --scope user");
     expect(installer).toContain("--accept-package-agreements --accept-source-agreements --disable-interactivity");
     expect(installer).toContain("Refresh-ProcessPath");
     expect(installer).toContain("Get-SupportedNode");

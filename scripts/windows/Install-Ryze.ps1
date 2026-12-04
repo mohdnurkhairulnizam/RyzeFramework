@@ -46,7 +46,7 @@ if (-not $node) {
     throw 'Node.js 22 or 24 LTS is required. Automatic installation needs winget; install Node.js 22 or 24 LTS from https://nodejs.org/ and run this installer again.'
   }
   Write-Host 'Node.js 22 or 24 LTS was not found. Installing the user-scoped official Node.js LTS package through winget.'
-  & winget.exe install --id OpenJS.NodeJS.LTS --exact --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
+  & winget.exe install --id OpenJS.NodeJS.LTS --exact --source winget --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
   if ($LASTEXITCODE -ne 0) { throw "winget could not install Node.js LTS (exit $LASTEXITCODE). Install Node.js 22 or 24 LTS manually from https://nodejs.org/ and rerun." }
   Refresh-ProcessPath
   $node = Get-SupportedNode
