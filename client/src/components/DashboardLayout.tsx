@@ -80,7 +80,9 @@ export default function DashboardLayout({ children, sidebar, contentClassName = 
           <SidebarTrigger className="text-slate-200 hover:bg-white/[0.08]" />
           <span className="text-sm font-semibold text-white">PROJECT RYZE Sandbox</span>
         </header>
-        <main className={`min-h-screen p-4 sm:p-6 lg:p-8 ${contentClassName}`}>{children}</main>
+        <main className={contentClassName.includes("workspace-shell") ? `h-full min-h-0 overflow-hidden ${contentClassName}` : `min-h-screen p-4 sm:p-6 lg:p-8 ${contentClassName}`}>
+          {children}
+        </main>
       </SidebarInset>
     </SidebarProvider>
   );
