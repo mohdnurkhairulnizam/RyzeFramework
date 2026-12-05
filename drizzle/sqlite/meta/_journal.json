@@ -85,6 +85,13 @@
       "when": 1796387345276,
       "tag": "0011_durable_approval_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796390945276,
+      "tag": "0012_catalog_adapter_proposals",
+      "breakpoints": true
     }
   ]
 }

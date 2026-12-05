@@ -523,3 +523,12 @@ PowerShell treated the second command's `-LiteralPath` as a duplicate parameter 
 The same Windows report exposed a profile-save defect: better-sqlite3 transactions cannot return promises, so the profile save/select callbacks are now synchronous and execute their statements with `.run()`. Repository regression tests cover both defects. These fixes pass the Linux repository checks; actual Windows startup and profile-save acceptance remain **UNVERIFIED** until the owner runs the updated ZIP.
 
 A subsequent update report showed `Move-Item` could not promote `versions\current` because the managed sidecar was still running. The updater now performs a sidecar status/stop/verification preflight after the other process checks and restores the sidecar's prior running state after a successful runtime install. If the managed process cannot be stopped, the update aborts before application copying. This behavior is covered by static regression tests; actual Windows update acceptance remains **UNVERIFIED** until the owner runs the updated ZIP.
+
+
+## 10. Governed catalog-adapter proposal persistence (Stage 3 checkpoint)
+
+Ryze can now retain a bounded catalog-adapter proposal as owner-scoped SQLite metadata after static isolation validation. The durable lifecycle is `proposed → isolated → validated → approved → active`; failed proposals may enter terminal `blocked`. Re-saving the same proposal for the same owner is idempotent. Inspection is owner-scoped and returns catalog, fixed provider boundary, validation evidence, approval/checkpoint references, and status.
+
+An adapter cannot become active merely because it appears in the public-apis catalog. Active persistence requires validation evidence, an explicit owner-approval reference, and a rollback-checkpoint reference. The catalog remains discovery metadata. The persistence record does not contain executable functions or generated code and does not accept credential values.
+
+This checkpoint does **not** enable generic HTTP, arbitrary URLs, unrestricted network access, automatic self-promotion, live generated adapter execution, or MemPalace authority. The fixed weather adapter remains the only approved provider adapter. Stage 1 is still pending intended-environment acceptance, and the broader Stage 3 watchdog, promotion, and Windows acceptance work remains incomplete.

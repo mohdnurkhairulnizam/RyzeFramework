@@ -213,6 +213,28 @@ export const ryzeSkillRegistryRevisions = sqliteTable("ryze_skill_registry_revis
   uniqueIndex("ryze_skill_registry_owner_skill_revision_uq").on(table.userId, table.skillId, table.revision),
 ]);
 
+export const ryzeCatalogAdapterProposals = sqliteTable("ryze_catalog_adapter_proposals", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  ownerScope: text("ownerScope").notNull(),
+  providerKey: text("providerKey").notNull(),
+  proposalHash: text("proposalHash").notNull(),
+  catalogSnapshot: text("catalogSnapshot").notNull(),
+  boundary: text("boundary").notNull(),
+  proposal: text("proposal").notNull(),
+  status: text("status", { enum: ["proposed", "isolated", "validated", "approved", "active", "blocked"] }).notNull().default("proposed"),
+  validationEvidence: text("validationEvidence"),
+  ownerApprovalId: text("ownerApprovalId"),
+  rollbackCheckpointId: text("rollbackCheckpointId"),
+  recipeKey: text("recipeKey"),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_catalog_adapter_owner_hash_uq").on(table.userId, table.proposalHash),
+  index("ryze_catalog_adapter_owner_status_idx").on(table.userId, table.status, table.updatedAt),
+  index("ryze_catalog_adapter_owner_provider_idx").on(table.userId, table.providerKey, table.status),
+]);
+
 export const ryzeOwnerCorrections = sqliteTable("ryze_owner_corrections", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),

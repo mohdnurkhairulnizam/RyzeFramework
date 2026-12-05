@@ -104,6 +104,8 @@ The owner also places the new-file skill/intent capability on hold for Stage 2 p
 
 The repository has safe action routing, skill XP, bounded retries and portable exports. It does not claim to have autonomous skill mutation, production rollback, or an independent process watchdog. Those require a deployment target, backup policy, restart permissions and Windows-specific testing before implementation.
 
+**Governed catalog-adapter persistence checkpoint (6 December 2026):** The authorized persistence slice is now implemented in SQLite through `ryze_catalog_adapter_proposals` and `server/catalogAdapterPersistence.ts`. Proposals are owner-scoped, idempotent by owner/proposal hash, stored as metadata-only JSON, and restricted to the bounded lifecycle `proposed → isolated → validated → approved → active`, with terminal `blocked`. Active state requires validation evidence, an owner-approval reference, and a rollback-checkpoint reference. Focused persistence tests, the full 45-file/215-test Vitest suite, 9 worker tests, TypeScript checking, local build, and `git diff --check` pass. This does not enable generated-code execution, generic HTTP, automatic promotion, live MemPalace authority, or close Stage 3; Stage 1 remains pending intended-environment acceptance.
+
 ### Stage 4 — Master/slave duplication and memory branching
 
 Portable JSON export and computer-localization guidance are present, but they are not a complete Master/Slave installer. Unique installation identity, memory snapshots, branch lineage, credential handling, conflict queues and Google Drive exchange remain design work as identified in the origin blueprint.
