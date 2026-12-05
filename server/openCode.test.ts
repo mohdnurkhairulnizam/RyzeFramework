@@ -126,7 +126,7 @@ describe("OpenCode chat adapter", () => {
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
       if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
-      if (url.includes("/message?")) return jsonResponse({ data: [{ type: "assistant", time: { created: Date.now(), completed: Date.now() }, finish: "stop", content: [{ type: "tool", text: "not a user-visible answer" }] }] });
+      if (url.includes("/message?")) return jsonResponse({ data: [{ type: "assistant", time: { created: Date.now(), completed: Date.now() }, finish: "stop", content: [{ type: "image", text: "not a user-visible answer" }] }] });
       throw new Error(`Unexpected URL ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
