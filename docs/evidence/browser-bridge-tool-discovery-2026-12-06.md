@@ -42,13 +42,22 @@ After installing the locked repository dependencies:
 
 These results validate repository code and generated configuration only. No Windows updater, live OpenCode session, or Browser Bridge request was run in this sandbox.
 
+## Prepared Windows update package
+
+- Package: `RyzeFramework-Windows-BrowserBridge-ToolDiscovery-20261206-4518774.zip`
+- Source commit: `4518774d162b4c1bcb0f44301c1b1bce9a71b577`
+- SHA-256: `b46f00c9e0aff51e299903c1b470106eb44b2768d8542881429f1f74c2a5cb55`
+- Contents: 432 source files. ZIP integrity, required updater/config files, forbidden-content exclusions, and case-insensitive Windows path-collision audits passed.
+- Excluded: `.env*`, runtime databases/logs/backups, dependency/build folders, Git metadata, and prior ZIP archives.
+
+This is a source update package, not a signed MSI and not a Windows acceptance result. For a retest, stop Ryze, verify the ZIP hash, extract it to a temporary directory, run `Update-Ryze.cmd` from the extracted directory, and start Ryze normally. Startup regenerates the managed plugin and launches OpenCode with the added tool schema. Preserve the existing installation data and use the updater's documented procedure.
+
 ## Pending owner evidence
 
-Before attributing the reported failure to a particular installed build, collect only non-secret details:
+Collect only non-secret details:
 
-1. The installed package/source revision or the update ZIP's SHA-256.
-2. Whether Ryze and OpenCode were restarted after installation and adapter activation.
-3. After installing a source package containing this correction and restarting, whether the conversation offers/selects `ryze_browser_bridge_browse` and the exact sanitized result for the prescribed `https://example.com` request.
+1. Which package/source revision or ZIP SHA-256 was installed for the original failed run, and whether Ryze/OpenCode were restarted after installation and activation.
+2. After the package above is installed and Ryze/OpenCode restarted, whether the conversation offers/selects `ryze_browser_bridge_browse` and the exact sanitized result for the prescribed `https://example.com` request.
 
 Do not request `.env` contents, API keys, Telegram sessions, private databases/backups, or unredacted logs. Keep `callable active` and bridge-running observations classified as control-plane evidence until an actual bounded request/result is shown.
 
