@@ -62,3 +62,19 @@ The cause is line endings: `restore-deployment-manifest.json` pins the CRLF hash
 `scripts/package-windows-source.py` now builds the package with `git archive` and refuses to emit a ZIP unless ZIP integrity, required files, forbidden content, path rules, CRLF endings for every PowerShell script, and every critical manifest hash pass. `Update-Ryze.ps1` reports the expected and found hashes and states that no file was changed. The verified package is `RyzeFramework-Windows-BrowserBridge-EnvelopeHealth-20261206-a047859.zip` (revision `a047859`, SHA-256 `1106e1387161d68030909e85c1263dd747cbbf22a48627eecfeea116791cafb9`, 439 files). See [`browser-bridge-envelope-health-2026-12-06.md`](./evidence/browser-bridge-envelope-health-2026-12-06.md).
 
 Stage status is unchanged: Stage 1 **PARTIAL**; Stage 2 closed only for its approved signoff scope; Stage 3 **INCOMPLETE**; Stage 4 **design-only**.
+
+## Owner-reported live Browser Bridge pass — 6 December 2026
+
+The owner installed `RyzeFramework-Windows-BrowserBridge-EnvelopeHealth-20261206-a047859.zip`; `Update-Ryze.cmd` reported **complete**, so the manifest gate that rejected the previous package passed. The governed adapter registry showed the Browser Bridge as **callable active**. From an authorized private Telegram chat, Ryze selected `ryze_browser_bridge_browse` and returned `success: true`, URL `https://example.com/`, a correct sanitized summary of the Example Domain page, and an empty error; the same reply appeared on the dashboard and the task log recorded the bounded owner-scoped workflow completion.
+
+This closes the bounded live check that had been pending since the morning: tool discovery, the execution gate, the fixed loopback request, the sidecar read, and the envelope acceptance now work end to end on the target Windows machine. It is one public page through one owner-approved adapter. It is not general browsing, not a request-count or error-path measurement, and not evidence for any other stage criterion. **Restart persistence remains unverified**: whether `running (health confirmed)` and the active proposal survive a Ryze restart, and whether the tool rehydrates the fixed recipe afterwards, has not been reported. The assistant's closing offer to "read, research, or analyze any public web page" was model-level wording; the enforced boundary is unchanged and a bounded instruction tightening is proposed below.
+
+Evidence: [`browser-bridge-live-windows-2026-12-06.md`](./evidence/browser-bridge-live-windows-2026-12-06.md).
+
+## Stage 3 WP-5 watchdog proposal — 6 December 2026
+
+With the Browser Bridge slice live, the largest remaining Stage 3 gap is the origin blueprint's independent watchdog (3.7) and the Stage 3 completion criteria (3.8): separate recovery process, crash detection, service recovery, diagnostic preservation, owner notification, and recovery-incident recording. The existing `server/stage3Watchdog.ts` is only an in-memory decision machine.
+
+[`stage-3-wp5-watchdog-proposal-2026-12-06.md`](./stage-3-wp5-watchdog-proposal-2026-12-06.md) maps every open criterion to a bounded first slice: a standalone Python process, four fixed loopback probes, verified restarts of recorded processes only, bounded diagnostic JSON, an append-only `ryze_recovery_incidents` table written through a loopback-authenticated endpoint, dashboard and single-chat notification, and a `rollback_required` state that never performs unattended application rollback. It is a **proposal awaiting explicit owner authorization**; nothing in it is implemented.
+
+Stage status is unchanged: Stage 1 **PARTIAL**; Stage 2 closed only for its approved signoff scope; Stage 3 **INCOMPLETE**; Stage 4 **design-only**.
