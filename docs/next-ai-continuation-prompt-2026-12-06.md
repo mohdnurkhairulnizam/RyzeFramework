@@ -161,12 +161,14 @@ The previous generated plugin mapped every non-completed result or non-2xx tool-
 
 The dashboard controls are now separate: **Block** changes the proposal to `blocked` while leaving the record visible; **Remove** archives/hides it and blocks it first if needed, while retaining the SQLite audit row; **Restore** makes it visible but leaves it blocked. Stage 1 remains PARTIAL; Stage 2 is closed only for its approved signoff scope; Stage 3 remains INCOMPLETE; Stage 4 remains design-only.
 
-Sandbox validation after these changes: focused adapter/OpenCode/plugin/migration tests **35/35 across 7 files**; full Vitest **50 files / 237 tests passed**; `pnpm run check` PASS; `pnpm run build:local` PASS with the pre-existing non-fatal large-chunk warning; `git diff --check` PASS. No target-Windows run or live sidecar request has been performed. The corresponding source-only Windows package and SHA-256 are recorded in the repository evidence update after packaging.
+Sandbox validation after these changes: focused adapter/OpenCode/plugin/migration tests **35/35 across 7 files**; full Vitest **50 files / 237 tests passed**; `pnpm run check` PASS; `pnpm run build:local` PASS with the pre-existing non-fatal large-chunk warning; `git diff --check` PASS. No target-Windows run or live sidecar request has been performed.
+
+The refreshed source-only Windows package is `RyzeFramework-Windows-BrowserBridge-Diagnostics-AdapterControls-20261206-b64fb7f.zip`, source revision `b64fb7fb4a2c9b3f61e714d38cc9c932e31dbaf1`, SHA-256 `b4659eae52a87ec5adcaaea167038c46aaa82ec1a1a353956de9722156010959`, 435 files. ZIP integrity, 12 required files, forbidden-content exclusions, Windows path collision, and invalid-path audits passed. This is not a signed MSI or Windows acceptance. Package and audit details are in `docs/evidence/browser-bridge-tool-discovery-2026-12-06.md`.
 
 Next owner steps:
 
 1. Share the original failed run’s installed source revision or ZIP SHA-256, and say whether Ryze/OpenCode were restarted after that package was installed. Do not share `.env`, keys, sessions, private databases, or unredacted logs.
-2. Use the refreshed source ZIP identified in the latest evidence note: stop Ryze, verify its SHA-256, extract to a temporary directory, run `Update-Ryze.cmd`, then start Ryze normally.
+2. Use the refreshed source ZIP above: stop Ryze, verify its SHA-256, extract to a temporary directory, run `Update-Ryze.cmd`, then start Ryze normally.
 3. In **Settings → Governed adapter registry**, verify the proposal is active and use **Start Browser Bridge** if status is only `prepared`. Wait for status `running` before the test.
 4. Submit exactly: `Use the approved Browser Bridge to read https://example.com. Return the success value, returned URL, a short sanitized summary of the markdown, and any redacted error.`
 5. Report whether OpenCode offered/selected `ryze_browser_bridge_browse`, the sanitized success/URL/summary/error, and any safe category such as `execution_failed` or HTTP status. Do not treat `running` alone as proof of a successful browse.

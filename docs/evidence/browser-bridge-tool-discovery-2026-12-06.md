@@ -73,4 +73,15 @@ The source follow-up now changes the generated plugin to expose only a bounded r
 
 Sandbox validation for this follow-up: focused adapter/OpenCode/plugin/migration tests **35/35 across 7 files**; full Vitest **237 tests across 50 files**; `pnpm run check` **PASS**; `pnpm run build:local` **PASS** with the existing non-fatal chunk warning; `git diff --check` **PASS**. The source implementation is commit `4e85306e8c0532c7695d18708518930883a0d675`. No Windows test or live sidecar request was performed in the sandbox. The update remains a source package only; target-Windows installation and acceptance require owner-run evidence.
 
-For the next owner run, identify the package revision/hash used for the failed run and whether Ryze/OpenCode were restarted after updating. Install the refreshed package by the documented updater path, then use **Start Browser Bridge** and wait until the dashboard reports `running` before repeating the exact bounded `https://example.com` request. Report only whether the tool appeared/was selected, the sanitized result, and any safe status category or HTTP code. Do not send secrets, private databases, or unredacted logs. The exact refreshed package filename and SHA-256 are added to the latest checkpoint below after archive verification.
+For the next owner run, identify the package revision/hash used for the failed run and whether Ryze/OpenCode were restarted after updating. Install the refreshed package by the documented updater path, then use **Start Browser Bridge** and wait until the dashboard reports `running` before repeating the exact bounded `https://example.com` request. Report only whether the tool appeared/was selected, the sanitized result, and any safe status category or HTTP code. Do not send secrets, private databases, or unredacted logs.
+
+## Refreshed source update package — 6 December 2026
+
+- **Package:** `RyzeFramework-Windows-BrowserBridge-Diagnostics-AdapterControls-20261206-b64fb7f.zip`
+- **Path:** `/home/ubuntu/upload/RyzeFramework-Windows-BrowserBridge-Diagnostics-AdapterControls-20261206-b64fb7f.zip`
+- **Source revision:** `b64fb7fb4a2c9b3f61e714d38cc9c932e31dbaf1` (includes the committed adapter fix and refreshed handoff/evidence documentation)
+- **SHA-256:** `b4659eae52a87ec5adcaaea167038c46aaa82ec1a1a353956de9722156010959`
+- **Contents:** 435 tracked source/documentation files.
+- **Verification:** ZIP integrity PASS; all 12 required source/updater/evidence files present; forbidden-content scan PASS; case-insensitive Windows path-collision audit PASS (0 collisions); Windows-invalid path audit PASS (0 paths).
+
+This is a source update ZIP, not a signed MSI and not proof of Windows acceptance. The code fix is commit `4e85306e8c0532c7695d18708518930883a0d675`; the archive source revision above additionally contains the refreshed documentation commit `b64fb7f`. The owner’s latest report still says Browser Bridge is **prepared**, not **running**. No evidence yet shows that the failed request reached the sidecar. Keep Stage 1 PARTIAL, Stage 2 closed only for its approved signoff scope, Stage 3 INCOMPLETE, and Stage 4 design-only.
