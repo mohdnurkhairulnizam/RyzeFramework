@@ -25,6 +25,8 @@ Incident rows are append-only. The endpoint records the incident before asking t
 
 Final sandbox validation passed: focused preference/Browser Bridge/watchdog API/migration tests, 24 tests across 4 files; full Vitest, 55 files / 270 tests; `pnpm run check`; `pnpm run build:local`; `pnpm run worker:test`, 9/9; watchdog Python tests, 15/15; Python bytecode compilation; and `git diff --check`. The local build retains the existing non-fatal large JavaScript chunk warning.
 
+The Windows source update ZIP is [`RyzeFramework-Windows-WP5-Watchdog-20261206-a3425f3.zip`](/home/ubuntu/upload/RyzeFramework-Windows-WP5-Watchdog-20261206-a3425f3.zip), built from implementation commit `a3425f3ce03bf4e04a7fe7b3989132b57f82db57`. SHA-256: `6329982b1ce98106596b35ab754e08f2607b6608a05840509f1261596be632be`; 454 source files. ZIP integrity, exact revision marker, required files, forbidden-content exclusions, case-insensitive collision and Windows-invalid-path checks, and PowerShell CRLF audit passed. Both pinned restore files match their manifest hashes: `Apply-RyzeRestore.ps1` `099FD1C22CD3C79EED080091D0E9CD3C59B2AE3EEF0B0993400066A5D94949AF` and `validate-restore-db.mjs` `9970E340C722E8A097C4B991F3578E73DBE15A2BACD4964727266FCDA90D0155`. This is a source ZIP, not a signed MSI or Windows acceptance.
+
 PowerShell parsing is **not verified in this Linux sandbox** because PowerShell is not installed. Static package checks for CRLF and pinned restore-file hashes are not a substitute for parsing or running the scripts on Windows.
 
 ## Acceptance boundary and owner instructions
