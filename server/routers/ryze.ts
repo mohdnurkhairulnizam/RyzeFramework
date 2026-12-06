@@ -75,7 +75,7 @@ import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { ownerAuthorization } from "../ownerAuthorization";
 import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
 import { createCatalogAdapterProposal } from "../catalogAdapterEvolution";
-import { editCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, saveCatalogAdapterProposal } from "../catalogAdapterPersistence";
+import { approveCatalogAdapterProposal, editCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
 import { browserBridgeAdapterReference, createBrowserBridgeAdapterProposal } from "../browserBridgeAdapter";
 import { browserBridgeStatus, prepareBrowserBridge, startBrowserBridge, stopBrowserBridge } from "../browserBridgeService";
 import {
@@ -437,6 +437,18 @@ export const ryzeRouter = router({
     try { return await saveCatalogAdapterProposal(ctx.user.id, createBrowserBridgeAdapterProposal(ctx.user.id)); }
     catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Browser Bridge proposal could not be added." }); }
   }),
+  validateCatalogAdapterProposal: protectedProcedure
+    .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await validateStoredCatalogAdapterProposal(ctx.user.id, input.id); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal validation failed." }); }
+    }),
+  approveCatalogAdapterProposal: protectedProcedure
+    .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await approveCatalogAdapterProposal(ctx.user.id, input.id); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal approval failed." }); }
+    }),
   editCatalogAdapterProposal: protectedProcedure
     .input(z.object({
       id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/),

@@ -3,9 +3,11 @@ import { nanoid } from "nanoid";
 import { getDb } from "./db";
 import { ryzeCatalogAdapterProposals } from "../drizzle/schema";
 import {
+  validateCatalogAdapterInIsolation,
   validateCatalogAdapterProposal,
   type CatalogAdapterProposal,
 } from "./catalogAdapterEvolution";
+import { BROWSER_BRIDGE_PROVIDER_KEY, browserBridgeRecipeRegistry, isFixedBrowserBridgeProposal } from "./browserBridgeAdapter";
 
 const STATUS_TRANSITIONS: Record<CatalogAdapterProposal["status"], CatalogAdapterProposal["status"][]> = {
   proposed: ["isolated", "blocked"],
@@ -144,6 +146,37 @@ export async function transitionCatalogAdapterProposal(userId: number, id: strin
     eq(ryzeCatalogAdapterProposals.ownerScope, `owner:${userId}`),
   ));
   return getCatalogAdapterProposal(userId, id);
+}
+
+/** Run static validation only; no provider, recipe, credentials, or generated code is contacted. */
+export async function validateStoredCatalogAdapterProposal(userId: number, id: string) {
+  const current = await getCatalogAdapterProposal(userId, id);
+  if (!current) return null;
+  if (current.status === "validated" || current.status === "approved" || current.status === "active") return current;
+  if (!["proposed", "isolated"].includes(current.status)) throw new Error(`Catalog adapter proposal ${current.status} cannot be statically validated.`);
+  const isolated = current.status === "isolated"
+    ? current
+    : await transitionCatalogAdapterProposal(userId, id, { status: "isolated" });
+  if (!isolated) return null;
+  const validated = validateCatalogAdapterInIsolation(isolated);
+  if (validated.status === "blocked") return transitionCatalogAdapterProposal(userId, id, { status: "blocked", validationEvidence: null });
+  return transitionCatalogAdapterProposal(userId, id, { status: "validated", validationEvidence: validated.validationEvidence });
+}
+
+/** Record owner approval only after static validation; activation remains a separate transition. */
+export async function approveCatalogAdapterProposal(userId: number, id: string) {
+  const current = await getCatalogAdapterProposal(userId, id);
+  if (!current) return null;
+  if (current.status !== "validated") throw new Error(`Catalog adapter proposal ${current.status} cannot be approved; static validation is required first.`);
+  if (!current.recipeKey) throw new Error("Approved catalog adapter proposals require a registered recipe key.");
+  if (current.boundary.providerKey === BROWSER_BRIDGE_PROVIDER_KEY && !isFixedBrowserBridgeProposal(current)) {
+    throw new Error("Browser Bridge approval requires the fixed loopback recipe boundary.");
+  }
+  if (current.boundary.providerKey === BROWSER_BRIDGE_PROVIDER_KEY && !browserBridgeRecipeRegistry.hasRecipe(current.recipeKey, current.boundary.providerKey)) {
+    throw new Error("Browser Bridge fixed recipe is not registered.");
+  }
+  const ownerApprovalId = `adapter_approval_${nanoid(16)}`;
+  return transitionCatalogAdapterProposal(userId, id, { status: "approved", ownerApprovalId });
 }
 
 /** Replace only a pre-approval proposal; the old row remains as blocked audit history. */

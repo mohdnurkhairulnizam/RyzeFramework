@@ -98,6 +98,21 @@ describe("durable governed catalog-adapter proposals", () => {
     await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "validated" })).rejects.toThrow(/active -> validated/);
   });
 
+  it("requires static validation before owner approval and keeps activation separate", async () => {
+    const owner = await db.getUserByOpenId("catalog-persistence-owner");
+    const pending = candidate(owner!.id);
+    pending.boundary = { ...pending.boundary, providerKey: "synthetic-weather-approval" };
+    pending.proposalHash = catalogAdapterProposalHash({ proposal: pending.proposal, catalog: pending.catalog, boundary: pending.boundary });
+    const saved = await persistence.saveCatalogAdapterProposal(owner!.id, { ...pending, status: "proposed", validationEvidence: null });
+    await expect(persistence.approveCatalogAdapterProposal(owner!.id, saved.id)).rejects.toThrow(/static validation is required/);
+
+    const validated = await persistence.validateStoredCatalogAdapterProposal(owner!.id, saved.id);
+    expect(validated).toMatchObject({ status: "validated", validationEvidence: expect.stringMatching(/^catalog-adapter-static-v1:/) });
+    const approved = await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
+    expect(approved).toMatchObject({ status: "approved", ownerApprovalId: expect.stringMatching(/^adapter_approval_/) });
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "active" })).rejects.toThrow(/require validation evidence, owner approval, and a rollback checkpoint/);
+  });
+
   it("edits by creating a new proposal and blocks the old row instead of deleting history", async () => {
     const owner = await db.getUserByOpenId("catalog-persistence-owner");
     const originalCandidate = candidate(owner!.id);

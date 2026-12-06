@@ -46,6 +46,8 @@ export type ProviderAdapterRecipe<TInput = unknown, TResult = unknown> = {
   execute: (input: TInput, context: CatalogAdapterExecutionContext) => Promise<TResult>;
 };
 
+export type CatalogAdapterRegistry = ReturnType<typeof createCatalogAdapterRegistry>;
+
 export type CatalogAdapterEvolutionDecision = {
   allowed: boolean;
   issues: string[];
@@ -162,7 +164,7 @@ export function createCatalogAdapterRegistry() {
   const recipes = new Map<string, ProviderAdapterRecipe>();
   const active = new Map<string, CatalogAdapterProposal>();
   return {
-    registerRecipe(recipe: ProviderAdapterRecipe): void {
+    registerRecipe(recipe: ProviderAdapterRecipe<any, any>): void {
       if (!SAFE_KEY.test(recipe.key) || !SAFE_KEY.test(recipe.providerKey) || recipe.key.length > 100 || typeof recipe.execute !== "function") throw new Error("Provider recipe is invalid.");
       if (recipes.has(recipe.key)) throw new Error("Provider recipe key is already registered.");
       recipes.set(recipe.key, recipe);

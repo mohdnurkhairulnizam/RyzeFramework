@@ -216,6 +216,8 @@ export default function Home() {
   const startBrowserBridge = trpc.ryze.startBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge started on the fixed loopback endpoint."); }, onError: error => toast.error(error.message) });
   const stopBrowserBridge = trpc.ryze.stopBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge stopped."); }, onError: error => toast.error(error.message) });
   const addBrowserBridgeAdapter = trpc.ryze.addBrowserBridgeAdapter.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Browser Bridge adapter proposal added. Validate and approve it before activation."); }, onError: error => toast.error(error.message) });
+  const validateCatalogAdapterProposal = trpc.ryze.validateCatalogAdapterProposal.useMutation({ onSuccess: async result => { await catalogAdapterProposals.refetch(); toast.success(result?.status === "validated" ? "Static validation passed. Owner approval is now available." : "Static validation blocked this adapter proposal."); }, onError: error => toast.error(error.message) });
+  const approveCatalogAdapterProposal = trpc.ryze.approveCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal approved. Activation remains a separate rollback-gated step."); }, onError: error => toast.error(error.message) });
   const removeCatalogAdapterProposal = trpc.ryze.removeCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal blocked and retained in the audit history."); }, onError: error => toast.error(error.message) });
   const editCatalogAdapterProposal = trpc.ryze.editCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal versioned. The previous version was blocked."); }, onError: error => toast.error(error.message) });
   const configureFreeLlmApi = trpc.ryze.configureFreeLlmApi.useMutation({
@@ -739,6 +741,10 @@ export default function Home() {
               stoppingBrowserBridge={stopBrowserBridge.isPending}
               addBrowserBridgeAdapter={() => addBrowserBridgeAdapter.mutate()}
               addingBrowserBridgeAdapter={addBrowserBridgeAdapter.isPending}
+              validateCatalogAdapterProposal={id => validateCatalogAdapterProposal.mutate({ id })}
+              validatingCatalogAdapterProposal={validateCatalogAdapterProposal.isPending}
+              approveCatalogAdapterProposal={id => approveCatalogAdapterProposal.mutate({ id })}
+              approvingCatalogAdapterProposal={approveCatalogAdapterProposal.isPending}
               removeCatalogAdapterProposal={id => removeCatalogAdapterProposal.mutate({ id })}
               removingCatalogAdapterProposal={removeCatalogAdapterProposal.isPending}
               editCatalogAdapterProposal={input => editCatalogAdapterProposal.mutate(input)}
@@ -1509,6 +1515,10 @@ function BrowserBridgeAdapterCard({
   stoppingBrowserBridge,
   add,
   adding,
+  validate,
+  validating,
+  approve,
+  approving,
   remove,
   removing,
   edit,
@@ -1525,6 +1535,10 @@ function BrowserBridgeAdapterCard({
   stoppingBrowserBridge: boolean;
   add: () => void;
   adding: boolean;
+  validate: (id: string) => void;
+  validating: boolean;
+  approve: (id: string) => void;
+  approving: boolean;
   remove: (id: string) => void;
   removing: boolean;
   edit: (input: { id: string; proposal: any }) => void;
@@ -1562,7 +1576,7 @@ function BrowserBridgeAdapterCard({
         <p className="mt-2 text-[10px] text-slate-500">Status: {browserBridgeStatus?.running ? "running" : browserBridgeStatus?.prepared ? "prepared" : "not prepared"}</p>
       </div>
       <div className="mt-4 space-y-2">
-        {proposals.map(proposal => <div key={proposal.id} className="rounded-xl border border-white/[0.07] bg-black/10 p-3"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold text-slate-200">{proposal.boundary?.providerKey}</p><p className="mt-1 text-[11px] text-slate-500">{proposal.id} · {proposal.status}</p></div><Button variant="outline" disabled={removing || proposal.status === "blocked"} onClick={() => remove(proposal.id)} className="border-rose-300/20 text-xs text-rose-200 hover:bg-rose-300/10">Block / remove</Button></div></div>)}
+        {proposals.map(proposal => <div key={proposal.id} className="rounded-xl border border-white/[0.07] bg-black/10 p-3"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold text-slate-200">{proposal.boundary?.providerKey}</p><p className="mt-1 text-[11px] text-slate-500">{proposal.id} · {proposal.status}</p></div><div className="flex flex-wrap justify-end gap-2">{["proposed", "isolated"].includes(proposal.status) ? <Button variant="outline" disabled={validating} onClick={() => validate(proposal.id)} className="border-cyan-300/20 text-xs text-cyan-100 hover:bg-cyan-300/10">{validating ? "Validating…" : "Static validate"}</Button> : null}{proposal.status === "validated" ? <Button disabled={approving} onClick={() => approve(proposal.id)} className="bg-emerald-400/15 text-xs text-emerald-100 hover:bg-emerald-400/25">{approving ? "Approving…" : "Approve owner action"}</Button> : null}<Button variant="outline" disabled={removing || proposal.status === "blocked"} onClick={() => remove(proposal.id)} className="border-rose-300/20 text-xs text-rose-200 hover:bg-rose-300/10">Block / remove</Button></div></div>{proposal.status === "approved" ? <p className="mt-2 text-[10px] text-emerald-200">Owner-approved metadata only. Activation still requires a registered recipe and rollback checkpoint.</p> : null}</div>)}
         {!proposals.length ? <p className="text-xs text-slate-500">No adapter proposals have been added.</p> : null}
       </div>
       {proposals.some(proposal => ["proposed", "isolated", "validated"].includes(proposal.status)) ? <div className="mt-4 rounded-xl border border-violet-300/15 bg-violet-300/[0.035] p-3"><label className="text-xs font-semibold text-violet-100">Edit a pre-approval proposal (JSON metadata only)</label><select value={selectedId} onChange={event => setSelectedId(event.target.value)} className="mt-2 h-9 w-full rounded-lg border border-white/10 bg-black/20 px-2 text-xs text-slate-100"><option value="">Select a proposal</option>{proposals.filter(proposal => ["proposed", "isolated", "validated"].includes(proposal.status)).map(proposal => <option key={proposal.id} value={proposal.id}>{proposal.boundary?.providerKey} · {proposal.status}</option>)}</select><Textarea value={draft} onChange={event => setDraft(event.target.value)} className="mt-2 min-h-36 border-white/10 bg-black/20 font-mono text-[11px] text-slate-100" placeholder="Select a proposal to edit its bounded metadata."/><Button disabled={!selectedId || editing} onClick={() => { try { edit({ id: selectedId, proposal: JSON.parse(draft) }); } catch { toast.error("The adapter JSON is invalid."); } }} className="mt-2 bg-violet-400/15 text-violet-100 hover:bg-violet-400/25">{editing ? "Saving…" : "Save versioned edit"}</Button></div> : null}
@@ -1636,6 +1650,10 @@ function SettingsView({
   addingBrowserBridgeAdapter,
   removeCatalogAdapterProposal,
   removingCatalogAdapterProposal,
+  validateCatalogAdapterProposal,
+  validatingCatalogAdapterProposal,
+  approveCatalogAdapterProposal,
+  approvingCatalogAdapterProposal,
   editCatalogAdapterProposal,
   editingCatalogAdapterProposal,
 }: {
@@ -1718,6 +1736,10 @@ function SettingsView({
   addingBrowserBridgeAdapter: boolean;
   removeCatalogAdapterProposal: (id: string) => void;
   removingCatalogAdapterProposal: boolean;
+  validateCatalogAdapterProposal: (id: string) => void;
+  validatingCatalogAdapterProposal: boolean;
+  approveCatalogAdapterProposal: (id: string) => void;
+  approvingCatalogAdapterProposal: boolean;
   editCatalogAdapterProposal: (input: { id: string; proposal: any }) => void;
   editingCatalogAdapterProposal: boolean;
 }) {
@@ -1840,6 +1862,10 @@ function SettingsView({
               stoppingBrowserBridge={stoppingBrowserBridge}
               add={addBrowserBridgeAdapter}
               adding={addingBrowserBridgeAdapter}
+              validate={validateCatalogAdapterProposal}
+              validating={validatingCatalogAdapterProposal}
+              approve={approveCatalogAdapterProposal}
+              approving={approvingCatalogAdapterProposal}
               remove={removeCatalogAdapterProposal}
               removing={removingCatalogAdapterProposal}
               edit={editCatalogAdapterProposal}
