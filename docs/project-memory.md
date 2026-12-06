@@ -1,10 +1,10 @@
 # RyzeFramework Project Memory
 
-**Record date:** 4 December 2026
+**Record date:** 6 December 2026
 **Repository:** `mohdnurkhairulnizam/RyzeFramework`
-**Working branch:** `feature/mempalace-production-gate`
-**Current implementation commit:** `996197f1ffccd2f95d048198126278393a142824`
-**Pushed checkpoint:** `996197f` on `origin/feature/mempalace-production-gate`; it contains the approval-gated controlled-script simulation, focused approval tests, dashboard/configuration wording, and Windows VM testing guide. Earlier implementation and documentation commits remain in branch history; PR #1 remains open and unmerged.
+**Working branch:** `feature/durable-owner-continuation`
+**Current code checkpoint:** `4e85306e8c0532c7695d18708518930883a0d675` — separate adapter block/archive controls and additive audit-preserving SQLite migration.
+**Push state:** The continuation branch is the sole target; confirm its current remote state with Git before relying on this record. The latest checkpoint below preserves all stage and Windows evidence limits.
 
 This file is the durable project-memory index for the work completed in this repository. It records decisions and evidence boundaries; it does not contain passwords, API keys, Telegram sessions, databases, backups, logs, or personal data.
 
@@ -398,3 +398,15 @@ The owner-supplied Windows report showed the Browser Bridge service running and 
 The continuation branch now declares the fixed Browser Bridge tool in the generated plugin with a bounded URL input schema, adds its exact tool name to both deny-by-default allowlists, and adds regression coverage for the generated plugin and permission configuration. The existing backend still requires the owner-scoped active SQLite proposal, validation evidence, approval reference, rollback checkpoint, and fixed registered recipe, and sends only `POST http://127.0.0.1:8000/browse`. No generic HTTP, arbitrary browsing, or fallback was added.
 
 Sandbox evidence for this correction: full Vitest 49 files/235 tests; 13 focused tests across 5 files; `pnpm run check`; `pnpm run build:local` (existing non-fatal chunk warning); and `git diff --check` all passed. This is not Windows acceptance and does not prove the bridge was contacted. The owner still needs to identify the installed package/source revision, say whether Ryze/OpenCode restarted after activation, and report the sanitized post-fix live result. Stage status remains unchanged. Details: [`browser-bridge-tool-discovery-2026-12-06.md`](evidence/browser-bridge-tool-discovery-2026-12-06.md).
+
+## Current checkpoint — safe failure diagnosis and separate adapter lifecycle actions — 6 December 2026
+
+The owner’s latest report shows `catalog_adapter_khwmx0p0YlF2Plcd` as active, but the Browser Bridge service is only **prepared**, not **running**. The chat reports `success: false`, no URL or markdown, and `Ryze rejected the tool request.` This does not establish that the request reached the local sidecar. A not-running bridge is a possible cause only if the bounded recipe actually ran; the generic text could also represent a policy rejection or another tool/bridge failure.
+
+The Windows-generated OpenCode plugin now returns only bounded safe failure categories (`rejected`, `result_rejected`, `execution_failed`, or `execution_timed_out`) for non-completed results, or an HTTP status code for non-2xx bridge responses. Raw execution errors remain withheld. This improves diagnosis without expanding authority or network access.
+
+Adapter lifecycle controls are distinct and audit-preserving: **Block** visibly changes status to `blocked`; **Remove** archives/hides the adapter and blocks it if needed while retaining the SQLite audit row; **Restore** makes an archived record visible again but leaves it blocked. Migration `0014_catalog_adapter_archive` adds a nullable `archivedAt` column, preserving existing rows and indexes. SQLite remains authoritative.
+
+The source checkpoint is commit `4e85306e8c0532c7695d18708518930883a0d675`. Validation: focused adapter/OpenCode/plugin/migration tests 35/35 across 7 files; full Vitest 50 files/237 tests; `pnpm run check`; `pnpm run build:local` (existing non-fatal large-chunk warning); and `git diff --check` all passed. No target-Windows execution or live sidecar request has been verified. The refreshed source-only ZIP name and SHA-256 are recorded in `docs/evidence/browser-bridge-tool-discovery-2026-12-06.md` after packaging; package verification does not establish Windows acceptance.
+
+For owner retest, first ask which package/revision was installed for the failed run and whether Ryze/OpenCode restarted. Then install the refreshed ZIP using the documented updater, start the bridge from the dashboard, wait until its state is **running**, and repeat the exact `https://example.com` request. Request only the selected-tool indication and sanitized success/URL/summary/error or safe category/HTTP status; never request secrets, sessions, private databases, or unredacted logs. Stage 1 remains PARTIAL, Stage 2 is closed only for its approved signoff scope, Stage 3 is INCOMPLETE, and Stage 4 is design-only.

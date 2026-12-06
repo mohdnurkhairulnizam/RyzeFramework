@@ -42,7 +42,7 @@ After installing the locked repository dependencies:
 
 These results validate repository code and generated configuration only. No Windows updater, live OpenCode session, or Browser Bridge request was run in this sandbox.
 
-## Prepared Windows update package
+## Previous Windows update package (historical)
 
 - Package: `RyzeFramework-Windows-BrowserBridge-ToolDiscovery-20261206-4518774.zip`
 - Source commit: `4518774d162b4c1bcb0f44301c1b1bce9a71b577`
@@ -52,7 +52,7 @@ These results validate repository code and generated configuration only. No Wind
 
 This is a source update package, not a signed MSI and not a Windows acceptance result. For a retest, stop Ryze, verify the ZIP hash, extract it to a temporary directory, run `Update-Ryze.cmd` from the extracted directory, and start Ryze normally. Startup regenerates the managed plugin and launches OpenCode with the added tool schema. Preserve the existing installation data and use the updater's documented procedure.
 
-## Pending owner evidence
+## Pending owner evidence from the initial tool-discovery failure
 
 Collect only non-secret details:
 
@@ -71,6 +71,6 @@ The then-current generated OpenCode plugin used that same generic text for any n
 
 The source follow-up now changes the generated plugin to expose only a bounded result category (`rejected`, `result_rejected`, `execution_failed`, `execution_timed_out`) or HTTP status code, while continuing to withhold raw errors. It also separates the registry actions: **Block** changes status to `blocked` while leaving the row visible; **Remove** archives/hides the row using a nullable SQLite `archivedAt` marker, blocks it first if necessary, and retains the audit row; **Restore** clears the archive marker but leaves the proposal `blocked`. No physical deletion or reactivation is introduced. The new SQLite migration is additive (`ALTER TABLE ... ADD COLUMN`) and preserves existing rows and indexes.
 
-Sandbox validation for this follow-up: focused adapter/OpenCode/plugin tests **35/35 across 7 files**; full Vitest **236 tests across 49 files**; `pnpm run check` **PASS**; `pnpm run build:local` **PASS** with the existing non-fatal chunk warning. No Windows test or live sidecar request was performed in the sandbox. The update remains a source package only; target-Windows installation and acceptance require owner-run evidence.
+Sandbox validation for this follow-up: focused adapter/OpenCode/plugin/migration tests **35/35 across 7 files**; full Vitest **237 tests across 50 files**; `pnpm run check` **PASS**; `pnpm run build:local` **PASS** with the existing non-fatal chunk warning; `git diff --check` **PASS**. The source implementation is commit `4e85306e8c0532c7695d18708518930883a0d675`. No Windows test or live sidecar request was performed in the sandbox. The update remains a source package only; target-Windows installation and acceptance require owner-run evidence.
 
-For the next owner run, identify the package revision/hash used for the failed run and whether Ryze/OpenCode were restarted after updating. Install the refreshed package by the documented updater path, then use **Start Browser Bridge** and wait until the dashboard reports `running` before repeating the exact bounded `https://example.com` request. Report only whether the tool appeared/was selected, the sanitized result, and any safe status category or HTTP code. Do not send secrets, private databases, or unredacted logs.
+For the next owner run, identify the package revision/hash used for the failed run and whether Ryze/OpenCode were restarted after updating. Install the refreshed package by the documented updater path, then use **Start Browser Bridge** and wait until the dashboard reports `running` before repeating the exact bounded `https://example.com` request. Report only whether the tool appeared/was selected, the sanitized result, and any safe status category or HTTP code. Do not send secrets, private databases, or unredacted logs. The exact refreshed package filename and SHA-256 are added to the latest checkpoint below after archive verification.

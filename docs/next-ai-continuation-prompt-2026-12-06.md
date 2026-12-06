@@ -3,7 +3,7 @@
 **Date:** 6 December 2026  
 **Repository:** `https://github.com/mohdnurkhairulnizam/RyzeFramework.git`  
 **Continuation branch:** `feature/durable-owner-continuation`  
-**Current branch head:** `9a03cc9` — `feat: activate approved Browser Bridge adapter`
+**Historical checkpoint head:** `9a03cc9` — `feat: activate approved Browser Bridge adapter`. For current code, fetch and inspect the head of `feature/durable-owner-continuation`.
 
 ## Instructions to the next AI
 
@@ -85,7 +85,7 @@ At commit `9a03cc9`:
 
 Repository tests are not a substitute for the owner's live Windows run. Keep sandbox/repository evidence separate from owner-reported Windows evidence.
 
-## Current Windows package and live test
+## Previous activation package and live-test sequence (historical)
 
 A fresh source update package was built from commit `9a03cc9`:
 
@@ -151,4 +151,24 @@ Repository diagnosis found a concrete reason why the dashboard could show an act
 
 The continuation-branch source correction declares the bounded `{ url }` tool in the generated plugin and adds its exact name to both managed OpenCode allowlists, retaining deny-by-default behavior and the existing server-side SQLite active/approval/validation/rollback and fixed-endpoint gates. Regression tests cover generated plugin discovery and both permission paths. Sandbox results: focused tests 13/13 across 5 files, full Vitest 49 files/235 tests, `pnpm run check`, `pnpm run build:local` (existing non-fatal chunk warning), and `git diff --check` passed. These are not target-Windows results.
 
-The fresh source update package is `RyzeFramework-Windows-BrowserBridge-ToolDiscovery-20261206-4518774.zip`, built from commit `4518774d162b4c1bcb0f44301c1b1bce9a71b577`, SHA-256 `b46f00c9e0aff51e299903c1b470106eb44b2768d8542881429f1f74c2a5cb55`, with 432 source files. ZIP integrity, required-file presence, forbidden-content exclusions, and case-insensitive Windows collision audits passed. This is not a signed MSI or proof of Windows acceptance. For the retest, stop Ryze, verify the package hash, extract to a temporary directory, run `Update-Ryze.cmd`, then start Ryze normally so the generated plugin is reloaded. Ask which package/source revision was used for the original failure and whether Ryze/OpenCode were restarted after that installation and activation. After updating, request whether the conversation offers/selects `ryze_browser_bridge_browse` and the sanitized output for the prescribed `https://example.com` request. Never request secrets or private database/session/backup files. Preserve Stage 1 PARTIAL, Stage 2 closed only for its approved scope, Stage 3 INCOMPLETE, and Stage 4 design-only. The detailed note is `docs/evidence/browser-bridge-tool-discovery-2026-12-06.md`.
+The fresh source update package is `RyzeFramework-Windows-BrowserBridge-ToolDiscovery-20261206-4518774.zip`, built from commit `4518774d162b4c1bcb0f44301c1b1bce9a71b577`, SHA-256 `b46f00c9e0aff51e299903c1b470106eb44b2768d8542881429f1f74c2a5cb55`, with 432 source files. ZIP integrity, required-file presence, forbidden-content exclusions, and case-insensitive Windows collision audits passed. This is not a signed MSI or proof of Windows acceptance. The original retest request and stage guardrails in this historical note remain applicable; the latest owner state and exact next steps are recorded below. Never request secrets or private database/session/backup files. The detailed note is `docs/evidence/browser-bridge-tool-discovery-2026-12-06.md`.
+
+## Latest owner test report and current retest sequence — 6 December 2026
+
+The latest owner report at 19:46 (+08:00) shows proposal `catalog_adapter_khwmx0p0YlF2Plcd` as `active`, while the Browser Bridge service is **prepared**, not **running**, and the dashboard offers **Start Browser Bridge**. The chat reports no local bridge response, `success: false`, no returned URL/markdown, and `Ryze rejected the tool request.` Do not infer that the request reached the local sidecar. The active proposal is control-plane state, not proof of an execution or a bridge response.
+
+The previous generated plugin mapped every non-completed result or non-2xx tool-bridge response (other than owner confirmation) to that generic text. The underlying failure could therefore have been a policy rejection, tool execution failure, or Ryze/sidecar availability problem. A prepared-but-not-running bridge is a plausible cause only if the fixed recipe actually executed. The new source reports only a safe tool status category or HTTP status code and continues withholding raw errors.
+
+The dashboard controls are now separate: **Block** changes the proposal to `blocked` while leaving the record visible; **Remove** archives/hides it and blocks it first if needed, while retaining the SQLite audit row; **Restore** makes it visible but leaves it blocked. Stage 1 remains PARTIAL; Stage 2 is closed only for its approved signoff scope; Stage 3 remains INCOMPLETE; Stage 4 remains design-only.
+
+Sandbox validation after these changes: focused adapter/OpenCode/plugin/migration tests **35/35 across 7 files**; full Vitest **50 files / 237 tests passed**; `pnpm run check` PASS; `pnpm run build:local` PASS with the pre-existing non-fatal large-chunk warning; `git diff --check` PASS. No target-Windows run or live sidecar request has been performed. The corresponding source-only Windows package and SHA-256 are recorded in the repository evidence update after packaging.
+
+Next owner steps:
+
+1. Share the original failed run’s installed source revision or ZIP SHA-256, and say whether Ryze/OpenCode were restarted after that package was installed. Do not share `.env`, keys, sessions, private databases, or unredacted logs.
+2. Use the refreshed source ZIP identified in the latest evidence note: stop Ryze, verify its SHA-256, extract to a temporary directory, run `Update-Ryze.cmd`, then start Ryze normally.
+3. In **Settings → Governed adapter registry**, verify the proposal is active and use **Start Browser Bridge** if status is only `prepared`. Wait for status `running` before the test.
+4. Submit exactly: `Use the approved Browser Bridge to read https://example.com. Return the success value, returned URL, a short sanitized summary of the markdown, and any redacted error.`
+5. Report whether OpenCode offered/selected `ryze_browser_bridge_browse`, the sanitized success/URL/summary/error, and any safe category such as `execution_failed` or HTTP status. Do not treat `running` alone as proof of a successful browse.
+
+Do not claim Windows acceptance or advance/close any blueprint stage without owner-provided evidence.
