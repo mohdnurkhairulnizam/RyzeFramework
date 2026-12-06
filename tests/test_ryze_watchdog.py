@@ -39,6 +39,7 @@ class TestWatchdog(unittest.TestCase):
         (self.install / ".env").write_text("RYZE_OPENCODE_SERVER_PASSWORD=" + "a" * 64 + "\nRYZE_WORKER_TOKEN=" + "b" * 64 + "\n", encoding="utf-8")
         self.local = self.base / "local" / "RyzeFramework"
         self.data = self.local / "watchdog"
+        self.incidents = self.data / "incidents"
         self.local.mkdir(parents=True)
         (self.local / "ryze.pid").write_text("101\n")
         (self.local / "opencode.pid").write_text("202\n")
@@ -110,7 +111,7 @@ class TestWatchdog(unittest.TestCase):
         for _ in range(3):
             self.wd.run_once()
         self.assertEqual(self.invoked, ["ryze"])
-        records = list(self.data.glob("incident-*.json"))
+        records = list(self.incidents.glob("incident-*.json"))
         self.assertEqual(len(records), 1)
         record = json.loads(records[0].read_text())
         self.assertEqual(record["service"], "ryze")
@@ -133,7 +134,7 @@ class TestWatchdog(unittest.TestCase):
         self.wd.wait = lambda _seconds: None
         for _ in range(3): self.wd.run_once()
         self.assertEqual(self.invoked, ["browser_bridge"])
-        record = json.loads(next(self.data.glob("incident-*.json")).read_text())
+        record = json.loads(next(self.incidents.glob("incident-*.json")).read_text())
         self.assertEqual(record["service"], "browser_bridge")
         self.assertEqual(record["state"], "recovered")
 
@@ -142,7 +143,7 @@ class TestWatchdog(unittest.TestCase):
         self.prober.statuses[(3777, "/health")] = [ProbeResult("unreachable")] * 3
         for _ in range(3): self.wd.run_once()
         self.assertEqual(self.invoked, [])
-        rec = json.loads(next(self.data.glob("incident-*.json")).read_text())
+        rec = json.loads(next(self.incidents.glob("incident-*.json")).read_text())
         self.assertEqual(rec["state"], "restart_denied_unverified_pid")
 
     def test_missing_process_with_recorded_pid_can_use_only_fixed_restart_script(self):
@@ -171,14 +172,14 @@ class TestWatchdog(unittest.TestCase):
         self.wd.run_once()
         self.assertEqual(self.invoked.count("ryze"), 3)
         self.assertTrue(self.wd.rollback_required)
-        records = [json.loads(path.read_text()) for path in self.data.glob("incident-*.json")]
+        records = [json.loads(path.read_text()) for path in self.incidents.glob("incident-*.json")]
         self.assertEqual(records[-1]["state"], "rollback_required")
 
     def test_incident_cap_retains_at_most_fifty_records(self):
-        self.data.mkdir(parents=True)
-        for i in range(MAX_INCIDENT_FILES): (self.data / f"incident-{i:03}.json").write_text("{}")
+        self.incidents.mkdir(parents=True)
+        for i in range(MAX_INCIDENT_FILES): (self.incidents / f"incident-{i:03}.json").write_text("{}")
         self.wd._write_incident("ryze", "unreachable", None, None, "start", "end", "restart_failed", 1)
-        self.assertEqual(len(list(self.data.glob("incident-*.json"))), MAX_INCIDENT_FILES)
+        self.assertEqual(len(list(self.incidents.glob("incident-*.json"))), MAX_INCIDENT_FILES)
         self.assertEqual(len(self.posted), 1)
 
     def test_single_instance_lock_excludes_second_holder(self):
@@ -191,7 +192,7 @@ class TestWatchdog(unittest.TestCase):
 
     def test_incident_contains_only_bounded_fields_and_no_secret_or_payload(self):
         self.wd._write_incident("ryze", "unreachable", None, 101, "start", "end", "restart_failed", 1)
-        obj = json.loads(next(self.data.glob("incident-*.json")).read_text())
+        obj = json.loads(next(self.incidents.glob("incident-*.json")).read_text())
         self.assertEqual(set(obj), {"incidentId", "service", "state", "attempt", "started_at", "finished_at", "probe_status", "http_code", "pid", "installed_revision", "diagnostic_ref"})
         self.assertEqual(obj["installed_revision"], "package-1.0.0")
         self.assertNotIn("b" * 64, json.dumps(obj))

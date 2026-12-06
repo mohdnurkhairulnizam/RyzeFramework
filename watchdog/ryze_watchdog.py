@@ -143,6 +143,7 @@ class Watchdog:
                  iso_clock: Callable[[], str] = utc_now,
                  wait: Callable[[float], None] = time.sleep):
         self.install_dir, self.data_dir = install_dir, data_dir
+        self.incident_dir = data_dir / "incidents"
         self.prober = prober or HttpProber()
         self.process_info = process_info or windows_process_info
         self.invoke = invoke or self.invoke_fixed_script
@@ -257,16 +258,16 @@ class Watchdog:
             return None
 
     def _trim_incidents(self) -> None:
-        files = sorted(self.data_dir.glob("incident-*.json"), key=lambda item: item.stat().st_mtime_ns)
+        files = sorted(self.incident_dir.glob("incident-*.json"), key=lambda item: item.stat().st_mtime_ns)
         while len(files) >= MAX_INCIDENT_FILES:
             files.pop(0).unlink(missing_ok=True)
 
     def _write_incident(self, service: str, status: str, code: int | None, pid: int | None,
                         started_at: str, finished_at: str, state: str, attempt: int) -> bool:
-        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.incident_dir.mkdir(parents=True, exist_ok=True)
         self._trim_incidents()
         incident_id = str(uuid.uuid4())
-        filename = self.data_dir / f"incident-{self.clock_ns()}-{uuid.uuid4().hex[:8]}.json"
+        filename = self.incident_dir / f"incident-{self.clock_ns()}-{uuid.uuid4().hex[:8]}.json"
         diagnostic_ref = filename.name
         incident = {
             "incidentId": incident_id, "service": service, "state": state, "attempt": attempt,

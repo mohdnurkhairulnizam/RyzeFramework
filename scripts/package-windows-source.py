@@ -41,6 +41,14 @@ REQUIRED_FILES = [
     "scripts/windows/Update-Ryze.ps1",
     "scripts/windows/restore-deployment-manifest.json",
     "scripts/windows/ensure-opencode-config.mjs",
+    "scripts/windows/Start-Watchdog.cmd",
+    "scripts/windows/Stop-Watchdog.cmd",
+    "watchdog/ryze_watchdog.py",
+    "tests/test_ryze_watchdog.py",
+    "server/runtimeServicePreferences.ts",
+    "server/restoreRuntimeServices.ts",
+    "server/watchdogApi.ts",
+    "drizzle/sqlite/0015_watchdog_recovery_incidents.sql",
 ]
 FORBIDDEN = [
     (r"(^|/)\.env(\.|$)", "environment file"),
@@ -80,7 +88,9 @@ def main() -> int:
                 if name in EXCLUDED_ENTRIES or name.lower().endswith(".zip"):
                     continue
                 target.writestr(info, source.read(name))
-            target.writestr(f"{PREFIX}ryze-source-revision.txt", f"{revision}\n")
+            marker = zipfile.ZipInfo(f"{PREFIX}ryze-source-revision.txt", date_time=(1980, 1, 1, 0, 0, 0))
+            marker.compress_type = zipfile.ZIP_DEFLATED
+            target.writestr(marker, f"{revision}\n")
 
     with zipfile.ZipFile(output) as archive:
         if archive.testzip() is not None:
@@ -92,9 +102,13 @@ def main() -> int:
         if missing:
             failures.append(f"missing required files: {missing}")
 
+        marker_name = f"{PREFIX}ryze-source-revision.txt"
+        if marker_name in names and archive.read(marker_name) != f"{revision}\n".encode("ascii"):
+            failures.append("source revision marker does not match requested Git revision")
+
         for name in names:
             for pattern, label in FORBIDDEN:
-                if re.search(pattern, name):
+                if re.search(pattern, name, re.IGNORECASE):
                     failures.append(f"forbidden {label}: {name}")
 
         seen: dict[str, str] = {}
@@ -129,11 +143,11 @@ def main() -> int:
             if digest != expected:
                 failures.append(f"critical manifest mismatch for {entry['path']}: expected {expected}, packaged {digest}")
 
-        scripts = [name for name in files if name.endswith(".ps1")]
+        scripts = [name for name in files if name.lower().endswith((".ps1", ".cmd"))]
         for name in scripts:
             data = archive.read(name)
-            if b"\r\n" not in data:
-                failures.append(f"PowerShell script without CRLF line endings: {name}")
+            if b"\r\n" not in data or b"\n" in data.replace(b"\r\n", b"") or b"\r" in data.replace(b"\r\n", b""):
+                failures.append(f"Windows script does not use consistent CRLF line endings: {name}")
 
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
     size = output.stat().st_size

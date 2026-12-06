@@ -822,6 +822,16 @@ export default function Home() {
   );
 }
 
+function recoveryStateClass(state: string) {
+  if (state === "recovered") return "border border-emerald-300/20 bg-emerald-300/10 text-emerald-200";
+  if (state === "rollback_required") return "border border-rose-300/20 bg-rose-300/10 text-rose-200";
+  return "border border-amber-300/20 bg-amber-300/10 text-amber-200";
+}
+
+function notificationStatusLabel(status: string) {
+  return status === "queued" ? "queue attempted; delivery unconfirmed" : status.replaceAll("_", " ");
+}
+
 function WatchdogRecoveryPanel({ incidents }: { incidents: Array<{ incidentId: string; serviceKey: string; state: string; attempt: number; probeStatus: string; installedRevision: string; notificationStatus: string; createdAt: Date | string }> }) {
   return (
     <section className="mt-4 rounded-[1.5rem] border border-amber-300/15 bg-amber-300/[0.035] p-5">
@@ -830,7 +840,7 @@ function WatchdogRecoveryPanel({ incidents }: { incidents: Array<{ incidentId: s
         <Badge className="border border-amber-300/20 bg-amber-300/10 text-amber-200">{incidents.length} recent</Badge>
       </div>
       <p className="mt-2 text-xs leading-5 text-slate-400">These records show what the local watchdog checked or restarted. “Rollback required” means Ryze stopped retrying and needs your review; it never rolls back files by itself.</p>
-      {incidents.length ? <div className="mt-3 space-y-2">{incidents.slice(0, 10).map(incident => <div key={incident.incidentId} className="rounded-lg border border-white/[0.07] bg-black/10 px-3 py-2 text-[11px] text-slate-300"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{incident.serviceKey.replaceAll("_", " ")}</strong><Badge className={incident.state === "rollback_required" ? "border border-rose-300/20 bg-rose-300/10 text-rose-200" : "border border-emerald-300/20 bg-emerald-300/10 text-emerald-200"}>{incident.state.replaceAll("_", " ")}</Badge></div><p className="mt-1 text-slate-400">Attempt {incident.attempt}/3 · check: {incident.probeStatus} · build: {incident.installedRevision} · {formatDate(incident.createdAt)}</p><p className="mt-1 text-slate-500">Telegram notice: {incident.notificationStatus.replaceAll("_", " ")}</p></div>)}</div> : <p className="mt-3 text-xs text-slate-500">No recovery incidents have been recorded.</p>}
+      {incidents.length ? <div className="mt-3 space-y-2">{incidents.slice(0, 10).map(incident => <div key={incident.incidentId} className="rounded-lg border border-white/[0.07] bg-black/10 px-3 py-2 text-[11px] text-slate-300"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{incident.serviceKey.replaceAll("_", " ")}</strong><Badge className={recoveryStateClass(incident.state)}>{incident.state.replaceAll("_", " ")}</Badge></div><p className="mt-1 text-slate-400">Attempt {incident.attempt}/3 · check: {incident.probeStatus} · build: {incident.installedRevision} · {formatDate(incident.createdAt)}</p><p className="mt-1 text-slate-500">Telegram notice: {notificationStatusLabel(incident.notificationStatus)}</p></div>)}</div> : <p className="mt-3 text-xs text-slate-500">No recovery incidents have been recorded.</p>}
     </section>
   );
 }
