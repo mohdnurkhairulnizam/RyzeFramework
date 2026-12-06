@@ -296,3 +296,11 @@ The following gaps remain after comparing the current work packages with Part D 
 | Telegram transport | Stable communication medium; not the missing Stage 3 capability |
 | SQLite memory authority | Remains authoritative |
 | MemPalace authority | Disabled; optional rebuildable projection only |
+
+## Addendum — WP-5 implementation and release audit, 6 December 2026
+
+This 1 December report is retained as the baseline comparison. Since that baseline, the owner-authorized WP-5 bounded watchdog has been implemented and merged into `main` at `9d4f23ff341ad3d23396a07716aa324e767c85a8`. A final source update ZIP was built from that commit and audited; see [`evidence/stage-3-wp5-watchdog-repository-implementation-2026-12-06.md`](evidence/stage-3-wp5-watchdog-repository-implementation-2026-12-06.md) for the package hash, test results, audit corrections, and Windows acceptance checklist.
+
+Updated status: WP-4/WP-5 have bounded repository implementations and automated tests; neither has target-Windows acceptance. WP-5 now has local JSON diagnostics, append-only SQLite incident recording, a loopback/authenticated intake API, owner-scoped dashboard history, and a bounded notification path. Notification acknowledgement/retry, guaranteed Telegram delivery, and the recovery-to-Experience-Memory flow remain incomplete. Test coverage still does not include every Windows wrapper/lifecycle case, all endpoint denial branches, every package-builder rejection branch, or live delivery.
+
+All twelve Stage 3 §3.8 criteria still require evidence. Runtime evolving-skill execution, isolated validation and owner-approved promotion/rollback/monitoring; complete configuration and memory backup lifecycle; live deployment rollback while preserving newer memory; Windows crash/recovery acceptance; and the Stage 2–Stage 3 correction/learning and capability-gap bridge remain open. Stage 3 therefore remains **INCOMPLETE**. Stage 4 remains **design-only**, with exact Slave restrictions and the Master/Slave versus migration-mode relationship unresolved, alongside portable packaging, credentials, synchronization, branch/conflict, backup/restore, and independent-operation requirements.
