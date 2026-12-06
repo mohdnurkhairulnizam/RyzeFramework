@@ -1,0 +1,146 @@
+# RyzeFramework — Next AI Continuation Prompt
+
+**Date:** 6 December 2026  
+**Repository:** `https://github.com/mohdnurkhairulnizam/RyzeFramework.git`  
+**Continuation branch:** `feature/durable-owner-continuation`  
+**Current branch head:** `9a03cc9` — `feat: activate approved Browser Bridge adapter`
+
+## Instructions to the next AI
+
+Continue the existing RyzeFramework repository. Do not create a replacement project, parallel implementation, or new branch unless the owner explicitly requests it. First fetch the repository and check out `feature/durable-owner-continuation`. Read this file, `docs/current-stage-handoff.md`, `docs/origin-blueprint.md`, `docs/project-memory.md`, `docs/ryze-playbook.md`, and the latest implementation-vs-origin comparison before changing code.
+
+Preserve these project boundaries:
+
+- SQLite remains Ryze's operational and authoritative memory/store for identity, permissions, provenance, approvals, versions, task records, export/restore, and rollback.
+- MemPalace remains optional, rebuildable, projection-oriented, and non-authoritative.
+- Do not enable unrestricted HTTP, unrestricted browsing, arbitrary shell execution, credential handling, generic network access, autonomous self-promotion, or silent external side effects.
+- Preserve owner scoping, fail-closed behavior, audit history, versioning, rollback, restricted retrieval, and redacted logs.
+- Telegram and the dashboard are communication surfaces for the same authenticated owner authority. Telegram is not a separate authority.
+- Public APIs remain discovery/catalog metadata. Catalog entries are not automatically executable providers.
+
+## Project stage and blueprint status
+
+The project is **not complete against the origin blueprint**.
+
+- **Stage 1 — Foundation & Execution Engine:** PARTIAL. The local dashboard, SQLite store, bounded task lifecycle, Telegram user-account bridge, OpenCode/FreeLLMAPI route, and bounded file paths exist. General authorized task planning/tool execution across the full intended lifecycle and intended-environment acceptance are still not complete.
+- **Stage 2 — Identity & Advanced Memory:** CLOSED WITH OWNER APPROVAL for the recorded signoff scope. SQLite is authoritative. MemPalace is optional/rebuildable. The recorded retention condition and evidence boundaries remain in the existing documentation.
+- **Stage 3 — Autonomous Skills & Self-Recovery:** INCOMPLETE. The current work is a bounded governed adapter capability slice, not full Stage 3 completion. Independent watchdog production acceptance, real process supervision/recovery, broader skill lifecycle acceptance, and other origin criteria remain open.
+- **Stage 4 — Master/Slave duplication, migration, and memory branching:** design only; not implemented.
+
+Do not describe the Browser Bridge work as unrestricted browsing or as completion of Stage 1, Stage 3, or the origin blueprint.
+
+## Completed Browser Bridge work
+
+The owner requested a fixed, governed local Browser Bridge for live Windows testing. The implementation is now present on this branch:
+
+1. A fixed Browser Bridge recipe is registered under `ryze-browser-bridge-v1`.
+2. Its only service endpoint is:
+
+   `POST http://127.0.0.1:8000/browse`
+
+3. The recipe sends no credentials and does not accept a generic destination.
+4. Input validation accepts only public HTTPS URLs and rejects credentials, loopback/private/link-local/reserved destinations, and custom ports.
+5. Durable SQLite proposal lifecycle is:
+
+   `proposed → isolated → validated → approved → active`
+
+   with `blocked` as a terminal audit state.
+6. Static validation is metadata/static validation only; it does not contact the provider.
+7. Owner approval is explicit and separate from activation.
+8. A blocked proposal can be retried non-destructively. The original blocked row remains audit history; the retry creates a new revision, proposal hash, and `proposed` row.
+9. Activation is now owner-authenticated and only accepts the fixed approved Browser Bridge proposal. It verifies the registered recipe, creates an `adapter_rollback_<id>` checkpoint reference, promotes the fixed recipe, and persists the proposal as `active`.
+10. The callable OpenCode/Ryze tool is:
+
+    `ryze_browser_bridge_browse`
+
+    The tool refuses execution unless the owner-scoped SQLite proposal is active with validation evidence, owner approval, and rollback checkpoint. It rehydrates the fixed recipe after restart and sends only the bounded POST request to the fixed local endpoint.
+11. The dashboard now shows:
+    - `Retry proposal` only for blocked rows;
+    - `Approve owner action` for validated rows;
+    - `Activate live adapter` for approved Browser Bridge rows;
+    - `callable active` when an active proposal exists;
+    - the callable tool name and fixed boundary on an active row.
+
+## Commits already completed and pushed
+
+- `4bd5c71c6f2e2053e3d58ee3a7383825def5b168` — governed Browser Bridge approval flow.
+- `f8567cee089704e58c8a8b661921c019d3e2c66b` — non-destructive blocked-proposal retry/recreate recovery.
+- `9a03cc9` — approved Browser Bridge activation and callable-tool registration. Verify the full hash with `git rev-parse HEAD`; it is currently the branch head.
+
+Every Manus-created commit contains exactly one required trailer:
+
+`Co-authored-by: Manus <dev-agent@manus.ai>`
+
+## Validation already completed
+
+At commit `9a03cc9`:
+
+- Focused activation/persistence/live-tool tests: 29 passed across 5 files.
+- Full Vitest: **48 files / 233 tests passed**.
+- `pnpm run check`: passed.
+- `pnpm run build:local`: passed.
+- `git diff --check`: passed.
+- The build retains the existing non-fatal large JavaScript chunk warning.
+- A mocked end-to-end active-tool test verified that the callable tool sends exactly one `POST` to `http://127.0.0.1:8000/browse` and validates the bounded response envelope.
+
+Repository tests are not a substitute for the owner's live Windows run. Keep sandbox/repository evidence separate from owner-reported Windows evidence.
+
+## Current Windows package and live test
+
+A fresh source update package was built from commit `9a03cc9`:
+
+- **Package:** `RyzeFramework-Windows-BrowserBridge-Activation-LiveTest-20261206-9a03cc9.zip`
+- **Sandbox path:** `/home/ubuntu/upload/RyzeFramework-Windows-BrowserBridge-Activation-LiveTest-20261206-9a03cc9.zip`
+- **SHA-256:** `34f0cc809e71524a8433b94f2f8c84f1519b95b9a1bcb09fad66cad8ee522161`
+- **Contents:** 429 source files.
+- **Audits:** ZIP integrity, required-file presence, exclusion audit, and case-insensitive Windows collision audit passed.
+- It is an update package, not a fresh MSI. It must be extracted to a temporary folder and run with `Update-Ryze.cmd`. It preserves the installed `.env`, SQLite data, files, logs, and proposal history.
+
+Owner test sequence:
+
+1. Stop Ryze.
+2. Verify the downloaded ZIP SHA-256 against the value above.
+3. Extract the ZIP to a temporary directory, not over the installed directory.
+4. Run `Update-Ryze.cmd`.
+5. Start Ryze normally.
+6. Open **Settings → Governed adapter registry**.
+7. Confirm the Browser Bridge sidecar is prepared/running. If not, use the dashboard's **Prepare local Browser Bridge** and **Start Browser Bridge** controls.
+8. If only a blocked proposal exists, click **Retry proposal**. Confirm the original blocked row remains and a new proposal starts as `proposed`.
+9. Click **Static validate** on the new proposal.
+10. Click **Approve owner action**.
+11. Click **Activate live adapter**.
+12. Confirm the row becomes `active` and the badge becomes `callable active`.
+13. In the Ryze conversation, send exactly:
+
+    `Use the approved Browser Bridge to read https://example.com. Return the success value, returned URL, a short sanitized summary of the markdown, and any redacted error.`
+
+Expected lifecycle:
+
+`blocked → Retry proposal → proposed → isolated → validated → approved → active → ryze_browser_bridge_browse`
+
+Expected live result:
+
+- Ryze no longer says that the adapter is unavailable.
+- One bounded request is sent to `http://127.0.0.1:8000/browse`.
+- The response contains the success value, normalized returned URL, sanitized markdown summary, and redacted error.
+- No alternate origin, path, retry, credential, or generic HTTP request is used.
+
+## Pending owner input/feedback
+
+The following owner-run evidence is still pending and must not be invented:
+
+1. Whether the new `9a03cc9` update package installed successfully on the existing Windows installation.
+2. Whether the dashboard showed **Activate live adapter** for the approved proposal.
+3. Whether activation changed the proposal to `active` and the registry badge to `callable active`.
+4. Whether the conversation exposed and selected `ryze_browser_bridge_browse` instead of reporting that the adapter was unavailable.
+5. The exact live response for `https://example.com`: success value, returned URL, sanitized markdown summary, and redacted error.
+6. Any Windows updater error, Browser Bridge startup error, OpenCode/FreeLLMAPI error, or unexpected dashboard state. Ask the owner to provide the visible text or a redacted screenshot/log excerpt; do not request passwords, API keys, Telegram sessions, private databases, private backups, or unredacted logs.
+7. Whether a restart of Ryze preserves the SQLite `active` proposal and allows the callable tool to rehydrate the fixed recipe. This is an important pending persistence/restart check.
+
+If the owner reports that activation succeeded but the live tool is still unavailable, inspect the installed package commit/version, the local OpenCode tool bridge configuration, and whether the owner restarted Ryze after updating. Do not add a generic HTTP fallback or bypass the active SQLite gate.
+
+## Recommended next action
+
+Do not start a new unrelated Stage 3 package. First collect and classify the owner's live Windows result for the activation package. If the live test passes, record the owner-reported evidence in a dated documentation file and then review the next bounded Stage 3 gap. If it fails, reproduce the exact failure in repository tests or inspect the relevant installed-version/runtime path, preserving all fixed Browser Bridge restrictions.
+
+Any future code change must be followed by focused tests, the full Vitest suite, `pnpm run check`, `pnpm run build:local`, `git diff --check`, a clean intentional commit with exactly one Manus attribution trailer, and a push only to `feature/durable-owner-continuation`.
