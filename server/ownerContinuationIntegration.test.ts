@@ -118,4 +118,55 @@ describe("durable browser-verification continuation", () => {
     expect(duplicateBody.accepted).toBe(true);
     expect(duplicateBody.continuation).toBeUndefined();
   });
+
+  it("requires owner approval before opening pull requests or creating releases", async () => {
+    const session = await db.ensureSession(ownerId);
+    const pullRequestTask = await db.createTask(ownerId, session.id, "Open the authorized GitHub pull request", "safe_analysis");
+    const releaseTask = await db.createTask(ownerId, session.id, "Create the authorized GitHub release", "safe_analysis");
+
+    const pullRequest = await requestGitHubBrowserExecution({
+      userId: ownerId,
+      taskId: pullRequestTask.id,
+      sessionId: session.id,
+      workerId: "primary",
+      chatId: "12345",
+      senderId: "12345",
+      sourceMessageId: "7010",
+      operation: {
+        owner: "mohdnurkhairulnizam",
+        repo: "RyzeFramework",
+        operation: "open_pull_request",
+        branch: "feature/test",
+        baseBranch: "main",
+      },
+    });
+    expect(pullRequest.status).toBe("waiting_for_owner_approval");
+    expect(pullRequest.plan.risk).toBe("external_write");
+    expect(pullRequest.plan.requiresOwnerApproval).toBe(true);
+    expect(pullRequest.approval?.toolName).toBe("github_browser:open_pull_request");
+    expect(pullRequest.approval?.status).toBe("pending");
+    expect(pullRequest.handoff).toBeNull();
+
+    const release = await requestGitHubBrowserExecution({
+      userId: ownerId,
+      taskId: releaseTask.id,
+      sessionId: session.id,
+      workerId: "primary",
+      chatId: "12345",
+      senderId: "12345",
+      sourceMessageId: "7011",
+      operation: {
+        owner: "mohdnurkhairulnizam",
+        repo: "RyzeFramework",
+        operation: "create_release",
+        releaseTag: "v1.1.0",
+      },
+    });
+    expect(release.status).toBe("waiting_for_owner_approval");
+    expect(release.plan.risk).toBe("irreversible");
+    expect(release.plan.requiresOwnerApproval).toBe(true);
+    expect(release.approval?.toolName).toBe("github_browser:create_release");
+    expect(release.approval?.status).toBe("pending");
+    expect(release.handoff).toBeNull();
+  });
 });
