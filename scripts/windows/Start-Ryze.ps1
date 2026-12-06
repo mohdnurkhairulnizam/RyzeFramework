@@ -54,6 +54,18 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the managed OpenCode configuration.' }
 } finally { Pop-Location }
 
+$OpenCodeConfigHashFile = Join-Path $DataRoot 'opencode-config.hash'
+$managedPluginFile = Join-Path $DataRoot 'opencode-tool-plugin\index.mjs'
+$managedConfigFile = Join-Path $Workspace 'opencode.json'
+$managedConfigHash = ''
+if ((Test-Path -LiteralPath $managedPluginFile -PathType Leaf) -and (Test-Path -LiteralPath $managedConfigFile -PathType Leaf)) {
+  $pluginHash = (Get-FileHash -LiteralPath $managedPluginFile -Algorithm SHA256).Hash
+  $configHash = (Get-FileHash -LiteralPath $managedConfigFile -Algorithm SHA256).Hash
+  $managedConfigHash = "$pluginHash$configHash"
+}
+$recordedConfigHash = if (Test-Path -LiteralPath $OpenCodeConfigHashFile -PathType Leaf) { (Get-Content -LiteralPath $OpenCodeConfigHashFile -Raw).Trim() } else { '' }
+$managedConfigChanged = ($managedConfigHash.Length -gt 0) -and ($managedConfigHash -ne $recordedConfigHash)
+
 $sidecarManager = Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1'
 $sidecarManifest = Join-Path $InstallDirectory 'vendor\freellmapi\runtime-manifest.json'
 if ((Test-Path -LiteralPath $sidecarManager -PathType Leaf) -and (Test-Path -LiteralPath $sidecarManifest -PathType Leaf)) {
@@ -78,7 +90,19 @@ if (Test-Path $OpenCodePidFile) {
   $oldOpenCode = if ($oldOpenCodePid -gt 0) { Get-CimInstance Win32_Process -Filter "ProcessId = $oldOpenCodePid" -ErrorAction SilentlyContinue } else { $null }
   if ($oldOpenCode) {
     if ($oldOpenCode.Name -notmatch '^opencode(\.exe)?$' -or $oldOpenCode.CommandLine -notmatch '\bserve\b') { throw 'The recorded OpenCode process does not match Ryze. No process was stopped.' }
-    if (Get-OpenCodeHealth $openCodePassword) { $openCodeProcess = Get-Process -Id $oldOpenCodePid }
+    if ($managedConfigChanged) {
+      # A running OpenCode process keeps the plugin it loaded at startup. A
+      # refreshed managed plugin/config would otherwise stay invisible to the
+      # model, so the recorded process is stopped and replaced.
+      Write-Host 'The managed OpenCode tool configuration changed. Restarting the recorded OpenCode process so the refreshed bounded tools are loaded.'
+      Stop-Process -Id $oldOpenCodePid -ErrorAction Stop
+      for ($i = 0; $i -lt 20; $i++) {
+        Start-Sleep -Milliseconds 500
+        if (-not (Get-Process -Id $oldOpenCodePid -ErrorAction SilentlyContinue)) { break }
+      }
+      if (Get-Process -Id $oldOpenCodePid -ErrorAction SilentlyContinue) { throw "The recorded OpenCode process (PID $oldOpenCodePid) could not be stopped. Run Stop-Ryze.cmd and retry." }
+      Remove-Item $OpenCodePidFile -Force -ErrorAction SilentlyContinue
+    } elseif (Get-OpenCodeHealth $openCodePassword) { $openCodeProcess = Get-Process -Id $oldOpenCodePid }
     else { throw 'An OpenCode process is recorded but its authenticated API is not responding. Run Stop-Ryze.cmd and retry.' }
   } else { Remove-Item $OpenCodePidFile -Force -ErrorAction SilentlyContinue }
 }
@@ -102,6 +126,7 @@ if (-not $openCodeProcess) {
     throw "OpenCode did not become ready. Review $opencodeErr. $tail"
   }
 }
+if ($managedConfigHash.Length -gt 0) { Set-Content -LiteralPath $OpenCodeConfigHashFile -Value $managedConfigHash -NoNewline }
 
 $stdout = Join-Path $Logs 'server.log'
 $stderr = Join-Path $Logs 'server-error.log'

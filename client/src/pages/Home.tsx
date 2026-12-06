@@ -213,8 +213,22 @@ export default function Home() {
   const catalogAdapterProposals = trpc.ryze.catalogAdapterProposals.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
   const browserBridgeStatus = trpc.ryze.browserBridgeStatus.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 5000 });
   const prepareBrowserBridge = trpc.ryze.prepareBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge is prepared. You can start it from this dashboard."); }, onError: error => toast.error(error.message) });
-  const startBrowserBridge = trpc.ryze.startBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge started on the fixed loopback endpoint."); }, onError: error => toast.error(error.message) });
-  const stopBrowserBridge = trpc.ryze.stopBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge stopped."); }, onError: error => toast.error(error.message) });
+  const startBrowserBridge = trpc.ryze.startBrowserBridge.useMutation({
+    onSuccess: async result => {
+      await browserBridgeStatus.refetch();
+      if (result?.running) toast.success(result.started ? "Browser Bridge is running on the fixed loopback endpoint." : "Browser Bridge is already running; Ryze confirmed its health endpoint.");
+      else toast.error("Browser Bridge did not report healthy within 30 seconds. Check that Python 3.12 and Playwright Chromium are installed, then start it again.");
+    },
+    onError: error => toast.error(error.message),
+  });
+  const stopBrowserBridge = trpc.ryze.stopBrowserBridge.useMutation({
+    onSuccess: async result => {
+      await browserBridgeStatus.refetch();
+      if (result?.running) toast.error("Browser Bridge is still answering on 127.0.0.1:8000. Stop that process manually before retesting.");
+      else toast.success("Browser Bridge stopped.");
+    },
+    onError: error => toast.error(error.message),
+  });
   const addBrowserBridgeAdapter = trpc.ryze.addBrowserBridgeAdapter.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Browser Bridge adapter proposal added. Validate and approve it before activation."); }, onError: error => toast.error(error.message) });
   const validateCatalogAdapterProposal = trpc.ryze.validateCatalogAdapterProposal.useMutation({ onSuccess: async result => { await catalogAdapterProposals.refetch(); toast.success(result?.status === "validated" ? "Static validation passed. Owner approval is now available." : "Static validation blocked this adapter proposal."); }, onError: error => toast.error(error.message) });
   const approveCatalogAdapterProposal = trpc.ryze.approveCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal approved. Activation remains a separate rollback-gated step."); }, onError: error => toast.error(error.message) });
@@ -1546,7 +1560,7 @@ function BrowserBridgeAdapterCard({
 }: {
   reference?: { browserBridge?: { providerKey: string; origin: string; path: string; method: "POST"; authMode: "none"; setup: string; status: string } };
   proposals: any[];
-  browserBridgeStatus?: { prepared: boolean; running: boolean; directory: string; origin: string; path: string };
+  browserBridgeStatus?: { prepared: boolean; running: boolean; supervised?: boolean; health?: string; directory: string; origin: string; path: string };
   prepareBrowserBridge: () => void;
   preparingBrowserBridge: boolean;
   startBrowserBridge: () => void;
@@ -1604,7 +1618,7 @@ function BrowserBridgeAdapterCard({
           {browserBridgeStatus?.running ? <Button onClick={stopBrowserBridge} disabled={stoppingBrowserBridge} variant="outline" className="border-rose-300/20 text-rose-200 hover:bg-rose-300/10">{stoppingBrowserBridge ? "Stopping…" : "Stop Browser Bridge"}</Button> : null}
           <Button onClick={add} disabled={adding} variant="outline" className="border-cyan-300/20 text-cyan-100 hover:bg-cyan-300/10">{adding ? "Adding…" : "Add adapter proposal"}</Button>
         </div>
-        <p className="mt-2 text-[10px] text-slate-500">Status: {browserBridgeStatus?.running ? "running" : browserBridgeStatus?.prepared ? "prepared" : "not prepared"}</p>
+        <p className="mt-2 text-[10px] text-slate-500">Status: {browserBridgeStatus?.running ? "running (health confirmed)" : browserBridgeStatus?.prepared ? `prepared, not running (${browserBridgeStatus?.health ?? "unchecked"})` : "not prepared"}{browserBridgeStatus?.running && browserBridgeStatus?.supervised === false ? " — started outside this Ryze session; use Stop to end it" : ""}</p>
       </div>
       <div className="mt-4 flex items-center justify-between gap-3">
         <p className="text-xs font-semibold text-slate-300">{showArchived ? "Archived proposals" : "Adapter proposals"}</p>
@@ -1785,7 +1799,7 @@ function SettingsView({
   importProfiles: (input: { serialized: string; passphrase: string }) => void;
   adapterReference?: any;
   adapterProposals: any[];
-  browserBridgeStatus?: { prepared: boolean; running: boolean; directory: string; origin: string; path: string };
+  browserBridgeStatus?: { prepared: boolean; running: boolean; supervised?: boolean; health?: string; directory: string; origin: string; path: string };
   prepareBrowserBridge: () => void;
   preparingBrowserBridge: boolean;
   startBrowserBridge: () => void;

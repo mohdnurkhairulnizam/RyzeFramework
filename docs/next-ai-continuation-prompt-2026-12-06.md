@@ -194,3 +194,14 @@ Next owner steps:
 5. Report whether OpenCode offered/selected `ryze_browser_bridge_browse`, the sanitized success/URL/summary/error, and any safe category such as `execution_failed` or HTTP status. Do not treat `running` alone as proof of a successful browse.
 
 Do not claim Windows acceptance or advance/close any blueprint stage without owner-provided evidence.
+
+## Continuation update — Browser Bridge success envelope and health verification — 6 December 2026
+
+The owner's 19:46 report was diagnosed in the repository before asking for another retest. Two defects made a successful retest unlikely:
+
+1. The packaged sidecar returned `"error": None` for a successful crawl, while the governed adapter required a string. A genuine success was therefore rejected as an invalid envelope and recorded as `execution_failed`. This was reproduced in the sandbox with the sidecar's real response shape; the earlier mocked end-to-end test had used `error: ""` and hid the mismatch.
+2. `browserBridgeStatus()` derived `running` from an in-memory child handle. Because the sidecar is detached and survives a Ryze restart, the dashboard showed **prepared, not running** while the bridge was still serving — the exact state in the owner's snapshot — and **Start** then spawned a second uvicorn on a busy port and reported success immediately.
+
+The continuation-branch source now accepts `error: null` and normalizes it to `""` (still rejecting other non-string errors and different destinations), bounds markdown to 128 KiB, returns a bounded `HTTP <status>` failure for non-2xx replies, returns `""` from the sidecar on success, and confirms service status from the sidecar's fixed `GET http://127.0.0.1:8000/health` contract. **Start** reuses a healthy bridge, refuses to start over a different service on port 8000, records the spawned PID, and waits up to 30 s for health; **Stop** signals the recorded PID only while that contract still answers. `Start-Ryze.ps1` now stops and replaces a reused `opencode serve` process when the managed plugin/config hash changes, because OpenCode keeps the plugin it loaded at startup and would otherwise never load the refreshed tool schema.
+
+Sandbox validation: new focused tests 19/19 across `browserBridgeAdapter.test.ts` and `browserBridgeService.test.ts`; full Vitest **52 files / 256 tests**; `pnpm run check`; `pnpm run build:local` (existing non-fatal chunk warning); worker tests 9/9; `git diff --check`; static PowerShell 7.4 parse of all 20 Windows scripts with 0 syntax errors. No Windows run, sidecar process, OpenCode session, or live page request was performed. Stage 1 remains PARTIAL; Stage 2 is closed only for its approved signoff scope; Stage 3 remains INCOMPLETE; Stage 4 remains design-only. Details: `docs/evidence/browser-bridge-envelope-health-2026-12-06.md`.

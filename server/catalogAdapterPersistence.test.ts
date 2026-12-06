@@ -129,7 +129,8 @@ describe("durable governed catalog-adapter proposals", () => {
     });
     expect((await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge"))?.id).toBe(saved.id);
 
-    const fetchMock = vi.fn(async () => ({ text: async () => JSON.stringify({ success: true, url: "https://example.com/", markdown: "Example Domain", error: "" }) }));
+    // Mirrors the packaged sidecar: a successful crawl reports a null error.
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ success: true, url: "https://example.com/", markdown: "Example Domain", error: null }) }));
     vi.stubGlobal("fetch", fetchMock);
     try {
       const { createOpenCodeLiveToolRegistry } = await import("./openCodeLiveTools");
@@ -144,6 +145,7 @@ describe("durable governed catalog-adapter proposals", () => {
         maximumRisk: "L0_READ",
       });
       expect(result).toMatchObject({ success: true, url: "https://example.com/" });
+      expect(result).toMatchObject({ error: "" });
       expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:8000/browse", expect.objectContaining({ method: "POST" }));
     } finally {
       vi.unstubAllGlobals();

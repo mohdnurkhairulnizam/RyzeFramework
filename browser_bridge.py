@@ -9,12 +9,14 @@ from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="Ryze Browser Bridge", version="1.0")
-MAX_MARKDOWN_CHARS = 256 * 1024
+app = FastAPI(title="Ryze Browser Bridge", version="1.1")
+HEALTH_CONTRACT = "ryze-browser-bridge-v1"
+MAX_MARKDOWN_CHARS = 128 * 1024
+PAGE_TIMEOUT_MS = 12_000
 
 
 class BrowseRequest(BaseModel):
-    url: str = Field(min_length=12, max_length=2048)
+    url: str = Field(min_length=8, max_length=2048)
 
 
 def _safe_public_https_url(value: str) -> str:
@@ -35,7 +37,7 @@ def _safe_public_https_url(value: str) -> str:
 
 @app.get("/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok", "contract": "ryze-browser-bridge-v1"}
+    return {"status": "ok", "contract": HEALTH_CONTRACT}
 
 
 @app.post("/browse")
@@ -43,11 +45,19 @@ async def browse(request: BrowseRequest) -> dict[str, Any]:
     try:
         safe_url = _safe_public_https_url(request.url)
         browser_config = BrowserConfig(headless=True, verbose=False)
-        run_config = CrawlerRunConfig(word_count_threshold=1, page_timeout=15_000)
+        run_config = CrawlerRunConfig(word_count_threshold=1, page_timeout=PAGE_TIMEOUT_MS)
         async with AsyncWebCrawler(config=browser_config) as crawler:
             result = await crawler.arun(url=safe_url, config=run_config)
-        markdown = (getattr(result, "markdown", "") or "")[:MAX_MARKDOWN_CHARS]
+        raw_markdown = getattr(result, "markdown", "") or ""
+        markdown = raw_markdown if isinstance(raw_markdown, str) else str(raw_markdown)
         success = bool(getattr(result, "success", False))
-        return {"success": success, "url": safe_url, "markdown": markdown, "error": None if success else "The page could not be retrieved."}
+        # The Ryze adapter requires a string error field, so a successful crawl
+        # reports an empty string rather than null.
+        return {
+            "success": success,
+            "url": safe_url,
+            "markdown": markdown[:MAX_MARKDOWN_CHARS],
+            "error": "" if success else "The page could not be retrieved.",
+        }
     except Exception:
         return {"success": False, "url": request.url[:2048], "markdown": "", "error": "The bounded Browser Bridge request failed."}

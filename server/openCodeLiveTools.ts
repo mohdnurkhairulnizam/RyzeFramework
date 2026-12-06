@@ -7,7 +7,7 @@ import { OpenCodeToolRegistry } from "./openCodeToolPolicy";
 import { loadVendedPublicApiCatalog, searchPublicApiCatalog } from "./publicApiCatalog";
 import { createCatalogAdapterProposal, validateCatalogAdapterProposal } from "./catalogAdapterEvolution";
 import { getActiveCatalogAdapterProposal } from "./catalogAdapterPersistence";
-import { BROWSER_BRIDGE_PROVIDER_KEY, browserBridgeRecipeRegistry, isFixedBrowserBridgeProposal, validateBrowserBridgeInput } from "./browserBridgeAdapter";
+import { BROWSER_BRIDGE_MAX_ERROR_CHARS, BROWSER_BRIDGE_MAX_MARKDOWN_CHARS, BROWSER_BRIDGE_PROVIDER_KEY, browserBridgeRecipeRegistry, isFixedBrowserBridgeProposal, validateBrowserBridgeInput } from "./browserBridgeAdapter";
 import { createOpenMeteoWeatherAdapter, validateWeatherInput } from "./weatherAdapter";
 import path from "node:path";
 
@@ -67,8 +67,8 @@ const browserBridgeInput = z.object({ url: z.string().trim().min(1).max(2_048) }
 const browserBridgeResult = z.object({
   success: z.boolean(),
   url: z.string().url().max(2_048),
-  markdown: z.string().max(256 * 1024),
-  error: z.string().max(1_000),
+  markdown: z.string().max(BROWSER_BRIDGE_MAX_MARKDOWN_CHARS),
+  error: z.string().max(BROWSER_BRIDGE_MAX_ERROR_CHARS),
 }).strict();
 
 let publicApiCatalogPromise: ReturnType<typeof loadVendedPublicApiCatalog> | undefined;
@@ -185,7 +185,7 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     },
     validateResult: value => browserBridgeResult.parse(value),
     timeoutMs: 20_000,
-    maxResultBytes: 270_000,
+    maxResultBytes: 300_000,
   });
   registry.register({
     name: "ryze_prepare_catalog_adapter_proposal",
