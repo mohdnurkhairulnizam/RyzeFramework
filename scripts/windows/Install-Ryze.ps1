@@ -77,7 +77,11 @@ Assert-CriticalDeploymentFiles $InstallDirectory 'The installed Ryze files'
 
 function Invoke-Pnpm {
   param([Parameter(ValueFromRemainingArguments = $true)][string[]]$PnpmArgs)
-  & npx.cmd --yes --package pnpm@10.18.0 pnpm.cmd @PnpmArgs
+  $pnpm = Get-Command pnpm.cmd -ErrorAction SilentlyContinue
+  if (-not $pnpm) {
+    throw 'pnpm.cmd was not found. Install pnpm 10.18.0 with npm.cmd, open a new PowerShell window, and rerun the installer.'
+  }
+  & $pnpm.Source @PnpmArgs
   if ($LASTEXITCODE -ne 0) { throw "pnpm command failed with exit code $LASTEXITCODE." }
 }
 

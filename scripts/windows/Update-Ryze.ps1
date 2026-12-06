@@ -104,7 +104,11 @@ if (-not $workerTokenLine -or [string]::IsNullOrWhiteSpace(($workerTokenLine -re
 
 function Invoke-Pnpm {
   param([Parameter(ValueFromRemainingArguments = $true)][string[]]$PnpmArgs)
-  & npx.cmd --yes pnpm@10.18.0 @PnpmArgs
+  $pnpm = Get-Command pnpm.cmd -ErrorAction SilentlyContinue
+  if (-not $pnpm) {
+    throw 'pnpm.cmd was not found. Install pnpm 10.18.0 with npm.cmd, open a new PowerShell window, and rerun the updater.'
+  }
+  & $pnpm.Source @PnpmArgs
   if ($LASTEXITCODE -ne 0) { throw "pnpm update command failed with exit code $LASTEXITCODE." }
 }
 
