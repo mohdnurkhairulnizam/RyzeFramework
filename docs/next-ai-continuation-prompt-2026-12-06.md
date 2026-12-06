@@ -3,7 +3,7 @@
 **Date:** 6 December 2026  
 **Repository:** `https://github.com/mohdnurkhairulnizam/RyzeFramework.git`  
 **Continuation branch:** `feature/durable-owner-continuation`  
-**Historical checkpoint head:** `9a03cc9` — `feat: activate approved Browser Bridge adapter`. For current code, fetch and inspect the head of `feature/durable-owner-continuation`.
+**Prior implementation checkpoint:** `4e85306e8c0532c7695d18708518930883a0d675` — separate adapter block/archive controls and safe tool failure categories. For the latest documentation and remote branch head, fetch `feature/durable-owner-continuation` and inspect `git log` before continuing.
 
 ## Instructions to the next AI
 
@@ -28,6 +28,26 @@ The project is **not complete against the origin blueprint**.
 - **Stage 4 — Master/Slave duplication, migration, and memory branching:** design only; not implemented.
 
 Do not describe the Browser Bridge work as unrestricted browsing or as completion of Stage 1, Stage 3, or the origin blueprint.
+
+## Current work under test and pending owner input — authoritative checkpoint
+
+**Stage position:** Stage 1 remains **PARTIAL**; Stage 2 is **closed only for its approved signoff scope**; Stage 3 is **INCOMPLETE**; Stage 4 is **design-only**. Do not upgrade any stage based on repository tests or package preparation.
+
+**Current test:** owner-run Windows retest of the refreshed source update, generated OpenCode tool discovery, Browser Bridge startup, and one bounded `https://example.com` request. Repository changes and sandbox validation are complete; Windows installation and actual sidecar contact remain unverified.
+
+The latest owner evidence (6 December, 19:46 +08:00) shows active proposal `catalog_adapter_khwmx0p0YlF2Plcd`, but the service status is **prepared**, not **running**, with **Start Browser Bridge** available. The chat returned `success: false`, no URL or markdown, and `Ryze rejected the tool request.` This does **not** prove that a tool request reached the sidecar. The old plugin collapsed several errors into that generic message; the updated plugin now reports only bounded result categories (`rejected`, `result_rejected`, `execution_failed`, `execution_timed_out`) or an HTTP status code and does not expose raw execution errors.
+
+**Windows package to use:** `RyzeFramework-Windows-BrowserBridge-Diagnostics-AdapterControls-20261206-b64fb7f.zip`; source revision `b64fb7fb4a2c9b3f61e714d38cc9c932e31dbaf1`; SHA-256 `b4659eae52a87ec5adcaaea167038c46aaa82ec1a1a353956de9722156010959`; 435 files. ZIP integrity, required-file, exclusion, and Windows path audits passed. This is a source ZIP, not a signed MSI or Windows acceptance evidence. The implementation change is in `4e85306e8c0532c7695d18708518930883a0d675`; package and diagnosis details are in `docs/evidence/browser-bridge-tool-discovery-2026-12-06.md`.
+
+**Pending owner feedback and next actions:**
+
+1. Ask which package revision or ZIP SHA-256 was installed for the failed run, and whether Ryze/OpenCode were restarted after installation. Request no secrets or private files.
+2. Have the owner stop Ryze, verify the refreshed ZIP hash, extract it to a temporary folder, run `Update-Ryze.cmd`, and start Ryze normally.
+3. In **Settings → Governed adapter registry**, verify the proposal is active; if Browser Bridge is only `prepared`, use **Start Browser Bridge** and wait for `running`.
+4. Repeat exactly: `Use the approved Browser Bridge to read https://example.com. Return the success value, returned URL, a short sanitized summary of the markdown, and any redacted error.`
+5. Request only whether OpenCode offered/selected `ryze_browser_bridge_browse`, the sanitized success/URL/summary/error or safe status category/HTTP code, and any redacted updater/startup failure. A `running` indicator by itself is not a successful browse.
+
+Keep the fixed `POST http://127.0.0.1:8000/browse`, public-HTTPS-only contract and all existing owner-scoping, SQLite authority, approval, rollback, and deny-by-default restrictions. Do not add generic HTTP, arbitrary browsing, credential handling, or a fallback path.
 
 ## Completed Browser Bridge work
 
@@ -65,7 +85,7 @@ The owner requested a fixed, governed local Browser Bridge for live Windows test
 
 - `4bd5c71c6f2e2053e3d58ee3a7383825def5b168` — governed Browser Bridge approval flow.
 - `f8567cee089704e58c8a8b661921c019d3e2c66b` — non-destructive blocked-proposal retry/recreate recovery.
-- `9a03cc9` — approved Browser Bridge activation and callable-tool registration. Verify the full hash with `git rev-parse HEAD`; it is currently the branch head.
+- `9a03cc9` — approved Browser Bridge activation and callable-tool registration (historical checkpoint; later fixes and documentation are recorded in subsequent branch commits).
 
 Every Manus-created commit contains exactly one required trailer:
 
@@ -125,7 +145,7 @@ Expected live result:
 - The response contains the success value, normalized returned URL, sanitized markdown summary, and redacted error.
 - No alternate origin, path, retry, credential, or generic HTTP request is used.
 
-## Pending owner input/feedback
+## Pending owner input from the initial activation test (historical; superseded by the current checkpoint above)
 
 The following owner-run evidence is still pending and must not be invented:
 
@@ -139,7 +159,7 @@ The following owner-run evidence is still pending and must not be invented:
 
 If the owner reports that activation succeeded but the live tool is still unavailable, inspect the installed package commit/version, the local OpenCode tool bridge configuration, and whether the owner restarted Ryze after updating. Do not add a generic HTTP fallback or bypass the active SQLite gate.
 
-## Recommended next action
+## Recommended next action at the initial activation checkpoint (historical; follow the authoritative current checkpoint above)
 
 Do not start a new unrelated Stage 3 package. First collect and classify the owner's live Windows result for the activation package. If the live test passes, record the owner-reported evidence in a dated documentation file and then review the next bounded Stage 3 gap. If it fails, reproduce the exact failure in repository tests or inspect the relevant installed-version/runtime path, preserving all fixed Browser Bridge restrictions.
 
