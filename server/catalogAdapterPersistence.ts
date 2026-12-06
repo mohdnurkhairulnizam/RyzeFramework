@@ -115,6 +115,17 @@ export async function getCatalogAdapterProposal(userId: number, id: string) {
   return row ? toStoredCandidate(row) : null;
 }
 
+export async function getActiveCatalogAdapterProposal(userId: number, providerKey: string) {
+  const db = await getDb();
+  const [row] = await db.select().from(ryzeCatalogAdapterProposals).where(and(
+    eq(ryzeCatalogAdapterProposals.userId, userId),
+    eq(ryzeCatalogAdapterProposals.ownerScope, `owner:${userId}`),
+    eq(ryzeCatalogAdapterProposals.providerKey, providerKey),
+    eq(ryzeCatalogAdapterProposals.status, "active"),
+  )).orderBy(desc(ryzeCatalogAdapterProposals.updatedAt)).limit(1);
+  return row ? toStoredCandidate(row) : null;
+}
+
 export async function transitionCatalogAdapterProposal(userId: number, id: string, input: {
   status: CatalogAdapterProposal["status"];
   validationEvidence?: string | null;
@@ -179,6 +190,29 @@ export async function approveCatalogAdapterProposal(userId: number, id: string) 
   }
   const ownerApprovalId = `adapter_approval_${nanoid(16)}`;
   return transitionCatalogAdapterProposal(userId, id, { status: "approved", ownerApprovalId });
+}
+
+/** Promote only the approved fixed Browser Bridge proposal into the callable registry. */
+export async function activateBrowserBridgeCatalogAdapterProposal(userId: number, id: string) {
+  const current = await getCatalogAdapterProposal(userId, id);
+  if (!current) return null;
+  if (current.status !== "approved") throw new Error(`Catalog adapter proposal ${current.status} cannot be activated; owner approval is required first.`);
+  if (current.boundary.providerKey !== BROWSER_BRIDGE_PROVIDER_KEY || !isFixedBrowserBridgeProposal(current)) {
+    throw new Error("Only the fixed Browser Bridge proposal can be activated through this control.");
+  }
+  if (!current.ownerApprovalId) throw new Error("Browser Bridge activation requires an owner approval record.");
+  if (!current.recipeKey || !browserBridgeRecipeRegistry.hasRecipe(current.recipeKey, current.boundary.providerKey)) {
+    throw new Error("Browser Bridge activation requires its registered fixed recipe.");
+  }
+  const rollbackCheckpointId = `adapter_rollback_${nanoid(16)}`;
+  browserBridgeRecipeRegistry.promote({
+    candidate: { ...current, status: "validated" },
+    validationPassed: true,
+    ownerApprovalId: current.ownerApprovalId,
+    rollbackCheckpointId,
+    rollbackCheckpointAvailable: true,
+  });
+  return transitionCatalogAdapterProposal(userId, id, { status: "active", rollbackCheckpointId });
 }
 
 /** Recreate only a blocked proposal; the original row remains immutable audit history. */

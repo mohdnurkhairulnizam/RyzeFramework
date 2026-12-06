@@ -75,7 +75,7 @@ import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { ownerAuthorization } from "../ownerAuthorization";
 import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
 import { createCatalogAdapterProposal } from "../catalogAdapterEvolution";
-import { approveCatalogAdapterProposal, editCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, retryBlockedCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
+import { activateBrowserBridgeCatalogAdapterProposal, approveCatalogAdapterProposal, editCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, retryBlockedCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
 import { browserBridgeAdapterReference, createBrowserBridgeAdapterProposal } from "../browserBridgeAdapter";
 import { browserBridgeStatus, prepareBrowserBridge, startBrowserBridge, stopBrowserBridge } from "../browserBridgeService";
 import {
@@ -448,6 +448,12 @@ export const ryzeRouter = router({
     .mutation(async ({ ctx, input }) => {
       try { return await approveCatalogAdapterProposal(ctx.user.id, input.id); }
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal approval failed." }); }
+    }),
+  activateBrowserBridgeCatalogAdapterProposal: protectedProcedure
+    .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await activateBrowserBridgeCatalogAdapterProposal(ctx.user.id, input.id); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Browser Bridge activation failed." }); }
     }),
   retryBlockedCatalogAdapterProposal: protectedProcedure
     .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))

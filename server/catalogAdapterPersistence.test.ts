@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { catalogAdapterProposalHash, createCatalogAdapterProposal, validateCatalogAdapterInIsolation } from "./catalogAdapterEvolution";
+import { createBrowserBridgeAdapterProposal } from "./browserBridgeAdapter";
 import type { PublicApiCatalogEntry } from "./publicApiCatalog";
 
 const dataRoot = mkdtempSync(path.join(os.tmpdir(), "ryze-catalog-adapter-persistence-"));
@@ -111,6 +112,42 @@ describe("durable governed catalog-adapter proposals", () => {
     const approved = await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
     expect(approved).toMatchObject({ status: "approved", ownerApprovalId: expect.stringMatching(/^adapter_approval_/) });
     await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "active" })).rejects.toThrow(/require validation evidence, owner approval, and a rollback checkpoint/);
+  });
+
+  it("activates an approved Browser Bridge proposal with a rollback checkpoint", async () => {
+    const owner = await db.getUserByOpenId("catalog-persistence-owner");
+    const saved = await persistence.saveCatalogAdapterProposal(owner!.id, createBrowserBridgeAdapterProposal(owner!.id));
+    const validated = await persistence.validateStoredCatalogAdapterProposal(owner!.id, saved.id);
+    expect(validated?.status).toBe("validated");
+    const approved = await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
+    expect(approved?.status).toBe("approved");
+    const active = await persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id);
+    expect(active).toMatchObject({
+      status: "active",
+      ownerApprovalId: expect.stringMatching(/^adapter_approval_/),
+      rollbackCheckpointId: expect.stringMatching(/^adapter_rollback_/),
+    });
+    expect((await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge"))?.id).toBe(saved.id);
+
+    const fetchMock = vi.fn(async () => ({ text: async () => JSON.stringify({ success: true, url: "https://example.com/", markdown: "Example Domain", error: "" }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { createOpenCodeLiveToolRegistry } = await import("./openCodeLiveTools");
+      const tool = createOpenCodeLiveToolRegistry().get("ryze_browser_bridge_browse");
+      expect(tool).toBeDefined();
+      const result = await tool!.execute({ url: "https://example.com" }, {
+        ownerId: owner!.id,
+        origin: { kind: "dashboard", ownerId: owner!.id, senderId: "test" },
+        requestedBy: "model",
+        ownerConfirmed: false,
+        runtime: "enabled",
+        maximumRisk: "L0_READ",
+      });
+      expect(result).toMatchObject({ success: true, url: "https://example.com/" });
+      expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:8000/browse", expect.objectContaining({ method: "POST" }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("edits by creating a new proposal and blocks the old row instead of deleting history", async () => {

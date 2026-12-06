@@ -10,6 +10,7 @@ describe("live OpenCode Ryze tool registry", () => {
       "ryze_generate_note",
       "ryze_search_public_api_catalog",
       "ryze_get_weather",
+      "ryze_browser_bridge_browse",
       "ryze_prepare_catalog_adapter_proposal",
       "ryze_simulate_controlled_script",
     ]);
@@ -17,6 +18,7 @@ describe("live OpenCode Ryze tool registry", () => {
       "L0_READ",
       "L0_READ",
       "L1_LOCAL_WRITE",
+      "L0_READ",
       "L0_READ",
       "L0_READ",
       "L0_READ",
@@ -30,12 +32,14 @@ describe("live OpenCode Ryze tool registry", () => {
     const note = registry.get("ryze_generate_note");
     const catalog = registry.get("ryze_search_public_api_catalog");
     const weather = registry.get("ryze_get_weather");
+    const browserBridge = registry.get("ryze_browser_bridge_browse");
     const proposal = registry.get("ryze_prepare_catalog_adapter_proposal");
     const simulation = registry.get("ryze_simulate_controlled_script");
     expect(memory).toBeDefined();
     expect(note).toBeDefined();
     expect(catalog).toBeDefined();
     expect(weather).toBeDefined();
+    expect(browserBridge).toBeDefined();
     expect(proposal).toBeDefined();
     expect(simulation).toBeDefined();
     expect(memory!.validateResult({ entries: [] })).toEqual({ entries: [] });
@@ -50,6 +54,8 @@ describe("live OpenCode Ryze tool registry", () => {
     expect(() => catalog!.validateResult({ entries: [{ name: "Example" }], note: "Catalog metadata only." })).toThrow();
     expect(weather!.validateInput({ location: "London", countryCode: "GB" })).toEqual({ location: "London", countryCode: "GB" });
     expect(() => weather!.validateInput({ location: "https://internal.example" })).toThrow();
+    expect(browserBridge!.validateInput({ url: "https://example.com" })).toEqual({ url: "https://example.com/" });
+    expect(() => browserBridge!.validateInput({ url: "http://example.com" })).toThrow();
     expect(weather!.validateResult({
       provider: "open-meteo",
       location: { name: "London", latitude: 51.5, longitude: -0.1, timezone: "Europe/London" },
@@ -57,6 +63,7 @@ describe("live OpenCode Ryze tool registry", () => {
       source: "open-meteo",
       note: "Current conditions from the approved Open-Meteo adapter; no credentials were used or retained.",
     })).toMatchObject({ provider: "open-meteo" });
+    expect(browserBridge!.validateResult({ success: true, url: "https://example.com/", markdown: "Example Domain", error: "" })).toMatchObject({ success: true });
     expect(proposal!.validateResult({
       allowed: true,
       issues: [],

@@ -6,6 +6,8 @@ import { validateGeneratedArtifact } from "./resultValidators";
 import { OpenCodeToolRegistry } from "./openCodeToolPolicy";
 import { loadVendedPublicApiCatalog, searchPublicApiCatalog } from "./publicApiCatalog";
 import { createCatalogAdapterProposal, validateCatalogAdapterProposal } from "./catalogAdapterEvolution";
+import { getActiveCatalogAdapterProposal } from "./catalogAdapterPersistence";
+import { BROWSER_BRIDGE_PROVIDER_KEY, browserBridgeRecipeRegistry, isFixedBrowserBridgeProposal, validateBrowserBridgeInput } from "./browserBridgeAdapter";
 import { createOpenMeteoWeatherAdapter, validateWeatherInput } from "./weatherAdapter";
 import path from "node:path";
 
@@ -60,6 +62,13 @@ const controlledScriptResult = z.object({
   stdout: z.string().max(600),
   stderr: z.literal(""),
   note: z.string().max(300),
+}).strict();
+const browserBridgeInput = z.object({ url: z.string().trim().min(1).max(2_048) }).strict();
+const browserBridgeResult = z.object({
+  success: z.boolean(),
+  url: z.string().url().max(2_048),
+  markdown: z.string().max(256 * 1024),
+  error: z.string().max(1_000),
 }).strict();
 
 let publicApiCatalogPromise: ReturnType<typeof loadVendedPublicApiCatalog> | undefined;
@@ -148,6 +157,35 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     validateResult: value => weatherResult.parse(value),
     timeoutMs: 20_000,
     maxResultBytes: 12_000,
+  });
+  registry.register({
+    name: "ryze_browser_bridge_browse",
+    description: "Read one public HTTPS page through the owner-approved Ryze Browser Bridge. The persisted adapter must be active; the request is sent only to the fixed local POST /browse endpoint and never accepts credentials, private destinations, or arbitrary HTTP.",
+    risk: "L0_READ",
+    inputSchema: { type: "object", properties: { url: { type: "string", minLength: 1, maxLength: 2_048 } }, required: ["url"], additionalProperties: false },
+    validateInput: value => validateBrowserBridgeInput(browserBridgeInput.parse(value)),
+    execute: async (rawInput, context) => {
+      if (!context) throw new Error("Owner context is required.");
+      const input = validateBrowserBridgeInput(browserBridgeInput.parse(rawInput));
+      const active = await getActiveCatalogAdapterProposal(context.ownerId, BROWSER_BRIDGE_PROVIDER_KEY);
+      if (!active || !isFixedBrowserBridgeProposal(active) || !active.ownerApprovalId || !active.rollbackCheckpointId || !active.validationEvidence) {
+        throw new Error("The owner-approved Browser Bridge adapter is not active.");
+      }
+      if (!active.recipeKey || !browserBridgeRecipeRegistry.hasRecipe(active.recipeKey, BROWSER_BRIDGE_PROVIDER_KEY)) {
+        throw new Error("The active Browser Bridge recipe is unavailable.");
+      }
+      browserBridgeRecipeRegistry.promote({
+        candidate: { ...active, status: "validated" },
+        validationPassed: true,
+        ownerApprovalId: active.ownerApprovalId,
+        rollbackCheckpointId: active.rollbackCheckpointId,
+        rollbackCheckpointAvailable: true,
+      });
+      return browserBridgeRecipeRegistry.execute(BROWSER_BRIDGE_PROVIDER_KEY, input, { ownerId: context.ownerId, ownerScope: `owner:${context.ownerId}` });
+    },
+    validateResult: value => browserBridgeResult.parse(value),
+    timeoutMs: 20_000,
+    maxResultBytes: 270_000,
   });
   registry.register({
     name: "ryze_prepare_catalog_adapter_proposal",
