@@ -17,7 +17,9 @@ function Assert-CriticalDeploymentFiles([string]$RootDirectory, [string]$Context
     $filePath = Join-Path $RootDirectory ($entry.path -replace '/', '\')
     if (-not (Test-Path -LiteralPath $filePath -PathType Leaf)) { throw "$Context is missing required file $($entry.path)." }
     $actualHash = (Get-FileHash -LiteralPath $filePath -Algorithm SHA256).Hash.ToUpperInvariant()
-    if ($actualHash -ne $entry.sha256.ToUpperInvariant()) { throw "$Context has an unexpected SHA-256 for $($entry.path)." }
+    if ($actualHash -ne $entry.sha256.ToUpperInvariant()) {
+      throw "$Context has an unexpected SHA-256 for $($entry.path). Expected $($entry.sha256.ToUpperInvariant()), found $actualHash. No application files were changed. Re-download the original update ZIP; do not re-zip, edit, or re-save the extracted files, because changing their line endings changes the hash."
+    }
   }
 }
 Assert-CriticalDeploymentFiles $SourceDirectory 'The extracted update package'
