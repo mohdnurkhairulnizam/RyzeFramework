@@ -365,6 +365,23 @@ export const ryzeWorkerEvents = sqliteTable("ryze_worker_events", {
   createdAt: timestampMs("createdAt"),
 });
 
+export const ryzeRecoveryIncidents = sqliteTable("ryze_recovery_incidents", {
+  incidentId: text("incidentId").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "restrict" }),
+  serviceKey: text("serviceKey", { enum: ["ryze", "opencode", "freellmapi", "browser_bridge"] }).notNull(),
+  state: text("state", { enum: ["recovered", "restart_failed", "restart_denied_unverified_pid", "rollback_required"] }).notNull(),
+  attempt: integer("attempt").notNull(),
+  startedAt: text("startedAt").notNull(),
+  finishedAt: text("finishedAt").notNull(),
+  probeStatus: text("probeStatus").notNull(),
+  httpCode: integer("httpCode"),
+  pid: integer("pid"),
+  installedRevision: text("installedRevision").notNull(),
+  diagnosticRef: text("diagnosticRef").notNull(),
+  notificationStatus: text("notificationStatus", { enum: ["queued", "not_configured", "worker_unavailable", "not_applicable"] }).notNull(),
+  createdAt: timestampMs("createdAt"),
+}, (table) => [index("ryze_recovery_incidents_owner_created_idx").on(table.userId, table.createdAt)]);
+
 export const ryzeTelegramAccounts = sqliteTable("ryze_telegram_accounts", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),

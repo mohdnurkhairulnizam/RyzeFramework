@@ -41,6 +41,7 @@ import {
   importFreeLlmApiProfiles,
   listPendingApprovalRequests,
   resolveApprovalRequest,
+  listRecoveryIncidents,
 } from "../db";
 import { storagePut } from "../storage";
 import { deleteUserFile } from "../fileRetention";
@@ -381,6 +382,10 @@ export const ryzeRouter = router({
       };
     }),
   pendingApprovalRequests: protectedProcedure.query(({ ctx }) => listPendingApprovalRequests(ctx.user.id)),
+  watchdogIncidents: protectedProcedure.query(({ ctx }) => {
+    if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Watchdog incidents are available only in local owner mode." });
+    return listRecoveryIncidents(ctx.user.id, 30);
+  }),
   resolveApprovalRequest: protectedProcedure
     .input(z.object({ id: z.string().regex(/^approval_[A-Za-z0-9_-]{16}$/), decision: z.enum(["approved", "denied"]) }))
     .mutation(async ({ ctx, input }) => {

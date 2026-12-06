@@ -78,3 +78,16 @@ With the Browser Bridge slice live, the largest remaining Stage 3 gap is the ori
 [`stage-3-wp5-watchdog-proposal-2026-12-06.md`](./stage-3-wp5-watchdog-proposal-2026-12-06.md) maps every open criterion to a bounded first slice: a standalone Python process, four fixed loopback probes, verified restarts of recorded processes only, bounded diagnostic JSON, an append-only `ryze_recovery_incidents` table written through a loopback-authenticated endpoint, dashboard and single-chat notification, and a `rollback_required` state that never performs unattended application rollback. It is a **proposal awaiting explicit owner authorization**; nothing in it is implemented.
 
 Stage status is unchanged: Stage 1 **PARTIAL**; Stage 2 closed only for its approved signoff scope; Stage 3 **INCOMPLETE**; Stage 4 **design-only**.
+
+
+## Stage 3 WP-5 bounded watchdog implementation checkpoint — 6 December 2026
+
+The owner authorized the exact bounded watchdog proposal and added a restart preference requirement: on each Ryze startup, including a watchdog restart, restore Telegram receiving and Browser Bridge according to their last saved enabled/disabled choices. OpenCode and FreeLLMAPI retain their existing startup behavior. The source now includes a standalone fixed-target Python watchdog, verified recorded-PID restart paths, cooldown/attempt bounds, capped JSON incidents, append-only SQLite incident history, a local-only authenticated incident route, owner-scoped dashboard history, and a single-recipient Telegram notice path. No unattended rollback or scheduled task is installed by default.
+
+A versioned local preference file defaults both services off when missing or invalid. Existing installations therefore need the owner to start each desired service once after updating, which saves that service's preference. Browser Bridge is restored before Telegram; if automatic Bridge startup temporarily fails, the saved enabled preference is retained for the next Ryze start. No extra OpenCode or FreeLLMAPI startup work was added.
+
+Sandbox validation after the migration fix: focused watchdog/preferences/API/migration tests passed; full Vitest passed 55 files / 270 tests; TypeScript check passed; local build passed with the existing non-fatal large-bundle warning; worker tests passed 9/9; watchdog Python tests and compilation passed; `git diff --check` passed. PowerShell is unavailable in the sandbox, so PowerShell parsing and all Windows runtime behavior remain unverified. The source ZIP's hashes, line endings, exclusions, ZIP integrity, and Windows-path audits are to be reported separately from Windows acceptance.
+
+One audit limitation is documented: incident rows are append-only and are written before Telegram enqueue. If enqueue fails, `notificationStatus=queued` can remain although delivery did not happen; that status records eligibility/attempt, not confirmed delivery. This does not affect the incident record or permit a second notice for a duplicate incident ID.
+
+Stage status is unchanged: Stage 1 **PARTIAL**; Stage 2 closed only for its approved signoff scope; Stage 3 **INCOMPLETE**; Stage 4 **design-only**. Target-Windows watchdog crash/recovery acceptance is pending the owner's run. See [`evidence/stage-3-wp5-watchdog-repository-implementation-2026-12-06.md`](evidence/stage-3-wp5-watchdog-repository-implementation-2026-12-06.md).

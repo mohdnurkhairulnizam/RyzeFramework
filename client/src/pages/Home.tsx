@@ -212,6 +212,7 @@ export default function Home() {
   const catalogAdapterReference = trpc.ryze.catalogAdapterReference.useQuery(undefined, { enabled: localBuild && isAuthenticated });
   const catalogAdapterProposals = trpc.ryze.catalogAdapterProposals.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
   const browserBridgeStatus = trpc.ryze.browserBridgeStatus.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 5000 });
+  const watchdogIncidents = trpc.ryze.watchdogIncidents.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
   const prepareBrowserBridge = trpc.ryze.prepareBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge is prepared. You can start it from this dashboard."); }, onError: error => toast.error(error.message) });
   const startBrowserBridge = trpc.ryze.startBrowserBridge.useMutation({
     onSuccess: async result => {
@@ -725,7 +726,7 @@ export default function Home() {
           deletingFile={deleteFile.isPending}
         />
       )}
-          {activeView === "settings" && (
+      {activeView === "settings" && (
             <SettingsView
           settings={settings}
           setSettings={setSettings}
@@ -815,8 +816,22 @@ export default function Home() {
           privateRestoreRunning={privateRestore.isPending}
         />
       )}
+      {activeView === "settings" && localBuild ? <WatchdogRecoveryPanel incidents={watchdogIncidents.data ?? []} /> : null}
       </div>
     </DashboardLayout>
+  );
+}
+
+function WatchdogRecoveryPanel({ incidents }: { incidents: Array<{ incidentId: string; serviceKey: string; state: string; attempt: number; probeStatus: string; installedRevision: string; notificationStatus: string; createdAt: Date | string }> }) {
+  return (
+    <section className="mt-4 rounded-[1.5rem] border border-amber-300/15 bg-amber-300/[0.035] p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-amber-100">Recovery history</h2>
+        <Badge className="border border-amber-300/20 bg-amber-300/10 text-amber-200">{incidents.length} recent</Badge>
+      </div>
+      <p className="mt-2 text-xs leading-5 text-slate-400">These records show what the local watchdog checked or restarted. “Rollback required” means Ryze stopped retrying and needs your review; it never rolls back files by itself.</p>
+      {incidents.length ? <div className="mt-3 space-y-2">{incidents.slice(0, 10).map(incident => <div key={incident.incidentId} className="rounded-lg border border-white/[0.07] bg-black/10 px-3 py-2 text-[11px] text-slate-300"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{incident.serviceKey.replaceAll("_", " ")}</strong><Badge className={incident.state === "rollback_required" ? "border border-rose-300/20 bg-rose-300/10 text-rose-200" : "border border-emerald-300/20 bg-emerald-300/10 text-emerald-200"}>{incident.state.replaceAll("_", " ")}</Badge></div><p className="mt-1 text-slate-400">Attempt {incident.attempt}/3 · check: {incident.probeStatus} · build: {incident.installedRevision} · {formatDate(incident.createdAt)}</p><p className="mt-1 text-slate-500">Telegram notice: {incident.notificationStatus.replaceAll("_", " ")}</p></div>)}</div> : <p className="mt-3 text-xs text-slate-500">No recovery incidents have been recorded.</p>}
+    </section>
   );
 }
 
@@ -1506,6 +1521,7 @@ function TelegramSettingsCard({
           <Button disabled={bridge?.phase !== "running"} onClick={pauseWorker} variant="outline" className="border-amber-300/20 text-amber-200 hover:bg-amber-300/10">Pause</Button>
           <Button disabled={bridge?.phase !== "paused"} onClick={resumeWorker} variant="outline" className="border-emerald-300/20 text-emerald-200 hover:bg-emerald-300/10">Resume</Button>
         </div>
+        <p className="mt-2 text-[10px] text-slate-500">After Ryze restarts, Telegram receiving is {bridge?.startOnRyzeStart ? "set to start automatically" : "set to stay off"} based on the last Start/Stop or Pause/Resume choice.</p>
         {(bridge?.phase === "awaiting_code" || bridge?.phase === "awaiting_2fa") ? <div className="mt-3 flex gap-2"><Input type={bridge.phase === "awaiting_2fa" ? "password" : "text"} value={loginValue} onChange={event => setLoginValue(event.target.value)} placeholder={bridge.phase === "awaiting_2fa" ? "Telegram two-step password" : "Telegram login code"} className="border-white/10 bg-black/20 text-slate-100" /><Button disabled={!loginValue} onClick={() => { (bridge.phase === "awaiting_2fa" ? submitTwoStepPassword : submitLoginCode)(loginValue); setLoginValue(""); }} className="bg-amber-400/15 text-amber-100 hover:bg-amber-400/25">Submit securely</Button></div> : null}
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -1560,7 +1576,7 @@ function BrowserBridgeAdapterCard({
 }: {
   reference?: { browserBridge?: { providerKey: string; origin: string; path: string; method: "POST"; authMode: "none"; setup: string; status: string } };
   proposals: any[];
-  browserBridgeStatus?: { prepared: boolean; running: boolean; supervised?: boolean; health?: string; directory: string; origin: string; path: string };
+  browserBridgeStatus?: { prepared: boolean; running: boolean; supervised?: boolean; health?: string; directory: string; origin: string; path: string; startOnRyzeStart: boolean };
   prepareBrowserBridge: () => void;
   preparingBrowserBridge: boolean;
   startBrowserBridge: () => void;
@@ -1618,7 +1634,7 @@ function BrowserBridgeAdapterCard({
           {browserBridgeStatus?.running ? <Button onClick={stopBrowserBridge} disabled={stoppingBrowserBridge} variant="outline" className="border-rose-300/20 text-rose-200 hover:bg-rose-300/10">{stoppingBrowserBridge ? "Stopping…" : "Stop Browser Bridge"}</Button> : null}
           <Button onClick={add} disabled={adding} variant="outline" className="border-cyan-300/20 text-cyan-100 hover:bg-cyan-300/10">{adding ? "Adding…" : "Add adapter proposal"}</Button>
         </div>
-        <p className="mt-2 text-[10px] text-slate-500">Status: {browserBridgeStatus?.running ? "running (health confirmed)" : browserBridgeStatus?.prepared ? `prepared, not running (${browserBridgeStatus?.health ?? "unchecked"})` : "not prepared"}{browserBridgeStatus?.running && browserBridgeStatus?.supervised === false ? " — started outside this Ryze session; use Stop to end it" : ""}</p>
+        <p className="mt-2 text-[10px] text-slate-500">Status: {browserBridgeStatus?.running ? "running (health confirmed)" : browserBridgeStatus?.prepared ? `prepared, not running (${browserBridgeStatus?.health ?? "unchecked"})` : "not prepared"}{browserBridgeStatus?.running && browserBridgeStatus?.supervised === false ? " — started outside this Ryze session; use Stop to end it" : ""}. After Ryze restarts, Browser Bridge is {browserBridgeStatus?.startOnRyzeStart ? "set to start automatically" : "set to stay off"} based on the last Start/Stop choice.</p>
       </div>
       <div className="mt-4 flex items-center justify-between gap-3">
         <p className="text-xs font-semibold text-slate-300">{showArchived ? "Archived proposals" : "Adapter proposals"}</p>
@@ -1799,7 +1815,7 @@ function SettingsView({
   importProfiles: (input: { serialized: string; passphrase: string }) => void;
   adapterReference?: any;
   adapterProposals: any[];
-  browserBridgeStatus?: { prepared: boolean; running: boolean; supervised?: boolean; health?: string; directory: string; origin: string; path: string };
+  browserBridgeStatus?: { prepared: boolean; running: boolean; supervised?: boolean; health?: string; directory: string; origin: string; path: string; startOnRyzeStart: boolean };
   prepareBrowserBridge: () => void;
   preparingBrowserBridge: boolean;
   startBrowserBridge: () => void;

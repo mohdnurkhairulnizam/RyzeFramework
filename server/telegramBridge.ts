@@ -4,6 +4,7 @@ import path from "node:path";
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { promisify } from "node:util";
 import { ENV } from "./_core/env";
+import { getRuntimeServicePreferences, setRuntimeServiceDesiredState } from "./runtimeServicePreferences";
 
 const execFileAsync = promisify(execFile);
 
@@ -17,6 +18,7 @@ type BridgeStatus = {
   configured: boolean;
   processRunning: boolean;
   updatedAt: string;
+  startOnRyzeStart: boolean;
 };
 
 type TelegramSetup = {
@@ -35,6 +37,7 @@ const state: { process: ChildProcessWithoutNullStreams | null; status: BridgeSta
     configured: false,
     processRunning: false,
     updatedAt: new Date().toISOString(),
+    startOnRyzeStart: false,
   },
 };
 
@@ -162,10 +165,12 @@ export async function getTelegramBridgeStatus(): Promise<BridgeStatus> {
   } catch {
     state.status.configured = false;
   }
-  return { ...state.status };
+  const preferences = await getRuntimeServicePreferences();
+  return { ...state.status, startOnRyzeStart: preferences.telegramWorker };
 }
 
 export async function configureTelegramBridge(input: TelegramSetup) {
+  await setRuntimeServiceDesiredState("telegramWorker", false);
   const result = await writeWorkerEnvironment(input);
   await ensurePythonEnvironment();
   setStatus("ready", "Telegram worker is configured. Start login from this dashboard.", { configured: true, workerId: result.workerId, phoneMasked: result.phoneMasked });
@@ -198,6 +203,13 @@ export async function startTelegramWorker() {
   const child = spawn(python, ["-u", workerEntryPath(), "run"], { cwd: process.cwd(), env: { ...process.env, ...env, PYTHONUNBUFFERED: "1", NO_PROXY: "127.0.0.1,localhost" }, stdio: "pipe", windowsHide: true });
   setStatus("running", "Telegram worker is running. Inbound messages are being monitored.", { configured: true });
   attachProcess(child, "run");
+  try {
+    await setRuntimeServiceDesiredState("telegramWorker", true);
+  } catch (error) {
+    child.kill();
+    setStatus("error", "Telegram receiving was stopped because its restart preference could not be saved.", { processRunning: false });
+    throw error;
+  }
   return getTelegramBridgeStatus();
 }
 export async function stopTelegramWorker() {
@@ -210,6 +222,7 @@ export async function stopTelegramWorker() {
     });
     state.process = null;
   }
+  await setRuntimeServiceDesiredState("telegramWorker", false);
   setStatus("stopped", "Telegram worker is stopped.");
   return getTelegramBridgeStatus();
 }
@@ -230,7 +243,14 @@ export async function removeTelegramBridgeSession() {
   return getTelegramBridgeStatus();
 }
 export async function markTelegramBridgePaused(paused: boolean) {
-  setStatus(paused ? "paused" : "running", paused ? "Telegram worker is paused; no inbound messages will be forwarded." : "Telegram worker is running. Inbound messages are being monitored.");
+  const receivingProcessLive = Boolean(state.process && !state.process.killed);
+  const shouldRestore = !paused && receivingProcessLive;
+  await setRuntimeServiceDesiredState("telegramWorker", shouldRestore);
+  setStatus(paused ? "paused" : shouldRestore ? "running" : "stopped", paused
+    ? "Telegram worker is paused; no inbound messages will be forwarded."
+    : shouldRestore
+      ? "Telegram worker is running. Inbound messages are being monitored."
+      : "Telegram worker is not running; start receiving to enable it.");
   return getTelegramBridgeStatus();
 }
 export async function sendTelegramBridgeInput(value: string) {

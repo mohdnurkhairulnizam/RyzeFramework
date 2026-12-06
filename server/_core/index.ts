@@ -16,6 +16,8 @@ import { ENV } from "./env";
 import { assertRuntimeConfiguration } from "../runtimeConfig";
 import { startFileRetentionSweeper } from "../fileRetention";
 import { initializeMemoryProviderRuntime } from "../memoryProviderRuntime";
+import { restorePreviouslyEnabledServices } from "../restoreRuntimeServices";
+import { registerWatchdogRoutes } from "../watchdogApi";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -104,6 +106,7 @@ async function startServer() {
   }
   registerStorageProxy(app);
   registerWorkerRoutes(app);
+  registerWatchdogRoutes(app);
   app.use(
     "/api/trpc",
     createExpressMiddleware({ router: appRouter, createContext }),
@@ -128,6 +131,7 @@ async function startServer() {
   server.on("close", () => { void closeDb(); });
   server.listen(port, ENV.localMode ? "127.0.0.1" : undefined, () => {
     console.log(`Server running on http://${ENV.localMode ? "127.0.0.1" : "localhost"}:${port}/`);
+    if (ENV.localMode) void restorePreviouslyEnabledServices();
   });
 }
 

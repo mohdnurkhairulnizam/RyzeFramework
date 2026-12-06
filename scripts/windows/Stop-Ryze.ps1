@@ -1,4 +1,14 @@
+[CmdletBinding()]
+param([switch]$WatchdogRestart)
+
 $ErrorActionPreference = 'Stop'
+if (-not $WatchdogRestart) {
+  $StopWatchdogCmd = Join-Path $PSScriptRoot 'Stop-Watchdog.cmd'
+  if (Test-Path -LiteralPath $StopWatchdogCmd -PathType Leaf) {
+    & $StopWatchdogCmd
+    if ($LASTEXITCODE -ne 0) { throw 'The Ryze watchdog could not be stopped cleanly; no Ryze services were intentionally stopped.' }
+  }
+}
 $DataRoot = Join-Path $env:LOCALAPPDATA 'RyzeFramework'
 $RyzePidFile = Join-Path $DataRoot 'ryze.pid'
 $OpenCodePidFile = Join-Path $DataRoot 'opencode.pid'

@@ -29,6 +29,7 @@ PREFIX = "RyzeFramework/"
 EXCLUDED_ENTRIES = {"RyzeFramework/.env.example", "RyzeFramework/.env.standalone"}
 REQUIRED_FILES = [
     "package.json",
+    "ryze-source-revision.txt",
     "browser_bridge.py",
     "Install-Ryze.cmd",
     "Start-Ryze.cmd",
@@ -79,6 +80,7 @@ def main() -> int:
                 if name in EXCLUDED_ENTRIES or name.lower().endswith(".zip"):
                     continue
                 target.writestr(info, source.read(name))
+            target.writestr(f"{PREFIX}ryze-source-revision.txt", f"{revision}\n")
 
     with zipfile.ZipFile(output) as archive:
         if archive.testzip() is not None:

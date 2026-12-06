@@ -1,7 +1,7 @@
 # Stage 3 WP-5 — Independent bounded watchdog: proposed authorization boundary
 
 **Date:** 6 December 2026
-**Status:** proposal only. No watchdog process, restart action, notification, or new persistence is implemented or authorized by this document.
+**Status:** owner-authorized bounded repository implementation; target-Windows acceptance is still pending. The owner also explicitly requested that each Ryze start/watchdog restart restore Telegram receiving and Browser Bridge according to their last saved enabled/disabled choice. This is an implementation authorization, not Windows acceptance or stage completion.
 **Context:** the bounded Browser Bridge slice now passes its owner-run Windows live check (`docs/evidence/browser-bridge-live-windows-2026-12-06.md`). Stage 1 remains PARTIAL, Stage 2 is closed only for its approved signoff scope, Stage 3 remains INCOMPLETE, and Stage 4 remains design-only.
 
 ## What exists today
@@ -50,6 +50,10 @@ No unrestricted HTTP, browsing, shell, credential handling, arbitrary process su
 
 Repository tests alone would not close the origin criteria; owner-run Windows evidence would still be required, and the stage would remain INCOMPLETE until every 3.8 criterion has its own evidence.
 
-## Authorization requested
+## Owner authorization and implementation note
 
-Approve exactly the nine numbered items above, or narrow them. Without that approval this document remains a review artifact and no watchdog code, migration, endpoint, or notification path will be added.
+The owner authorized exactly the nine numbered items above and added this requirement: whenever Ryze starts, including after a watchdog restart, restore Telegram receiving and the Ryze Browser Bridge according to their last saved enabled/disabled state. OpenCode and FreeLLMAPI already start through Ryze's normal startup and require no additional startup path.
+
+The implementation stores only the two desired-state booleans in a versioned local preference file. Missing, malformed, or unknown-version state fails closed to both off. This means an existing installation with no preference file must explicitly start the desired services once after updating; that owner action saves the choice. Automatic Browser Bridge restoration retains enabled intent after a failed startup attempt so a later Ryze start can retry. See `docs/evidence/stage-3-wp5-watchdog-repository-implementation-2026-12-06.md` for code and validation evidence.
+
+This authorization does not approve a Windows run as already completed, unattended rollback, broader monitoring, scheduled-task installation, or any stage-status change. Target-Windows crash/recovery acceptance remains pending owner execution.

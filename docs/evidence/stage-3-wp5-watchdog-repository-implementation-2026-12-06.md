@@ -1,0 +1,36 @@
+# Stage 3 WP-5 — Bounded watchdog repository implementation
+
+**Date:** 6 December 2026  
+**Branch:** `feature/durable-owner-continuation`  
+**Evidence class:** repository and sandbox only; no Windows acceptance
+
+## Authorized behavior implemented
+
+The owner authorized the bounded watchdog described in [`stage-3-wp5-watchdog-proposal-2026-12-06.md`](../stage-3-wp5-watchdog-proposal-2026-12-06.md), and added the requirement to restore Telegram receiving and Browser Bridge after every Ryze start/watchdog restart according to each service's saved enabled/disabled choice. OpenCode and FreeLLMAPI keep their existing normal Ryze startup behavior.
+
+The implementation adds:
+
+- A standard-library Python watchdog with fixed loopback health checks for Ryze, OpenCode, FreeLLMAPI, and Browser Bridge only when its saved owner preference is enabled. It uses a 3-second probe timeout, 30-second interval, three consecutive failures, at most three restart attempts, a five-minute cooldown, a single-instance OS lock, and at most 50 local incident JSON files.
+- Process identity checks against the recorded PID and expected process name/command line before the fixed restart path is invoked. Unverified process identity is recorded as denied; no unidentified process is killed. Recovery uses the fixed Ryze start/stop scripts or fixed Browser Bridge starter. `rollback_required` halts recovery and does not restore or change application files.
+- A versioned local `service-start-preferences.json` for Telegram and Browser Bridge. Missing, malformed, or unknown-version state defaults both services to off. The owner must start each desired service once after updating an installation with no preference file. An automatic Browser Bridge restore failure retains enabled intent for a later retry; a failed owner-initiated start clears it.
+- Ryze startup restoration after the HTTP listener is ready, Browser Bridge before Telegram receiving. Telegram restores only if configured. Stop-Ryze stops the watchdog before intentional shutdown; watchdog-initiated restarts use explicit switches to avoid recursion and self-termination.
+- An append-only SQLite incident table, a local-mode-only loopback and bearer-authenticated intake route, owner-scoped dashboard history, and a bounded Telegram notice routed only to the configured numeric permanent admin identity. No raw logs, keys, sessions, databases, page content, or external recipients are included.
+- A Windows source package builder that uses `git archive`, inserts the exact source revision marker, and audits the package's critical restore hashes, PowerShell CRLF, required files, exclusions, and Windows path rules.
+
+## Bounded consistency note
+
+Incident rows are append-only. The endpoint records the incident before asking the existing Telegram worker command queue to enqueue a notice, so duplicate incident submissions cannot create a second notice. If the queue call fails after the row is written, the stored `notificationStatus` may still read `queued`; this value means the worker was eligible at intake and a queue attempt was made, not that Telegram delivered the notice. Delivery is not represented as confirmed. This edge is retained rather than mutating/deleting the audit row; the watchdog itself also keeps its bounded local incident file if the endpoint fails.
+
+## Validation results
+
+Final sandbox validation passed: focused preference/Browser Bridge/watchdog API/migration tests, 24 tests across 4 files; full Vitest, 55 files / 270 tests; `pnpm run check`; `pnpm run build:local`; `pnpm run worker:test`, 9/9; watchdog Python tests, 15/15; Python bytecode compilation; and `git diff --check`. The local build retains the existing non-fatal large JavaScript chunk warning.
+
+PowerShell parsing is **not verified in this Linux sandbox** because PowerShell is not installed. Static package checks for CRLF and pinned restore-file hashes are not a substitute for parsing or running the scripts on Windows.
+
+## Acceptance boundary and owner instructions
+
+No target-Windows install, crash test, service restart, or Telegram delivery was executed in this environment. Windows acceptance is **PENDING OWNER EXECUTION**. Repository tests do not advance or close a blueprint stage.
+
+On an existing installation with no saved preference file, start Telegram receiving and/or Browser Bridge once from Ryze to save whichever services should be restored automatically. On future Ryze starts, each one is restored only if its own saved choice is enabled. The watchdog is started by the normal Ryze startup when Python 3.12 is available; it does not install a scheduled task by default.
+
+Stage disposition is unchanged: Stage 1 **PARTIAL**; Stage 2 closed only for its approved signoff scope; Stage 3 **INCOMPLETE**; Stage 4 **design-only**.

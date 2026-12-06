@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$WatchdogRestart)
 
 $ErrorActionPreference = 'Stop'
 $InstallDirectory = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -149,7 +149,7 @@ if (-not $ready) {
   $tail = if (Test-Path $stderr) { (Get-Content $stderr -Tail 30) -join "`n" } else { '' }
   throw "Ryze did not become ready. Review $stderr. $tail"
 }
-Start-Process 'http://127.0.0.1:3777/'
+if (-not $WatchdogRestart) { Start-Process 'http://127.0.0.1:3777/' }
 Write-Host "Ryze dashboard: http://127.0.0.1:$Port/"
 Write-Host "OpenCode API: http://127.0.0.1:$OpenCodePort/ (loopback only; authenticated)."
 if (Test-Path -LiteralPath $sidecarManifest -PathType Leaf) { Write-Host 'FreeLLMAPI sidecar: http://127.0.0.1:31415/ (loopback only; configure provider keys in its local dashboard).' }
@@ -159,3 +159,21 @@ if ([string]::IsNullOrWhiteSpace($freeLlmApiKey)) {
   Write-Host 'FreeLLMAPI key is configured; verify the gateway status in the dashboard.' -ForegroundColor Green
 }
 Write-Host "Logs: $Logs. Use Stop-Ryze.cmd when finished."
+if (-not $WatchdogRestart) {
+  $watchdogCmd = Join-Path $PSScriptRoot 'Start-Watchdog.cmd'
+  $pythonLauncher = Get-Command py.exe -ErrorAction SilentlyContinue
+  $python312Available = $false
+  if ($pythonLauncher) {
+    try {
+      $pythonVersion = & $pythonLauncher.Source -3.12 --version 2>$null
+      $python312Available = ($LASTEXITCODE -eq 0 -and "$pythonVersion" -match '^Python 3\.12\.')
+    } catch { $python312Available = $false }
+  }
+  if ((Test-Path -LiteralPath $watchdogCmd -PathType Leaf) -and $python312Available) {
+    try {
+      $watchdogArgs = '/d /c ""' + $watchdogCmd + '""'
+      Start-Process -FilePath (Get-Command cmd.exe).Source -ArgumentList $watchdogArgs -WorkingDirectory $InstallDirectory -WindowStyle Hidden | Out-Null
+      Write-Host 'The bounded local watchdog was started.'
+    } catch { Write-Warning 'Ryze is running, but the optional watchdog could not be started. Use Start-Watchdog.cmd after checking Python 3.12.' }
+  } else { Write-Host 'Python 3.12 was not found; the watchdog was not started.' -ForegroundColor Yellow }
+}

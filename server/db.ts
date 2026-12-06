@@ -19,6 +19,7 @@ import {
   ryzeApprovalRequests,
   ryzeWorkerCommands,
   ryzeWorkerEvents,
+  ryzeRecoveryIncidents,
   ryzeWorkers,
   ryzeTelegramAccounts,
   ryzeTelegramAccess,
@@ -1148,4 +1149,37 @@ export async function queueWorkerCommand(userId: number, workerId: string, comma
 export async function addWorkerEvent(userId: number, input: { workerId: string; level: "info" | "warning" | "error"; eventType: string; message: string }) {
   const db = await requireDb();
   await db.insert(ryzeWorkerEvents).values({ userId, workerId: input.workerId, level: input.level, eventType: input.eventType, message: input.message.slice(0, 2000) });
+}
+
+export async function recordRecoveryIncident(userId: number, input: {
+  incidentId: string;
+  serviceKey: "ryze" | "opencode" | "freellmapi" | "browser_bridge";
+  state: "recovered" | "restart_failed" | "restart_denied_unverified_pid" | "rollback_required";
+  attempt: number;
+  startedAt: string;
+  finishedAt: string;
+  probeStatus: string;
+  httpCode?: number | null;
+  pid?: number | null;
+  installedRevision: string;
+  diagnosticRef: string;
+  notificationStatus: "queued" | "not_configured" | "worker_unavailable" | "not_applicable";
+}) {
+  const db = await requireDb();
+  const result = await db.insert(ryzeRecoveryIncidents).values({
+    ...input,
+    httpCode: input.httpCode ?? null,
+    pid: input.pid ?? null,
+    createdAt: new Date(),
+    userId,
+  }).onConflictDoNothing({ target: ryzeRecoveryIncidents.incidentId }).returning();
+  return result[0] ?? null;
+}
+
+export async function listRecoveryIncidents(userId: number, limit = 50) {
+  const db = await requireDb();
+  return db.select().from(ryzeRecoveryIncidents)
+    .where(eq(ryzeRecoveryIncidents.userId, userId))
+    .orderBy(desc(ryzeRecoveryIncidents.createdAt))
+    .limit(Math.max(1, Math.min(50, Math.floor(limit))));
 }

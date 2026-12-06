@@ -3,6 +3,7 @@ import { access, copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promis
 import path from "node:path";
 import { promisify } from "node:util";
 import { BROWSER_BRIDGE_HEALTH_CONTRACT, BROWSER_BRIDGE_HEALTH_URL, BROWSER_BRIDGE_ORIGIN, BROWSER_BRIDGE_PATH } from "./browserBridgeAdapter";
+import { getRuntimeServicePreferences, setRuntimeServiceDesiredState } from "./runtimeServicePreferences";
 
 const execFileAsync = promisify(execFile);
 const bridgeDirectory = path.join(process.env.LOCALAPPDATA ?? path.join(process.cwd(), ".ryze-local"), "RyzeFramework", "browser-bridge");
@@ -27,6 +28,7 @@ export type BrowserBridgeStatus = {
   origin: string;
   path: string;
   checkedAt: string;
+  startOnRyzeStart: boolean;
 };
 
 export type BrowserBridgeStartResult = { running: boolean; started: boolean; origin: string; health: BrowserBridgeHealthDetail };
@@ -176,7 +178,7 @@ export function createBrowserBridgeService(overrides: Partial<BrowserBridgeServi
   async function status(): Promise<BrowserBridgeStatus> {
     let prepared = false;
     try { await access(bridgeScript); prepared = true; } catch { /* not prepared */ }
-    const health = await deps.probe();
+    const [health, preferences] = await Promise.all([deps.probe(), getRuntimeServicePreferences()]);
     return {
       prepared,
       running: health.healthy,
@@ -186,6 +188,7 @@ export function createBrowserBridgeService(overrides: Partial<BrowserBridgeServi
       origin: BROWSER_BRIDGE_ORIGIN,
       path: BROWSER_BRIDGE_PATH,
       checkedAt: new Date().toISOString(),
+      startOnRyzeStart: preferences.browserBridge,
     };
   }
 
@@ -244,6 +247,21 @@ export function createBrowserBridgeService(overrides: Partial<BrowserBridgeServi
 const defaultService = createBrowserBridgeService();
 
 export const prepareBrowserBridge = () => defaultService.prepare();
-export const startBrowserBridge = () => defaultService.start();
-export const stopBrowserBridge = () => defaultService.stop();
+export const startBrowserBridge = async (options: { preserveIntentOnFailure?: boolean } = {}) => {
+  await setRuntimeServiceDesiredState("browserBridge", true);
+  try {
+    const result = await defaultService.start();
+    if (!result.running && !options.preserveIntentOnFailure) await setRuntimeServiceDesiredState("browserBridge", false);
+    return result;
+  } catch (error) {
+    if (!options.preserveIntentOnFailure) await setRuntimeServiceDesiredState("browserBridge", false).catch(() => undefined);
+    throw error;
+  }
+};
+export const stopBrowserBridge = async () => {
+  await setRuntimeServiceDesiredState("browserBridge", false);
+  const result = await defaultService.stop();
+  if (result.running) await setRuntimeServiceDesiredState("browserBridge", true);
+  return result;
+};
 export const browserBridgeStatus = () => defaultService.status();
