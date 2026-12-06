@@ -21,7 +21,7 @@ vi.mock("./routers/ryze", async (importOriginal) => {
 });
 
 const db = await import("./db");
-const { registerWorkerRoutes, requestBrowserVerificationHandoff } = await import("./workerApi");
+const { registerWorkerRoutes, requestGitHubBrowserExecution } = await import("./workerApi");
 
 let server: Server;
 let baseUrl = "";
@@ -54,7 +54,22 @@ describe("durable browser-verification continuation", () => {
   it("persists the handoff, rejects a foreign sender, and resumes once for the owner", async () => {
     const session = await db.ensureSession(ownerId);
     const task = await db.createTask(ownerId, session.id, "Manage the authorized GitHub repository", "safe_analysis");
-    const handoff = await requestBrowserVerificationHandoff({
+    const writeTask = await db.createTask(ownerId, session.id, "Push the authorized GitHub branch", "safe_analysis");
+    const gatedWrite = await requestGitHubBrowserExecution({
+      userId: ownerId,
+      taskId: writeTask.id,
+      sessionId: session.id,
+      workerId: "primary",
+      chatId: "12345",
+      senderId: "12345",
+      sourceMessageId: "6999",
+      operation: { owner: "mohdnurkhairulnizam", repo: "RyzeFramework", operation: "push_branch", branch: "feature/test" },
+    });
+    expect(gatedWrite.status).toBe("waiting_for_owner_approval");
+    expect(gatedWrite.approval?.status).toBe("pending");
+    expect(gatedWrite.handoff).toBeNull();
+
+    const execution = await requestGitHubBrowserExecution({
       userId: ownerId,
       taskId: task.id,
       sessionId: session.id,
@@ -62,15 +77,17 @@ describe("durable browser-verification continuation", () => {
       chatId: "12345",
       senderId: "12345",
       sourceMessageId: "7000",
-      checkpoint: "github-browser-consent",
-      ownerPrompt: "Open the authorized GitHub browser flow and complete the owner verification.",
+      operation: { owner: "mohdnurkhairulnizam", repo: "RyzeFramework", operation: "inspect_repository" },
     });
+    expect(execution.plan.risk).toBe("read_only");
+    expect(execution.approval).toBeNull();
+    const handoff = execution.handoff;
     expect(handoff.continuation.status).toBe("waiting_for_owner");
     expect(handoff.replyQueued).toBe(true);
 
     const database = await db.getDb();
-    const [stored] = await database.select().from(ryzeOwnerContinuations).where(eq(ryzeOwnerContinuations.id, handoff.continuation.id));
-    expect(stored).toMatchObject({ status: "waiting_for_owner", chatId: "12345", senderId: "12345", checkpoint: "github-browser-consent" });
+    const [stored] = await database.select().from(ryzeOwnerContinuations).where(eq(ryzeOwnerContinuations.id, (handoff.continuation as { id: string }).id));
+    expect(stored).toMatchObject({ status: "waiting_for_owner", chatId: "12345", senderId: "12345", checkpoint: "github:inspect_repository" });
     expect(stored!.ownerPrompt).not.toMatch(/password|token|captcha|secret/i);
 
     const foreign = await fetch(`${baseUrl}/api/worker/v1/inbound`, {

@@ -42,6 +42,8 @@ import { telegramAcknowledgementSchema, validateFileMetadata, validateGeneratedA
 import { deleteUserFile } from "./fileRetention";
 import { FILE_RETENTION_MS } from "../shared/fileRetention";
 import { browserVerificationHandoff, isOwnerResumeSignal } from "./ownerContinuation";
+import { ownerAuthorization } from "./ownerAuthorization";
+import { GitHubBrowserExecutorAdapter } from "./githubBrowserExecutor";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ANALYSIS_BYTES = 64 * 1024;
@@ -121,7 +123,7 @@ async function ownerId() {
   if (!ENV.workerOwnerOpenId) throw new Error("Worker owner is not configured.");
   const user = await getUserByOpenId(ENV.workerOwnerOpenId);
   if (!user) throw new Error("Worker owner is not registered.");
-  return user.id;
+  return ownerAuthorization(user.id, "telegram_bridge").userId;
 }
 
 function parsePayload(payload: unknown) {
@@ -310,6 +312,11 @@ export async function requestBrowserVerificationHandoff(input: {
   const prompt = `${handoff.ownerPrompt} After you finish in the browser, reply exactly: verification complete.`;
   const replyQueued = await queueTextReply(input.userId, { workerId: input.workerId, chatId: input.chatId, senderId: input.senderId, messageId: input.sourceMessageId }, `Ryze: ${prompt}`, input.taskId, "continuation-owner-handoff");
   return { continuation, replyQueued };
+}
+
+export async function requestGitHubBrowserExecution(input: Parameters<GitHubBrowserExecutorAdapter["requestExecution"]>[0]) {
+  const adapter = new GitHubBrowserExecutorAdapter(requestBrowserVerificationHandoff);
+  return adapter.requestExecution(input);
 }
 
 async function queueTelegramFile(userId: number, input: { workerId: string; chatId: string; senderId: string; messageId: string }, fileId: string, taskId?: string, caption = "Here is the file you requested.") {

@@ -72,6 +72,8 @@ import { runProviderFaultSelfTest } from "../providerFaultSelfTest";
 import { ENV } from "../_core/env";
 import { protectedProcedure, router } from "../_core/trpc";
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
+import { ownerAuthorization } from "../ownerAuthorization";
+import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
 import {
   configureTelegramBridge,
   getTelegramBridgeStatus,
@@ -383,6 +385,19 @@ export const ryzeRouter = router({
       return { id: input.id, status: input.decision };
     }),
   integrationStatus: protectedProcedure.query(() => getIntegrationStatus()),
+  githubBrowserPlan: protectedProcedure
+    .input(z.object({
+      owner: z.string().trim().regex(/^[A-Za-z0-9_.-]{1,100}$/),
+      repo: z.string().trim().regex(/^[A-Za-z0-9_.-]{1,100}$/),
+      operation: z.enum(["inspect_repository", "create_branch", "push_branch", "open_pull_request", "merge_pull_request", "create_release"]),
+      branch: z.string().trim().regex(/^[A-Za-z0-9._/-]{1,160}$/).optional(),
+      baseBranch: z.string().trim().regex(/^[A-Za-z0-9._/-]{1,160}$/).optional(),
+      releaseTag: z.string().trim().regex(/^v?[0-9A-Za-z][0-9A-Za-z._-]{0,80}$/).optional(),
+    }))
+    .mutation(({ ctx, input }) => {
+      const owner = ownerAuthorization(ctx.user.id, "dashboard");
+      return { authorization: owner, plan: planGitHubBrowserOperation(input) };
+    }),
   configureFreeLlmApi: protectedProcedure
     .input(z.object({
       baseUrl: z.string().trim().min(1).max(512),
@@ -512,17 +527,18 @@ export const ryzeRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const session = await ensureSession(ctx.user.id, input.sessionId);
-      const teaching = await handleConversationalTeaching(ctx.user.id, session.id, input.prompt);
+      const owner = ownerAuthorization(ctx.user.id, "dashboard");
+      const session = await ensureSession(owner.userId, input.sessionId);
+      const teaching = await handleConversationalTeaching(owner.userId, session.id, input.prompt);
       if (teaching.handled) {
-        const task = await createTask(ctx.user.id, session.id, input.prompt, "owner_correction");
-        await updateTask(ctx.user.id, task.id, { status: "COMPLETED", summary: teaching.summary, completedSteps: 1, completedAt: new Date() });
-        await addTaskLog(ctx.user.id, task.id, "ryze", teaching.kind === "rejected" ? "warning" : "success", teaching.summary);
+        const task = await createTask(owner.userId, session.id, input.prompt, "owner_correction");
+        await updateTask(owner.userId, task.id, { status: "COMPLETED", summary: teaching.summary, completedSteps: 1, completedAt: new Date() });
+        await addTaskLog(owner.userId, task.id, "ryze", teaching.kind === "rejected" ? "warning" : "success", teaching.summary);
         return { taskId: task.id, mode: "teaching" as const, success: teaching.kind !== "rejected", teaching };
       }
       const action = determineDemoAction(input.prompt);
       const task = await createTask(
-        ctx.user.id,
+        owner.userId,
         session.id,
         input.prompt,
         action
@@ -541,8 +557,8 @@ export const ryzeRouter = router({
         Boolean(ENV.freeLlmApiKey) &&
         action === "safe_analysis";
       const chatResult = useOpenCode
-        ? await runOpenCodeChat(ctx.user.id, session.id, task)
-        : (await runSafeDemo(ctx.user.id, { ...task, action })).success;
+        ? await runOpenCodeChat(owner.userId, session.id, task)
+        : (await runSafeDemo(owner.userId, { ...task, action })).success;
       return {
         taskId: task.id,
         mode: useOpenCode ? ("opencode" as const) : ("demo" as const),
