@@ -1,0 +1,117 @@
+import { execFileSync } from "node:child_process";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { describe, expect, it } from "vitest";
+
+describe("managed Windows OpenCode configuration", () => {
+  it("surfaces the fixed Browser Bridge tool and keeps it behind the named permission", async () => {
+    const tempRoot = mkdtempSync(
+      path.join(os.tmpdir(), "ryze-opencode-config-")
+    );
+    const installDir = path.join(tempRoot, "install");
+    const localAppData = path.join(tempRoot, "local-app-data");
+    mkdirSync(installDir, { recursive: true });
+    writeFileSync(
+      path.join(installDir, ".env"),
+      "RYZE_FREELLMAPI_BASE_URL=\nRYZE_FREELLMAPI_API_KEY=\nRYZE_FREELLMAPI_MODEL=\n",
+      "utf8"
+    );
+
+    try {
+      execFileSync(
+        process.execPath,
+        [path.resolve("scripts/windows/ensure-opencode-config.mjs")],
+        {
+          cwd: installDir,
+          env: { ...process.env, LOCALAPPDATA: localAppData },
+          stdio: "pipe",
+        }
+      );
+
+      const dataRoot = path.join(localAppData, "RyzeFramework");
+      const config = JSON.parse(
+        readFileSync(
+          path.join(dataRoot, "opencode-workspace", "opencode.json"),
+          "utf8"
+        )
+      ) as {
+        permissions: Array<{
+          action: string;
+          resource: string;
+          effect: string;
+        }>;
+      };
+      const pluginPath = path.join(
+        dataRoot,
+        "opencode-tool-plugin",
+        "index.mjs"
+      );
+      const pluginModule = await import(
+        `${pathToFileURL(pluginPath).href}?test=${Date.now()}`
+      );
+      const tools: Array<{
+        name: string;
+        input: Record<string, unknown>;
+        description: string;
+      }> = [];
+      await pluginModule.default.setup({
+        tool: {
+          transform: async (
+            register: (editor: {
+              add: (tool: (typeof tools)[number]) => void;
+            }) => void
+          ) => {
+            register({ add: tool => tools.push(tool) });
+          },
+        },
+      });
+
+      expect(tools.map(tool => tool.name)).toEqual([
+        "ryze_read_memory",
+        "ryze_list_files",
+        "ryze_generate_note",
+        "ryze_search_public_api_catalog",
+        "ryze_get_weather",
+        "ryze_browser_bridge_browse",
+        "ryze_prepare_catalog_adapter_proposal",
+        "ryze_simulate_controlled_script",
+      ]);
+      expect(
+        tools.find(tool => tool.name === "ryze_browser_bridge_browse")
+      ).toMatchObject({
+        input: {
+          type: "object",
+          properties: {
+            url: { type: "string", minLength: 1, maxLength: 2048 },
+          },
+          required: ["url"],
+          additionalProperties: false,
+        },
+      });
+      expect(
+        tools.find(tool => tool.name === "ryze_browser_bridge_browse")
+          ?.description
+      ).toContain("fixed local POST /browse endpoint");
+      expect(config.permissions).toContainEqual({
+        action: "ryze_browser_bridge_browse",
+        resource: "*",
+        effect: "allow",
+      });
+      expect(config.permissions[0]).toEqual({
+        action: "*",
+        resource: "*",
+        effect: "deny",
+      });
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+});

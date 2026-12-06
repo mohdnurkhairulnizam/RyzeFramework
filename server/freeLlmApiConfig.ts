@@ -43,24 +43,26 @@ function replaceEnvValue(contents: string, name: string, value: string) {
     : `${contents}${contents.endsWith("\n") ? "" : "\n"}${entry}\n`;
 }
 
+export const managedOpenCodeToolPermissions = [
+  { action: "*", resource: "*", effect: "deny" },
+  { action: "ryze_read_memory", resource: "*", effect: "allow" },
+  { action: "ryze_list_files", resource: "*", effect: "allow" },
+  { action: "ryze_generate_note", resource: "*", effect: "allow" },
+  { action: "ryze_search_public_api_catalog", resource: "*", effect: "allow" },
+  { action: "ryze_get_weather", resource: "*", effect: "allow" },
+  { action: "ryze_browser_bridge_browse", resource: "*", effect: "allow" },
+  { action: "ryze_prepare_catalog_adapter_proposal", resource: "*", effect: "allow" },
+  { action: "ryze_simulate_controlled_script", resource: "*", effect: "allow" },
+];
+
 function writeManagedOpenCodeConfig(model: string, baseUrl: string) {
   const workspace = path.join(ENV.localDataDir, "opencode-workspace");
   mkdirSync(workspace, { recursive: true });
   const pluginDir = path.join(ENV.localDataDir, "opencode-tool-plugin");
-  const toolPermissions = [
-    { action: "*", resource: "*", effect: "deny" },
-    { action: "ryze_read_memory", resource: "*", effect: "allow" },
-    { action: "ryze_list_files", resource: "*", effect: "allow" },
-    { action: "ryze_generate_note", resource: "*", effect: "allow" },
-    { action: "ryze_search_public_api_catalog", resource: "*", effect: "allow" },
-    { action: "ryze_get_weather", resource: "*", effect: "allow" },
-    { action: "ryze_prepare_catalog_adapter_proposal", resource: "*", effect: "allow" },
-    { action: "ryze_simulate_controlled_script", resource: "*", effect: "allow" },
-  ];
   const config = {
     $schema: "https://opencode.ai/config.json",
     default_agent: "ryze-agent",
-    permissions: toolPermissions,
+    permissions: managedOpenCodeToolPermissions,
     plugins: [pluginDir],
     ...(model ? { model: "freellmapi/selected" } : {}),
     providers: {
@@ -74,11 +76,11 @@ function writeManagedOpenCodeConfig(model: string, baseUrl: string) {
     },
     agents: {
       "ryze-agent": {
-        description: "Owner-scoped Ryze agent with seven bounded tools, including one approved weather provider adapter, governed catalog-adapter proposal preparation, and an owner-approved controlled-script simulation; infer the required workflow from ordinary user requests and keep provider execution governed.",
+        description: "Owner-scoped Ryze agent with eight bounded tools, including one approved weather provider adapter, the fixed owner-approved Browser Bridge capability, governed catalog-adapter proposal preparation, and an owner-approved controlled-script simulation; infer the required workflow from ordinary user requests and keep provider execution governed.",
         mode: "primary",
         ...(model ? { model: "freellmapi/selected" } : {}),
         system: "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.",
-        permissions: toolPermissions,
+        permissions: managedOpenCodeToolPermissions,
       },
     },
   };

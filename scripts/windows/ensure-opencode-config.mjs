@@ -102,6 +102,13 @@ export default {
         execute: (input, context) => callRyze("ryze_get_weather", input, context),
       });
       editor.add({
+        name: "ryze_browser_bridge_browse",
+        description: "Read one public HTTPS page through the owner-approved fixed Ryze Browser Bridge. The server requires the persisted adapter to be active and sends only the bounded request to the fixed local POST /browse endpoint; this is not generic browsing or HTTP.",
+        input: { type: "object", properties: { url: { type: "string", minLength: 1, maxLength: 2048 } }, required: ["url"], additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_bridge_browse", input, context),
+      });
+      editor.add({
         name: "ryze_prepare_catalog_adapter_proposal",
         description: "Prepare a bounded provider-adapter proposal from one catalog match. This only validates a fixed boundary and returns an owner-review proposal; it never executes code, calls a provider, reads credentials, or promotes an adapter.",
         input: { type: "object", properties: { catalogQuery: { type: "string", minLength: 2, maxLength: 160 }, providerKey: { type: "string", maxLength: 80 }, revision: { type: "string", maxLength: 64 }, rollbackRevision: { type: "string", maxLength: 64 }, allowedOrigins: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", maxLength: 160 } }, allowedPaths: { type: "array", minItems: 1, maxItems: 8, items: { type: "string", maxLength: 180 } }, method: { type: "string", enum: ["GET", "POST"] }, authMode: { type: "string", enum: ["none", "configured-secret-reference"] }, inputContract: { type: "object" }, outputContract: { type: "object" }, timeoutMs: { type: "integer", minimum: 250, maximum: 15000 }, maxResponseBytes: { type: "integer", minimum: 1024, maximum: 262144 }, recipeKey: { type: "string", maxLength: 100 } }, required: ["catalogQuery", "providerKey", "revision", "rollbackRevision", "allowedOrigins", "allowedPaths", "method", "authMode", "inputContract", "outputContract", "timeoutMs", "maxResponseBytes"], additionalProperties: false },
@@ -132,6 +139,7 @@ const toolPermissions = [
   { action: "ryze_generate_note", resource: "*", effect: "allow" },
   { action: "ryze_search_public_api_catalog", resource: "*", effect: "allow" },
   { action: "ryze_get_weather", resource: "*", effect: "allow" },
+  { action: "ryze_browser_bridge_browse", resource: "*", effect: "allow" },
   { action: "ryze_prepare_catalog_adapter_proposal", resource: "*", effect: "allow" },
   { action: "ryze_simulate_controlled_script", resource: "*", effect: "allow" },
 ];
@@ -155,7 +163,7 @@ const config = {
   } : {},
   agents: {
     "ryze-agent": {
-      description: "Owner-scoped Ryze agent with seven bounded tools, including one approved weather provider adapter, governed catalog-adapter proposal preparation, and an owner-approved controlled-script simulation; infer the required workflow from ordinary user requests and keep provider execution governed.",
+      description: "Owner-scoped Ryze agent with eight bounded tools, including one approved weather provider adapter, the fixed owner-approved Browser Bridge capability, governed catalog-adapter proposal preparation, and an owner-approved controlled-script simulation; infer the required workflow from ordinary user requests and keep provider execution governed.",
       mode: "primary",
       ...(selectedModel ? { model: "freellmapi/selected" } : {}),
       system: "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.",
