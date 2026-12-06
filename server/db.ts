@@ -1,8 +1,9 @@
-import { and, desc, eq, like, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { nanoid } from "nanoid";
 import {
   ryzeFiles,
@@ -10,18 +11,36 @@ import {
   ryzeOpenCodeSessions,
   ryzeSessions,
   ryzeSettings,
+  ryzeFreeLlmApiProfiles,
   ryzeSkills,
   ryzeTaskLogs,
   ryzeTasks,
+  ryzeApprovalRequests,
   ryzeWorkerCommands,
   ryzeWorkerEvents,
   ryzeWorkers,
+  ryzeTelegramAccounts,
+  ryzeTelegramAccess,
+  ryzeTelegramLogs,
+  ryzeIdentityProfiles,
+  ryzeIdentityRevisions,
+  ryzeSystemMemory,
+  ryzeMemoryProjectionOutbox,
+  ryzeSkillRegistryRevisions,
   type User,
   users,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 import { buildPortableExport } from "./ryzeExport";
 import { filterOwnedRecords, requireOwnedRecord } from "./ryzeOwnership";
+import {
+  PRODUCTION_FILE_RETENTION_POLICY,
+  type FileRetentionPolicy,
+} from "../shared/fileRetention";
+import { ensureStage2SchemaCompatibility } from "./stage2SchemaCompatibility";
+import { redactSkillRegistryRevision, type SkillRegistryRevision } from "./skillRegistry";
+import { encryptProfileExport, decryptProfileExport, encryptStoredApiKey, maskApiKey, profileView, decryptProfileSecret, validateProfileInput } from "./freeLlmApiProfiles";
+import { approvalArgumentKeys } from "./approvalRequests";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _sqlite: Database.Database | null = null;
@@ -36,6 +55,7 @@ export async function getDb() {
     _db = drizzle(_sqlite);
     const { migrate } = await import("drizzle-orm/better-sqlite3/migrator");
     migrate(_db, { migrationsFolder: path.resolve(process.cwd(), "drizzle/sqlite") });
+    ensureStage2SchemaCompatibility(_sqlite);
   }
   return _db;
 }
@@ -97,6 +117,243 @@ export async function ensureSettings(userId: number) {
   return rows[0]!;
 }
 
+export async function createApprovalRequest(input: {
+  userId: number;
+  sessionId: string;
+  toolName: string;
+  risk: string;
+  inputDigest: string;
+  input: unknown;
+}) {
+  const db = await requireDb();
+  const [existing] = await db.select().from(ryzeApprovalRequests).where(and(
+    eq(ryzeApprovalRequests.userId, input.userId),
+    eq(ryzeApprovalRequests.sessionId, input.sessionId),
+    eq(ryzeApprovalRequests.toolName, input.toolName),
+    eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    eq(ryzeApprovalRequests.status, "pending"),
+  )).orderBy(desc(ryzeApprovalRequests.requestedAt)).limit(1);
+  if (existing) return existing;
+  const id = `approval_${nanoid(16)}`;
+  const [row] = await db.insert(ryzeApprovalRequests).values({
+    id,
+    userId: input.userId,
+    sessionId: input.sessionId,
+    toolName: input.toolName,
+    risk: input.risk,
+    inputDigest: input.inputDigest,
+    argumentKeys: JSON.stringify(approvalArgumentKeys(input.input)),
+  }).returning();
+  return row!;
+}
+
+export async function listPendingApprovalRequests(userId: number) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeApprovalRequests)
+    .where(and(eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending")))
+    .orderBy(desc(ryzeApprovalRequests.requestedAt));
+  return rows.map(row => ({ ...row, argumentKeys: JSON.parse(row.argumentKeys) as string[] }));
+}
+
+export async function resolveApprovalRequest(userId: number, id: string, status: "approved" | "denied", resolutionRef: string) {
+  const db = await requireDb();
+  const result = await db.update(ryzeApprovalRequests).set({ status, resolvedAt: new Date(), resolutionRef })
+    .where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending")));
+  return result.changes > 0;
+}
+
+export async function consumeApprovedApprovalRequest(input: { userId: number; sessionId: string; toolName: string; inputDigest: string }) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeApprovalRequests).where(and(
+    eq(ryzeApprovalRequests.userId, input.userId),
+    eq(ryzeApprovalRequests.sessionId, input.sessionId),
+    eq(ryzeApprovalRequests.toolName, input.toolName),
+    eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    eq(ryzeApprovalRequests.status, "approved"),
+  )).orderBy(desc(ryzeApprovalRequests.resolvedAt)).limit(1);
+  if (!row) return null;
+  const result = await db.update(ryzeApprovalRequests).set({ status: "consumed" }).where(and(eq(ryzeApprovalRequests.id, row.id), eq(ryzeApprovalRequests.status, "approved")));
+  return result.changes > 0 ? row : null;
+}
+
+export async function listFreeLlmApiProfiles(userId: number) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeFreeLlmApiProfiles).where(eq(ryzeFreeLlmApiProfiles.userId, userId)).orderBy(asc(ryzeFreeLlmApiProfiles.createdAt));
+  return rows.map(profileView);
+}
+
+export async function saveFreeLlmApiProfile(userId: number, input: { id?: string; label: string; baseUrl: string; model: string; apiKey: string; selected?: boolean }) {
+  const db = await requireDb();
+  const normalized = validateProfileInput(input);
+  const id = input.id ?? `freellmapi_${nanoid(16)}`;
+  const values = { id, userId, label: normalized.label, baseUrl: normalized.baseUrl, model: normalized.model, encryptedApiKey: encryptStoredApiKey(normalized.apiKey), apiKeyMask: maskApiKey(normalized.apiKey), selected: Boolean(input.selected), updatedAt: new Date() };
+  db.transaction(tx => {
+    if (input.selected) tx.update(ryzeFreeLlmApiProfiles).set({ selected: false, updatedAt: new Date() }).where(eq(ryzeFreeLlmApiProfiles.userId, userId)).run();
+    tx.insert(ryzeFreeLlmApiProfiles).values({ ...values, createdAt: new Date() }).onConflictDoUpdate({ target: ryzeFreeLlmApiProfiles.id, set: { label: values.label, baseUrl: values.baseUrl, model: values.model, encryptedApiKey: values.encryptedApiKey, apiKeyMask: values.apiKeyMask, selected: values.selected, updatedAt: values.updatedAt } }).run();
+  });
+  const [row] = await db.select().from(ryzeFreeLlmApiProfiles).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id))).limit(1);
+  return row ? profileView(row) : null;
+}
+
+export async function selectFreeLlmApiProfile(userId: number, id: string) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeFreeLlmApiProfiles).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id))).limit(1);
+  if (!row) throw new Error("FreeLLMAPI profile not found.");
+  db.transaction(tx => {
+    tx.update(ryzeFreeLlmApiProfiles).set({ selected: false, updatedAt: new Date() }).where(eq(ryzeFreeLlmApiProfiles.userId, userId)).run();
+    tx.update(ryzeFreeLlmApiProfiles).set({ selected: true, updatedAt: new Date() }).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id))).run();
+  });
+  return { ...profileView(row), apiKey: decryptProfileSecret(row.encryptedApiKey) };
+}
+
+export async function deleteFreeLlmApiProfile(userId: number, id: string) {
+  const db = await requireDb();
+  const result = await db.delete(ryzeFreeLlmApiProfiles).where(and(eq(ryzeFreeLlmApiProfiles.userId, userId), eq(ryzeFreeLlmApiProfiles.id, id)));
+  return result.changes > 0;
+}
+
+export async function exportFreeLlmApiProfiles(userId: number, passphrase: string) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeFreeLlmApiProfiles).where(eq(ryzeFreeLlmApiProfiles.userId, userId));
+  return encryptProfileExport(rows, passphrase);
+}
+
+export async function importFreeLlmApiProfiles(userId: number, serialized: string, passphrase: string) {
+  const payload = decryptProfileExport(serialized, passphrase);
+  let imported = 0;
+  for (const profile of payload.profiles) {
+    if (!profile || typeof profile.label !== "string" || typeof profile.baseUrl !== "string" || typeof profile.model !== "string" || typeof profile.apiKey !== "string" || profile.apiKey.length < 8) throw new Error("The export contains an invalid provider profile.");
+    await saveFreeLlmApiProfile(userId, { label: profile.label, baseUrl: profile.baseUrl, model: profile.model, apiKey: profile.apiKey, selected: Boolean(profile.selected) });
+    imported++;
+  }
+  return { imported, profiles: await listFreeLlmApiProfiles(userId) };
+}
+
+function hashTelegramCode(code: string) {
+  return crypto.createHash("sha256").update(code).digest("hex");
+}
+
+function safeTelegramEqual(left: string, right: string) {
+  const a = Buffer.from(left); const b = Buffer.from(right);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export function isTemporaryAuthorizationActive(expiresAt: Date | null | undefined, now = Date.now()) {
+  return Boolean(expiresAt && expiresAt.getTime() > now);
+}
+
+export async function getTelegramControl(userId: number) {
+  const db = await requireDb();
+  await db.insert(ryzeTelegramAccess).values({ userId }).onConflictDoNothing();
+  const [account] = await db.select().from(ryzeTelegramAccounts).where(eq(ryzeTelegramAccounts.userId, userId)).limit(1);
+  const [access] = await db.select().from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
+  const logs = await db.select().from(ryzeTelegramLogs).where(eq(ryzeTelegramLogs.userId, userId)).orderBy(desc(ryzeTelegramLogs.createdAt)).limit(100);
+  return { account: account ?? null, access: access ?? null, logs };
+}
+
+export async function saveTelegramAccount(userId: number, input: { label: string; phoneMasked: string; telegramUserId?: string; status?: "configured" | "authorized" | "paused" | "removed" }) {
+  const db = await requireDb();
+  const existing = await db.select({ id: ryzeTelegramAccounts.id }).from(ryzeTelegramAccounts).where(eq(ryzeTelegramAccounts.userId, userId)).limit(1);
+  if (existing[0]) await db.update(ryzeTelegramAccounts).set({ ...input, updatedAt: new Date() }).where(and(eq(ryzeTelegramAccounts.id, existing[0].id), eq(ryzeTelegramAccounts.userId, userId)));
+  else await db.insert(ryzeTelegramAccounts).values({ userId, label: input.label, phoneMasked: input.phoneMasked, telegramUserId: input.telegramUserId ?? null, status: input.status ?? "configured" });
+  const [account] = await db.select().from(ryzeTelegramAccounts).where(eq(ryzeTelegramAccounts.userId, userId)).limit(1);
+  return account!;
+}
+
+export async function removeTelegramAccount(userId: number) {
+  const db = await requireDb();
+  await db.update(ryzeTelegramAccounts).set({ status: "removed", updatedAt: new Date() }).where(eq(ryzeTelegramAccounts.userId, userId));
+  await db.update(ryzeTelegramAccess).set({ temporaryTelegramUserId: null, temporaryExpiresAt: null, secretCodeHash: null, secretCodeExpiresAt: null, permanentSecretCodeHash: null, updatedAt: new Date() }).where(eq(ryzeTelegramAccess.userId, userId));
+  return getTelegramControl(userId);
+}
+
+export async function setTelegramAdminIdentity(userId: number, identity: string) {
+  const db = await requireDb();
+  const normalized = identity.trim();
+  const values = normalized.startsWith("@") ? { adminTelegramUserId: null, adminTelegramUsername: normalized.slice(1).toLowerCase() } : { adminTelegramUserId: normalized, adminTelegramUsername: null };
+  await db.insert(ryzeTelegramAccess).values({ userId, ...values }).onConflictDoUpdate({ target: ryzeTelegramAccess.userId, set: { ...values, updatedAt: new Date() } });
+  return getTelegramControl(userId);
+}
+
+export async function setTelegramPermanentCode(userId: number, code: string) {
+  const db = await requireDb();
+  await db.insert(ryzeTelegramAccess).values({ userId, permanentSecretCodeHash: hashTelegramCode(code.trim()) }).onConflictDoUpdate({ target: ryzeTelegramAccess.userId, set: { permanentSecretCodeHash: hashTelegramCode(code.trim()), updatedAt: new Date() } });
+  await addTelegramLog(userId, { direction: "system", messagePreview: "Permanent Telegram recovery code changed.", status: "recovery-code-updated" });
+  return getTelegramControl(userId);
+}
+
+export async function issueTelegramSecretCode(userId: number) {
+  const db = await requireDb();
+  const code = crypto.randomBytes(6).toString("hex").toUpperCase();
+  const expires = new Date(Date.now() + 15 * 60 * 1000);
+  await db.insert(ryzeTelegramAccess).values({ userId, secretCodeHash: hashTelegramCode(code), secretCodeExpiresAt: expires }).onConflictDoUpdate({ target: ryzeTelegramAccess.userId, set: { secretCodeHash: hashTelegramCode(code), secretCodeExpiresAt: expires, updatedAt: new Date() } });
+  await addTelegramLog(userId, { direction: "system", messagePreview: "Temporary Telegram authorization code generated.", status: "code-issued" });
+  return { code, expiresAt: expires };
+}
+
+export async function authorizeTelegramSender(userId: number, telegramUserId: string, codeText: string) {
+  const db = await requireDb();
+  const [access] = await db.select().from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
+  const suppliedHash = hashTelegramCode(codeText.trim());
+  const valid = Boolean(
+    (access?.secretCodeHash && access.secretCodeExpiresAt && access.secretCodeExpiresAt.getTime() > Date.now() && safeTelegramEqual(suppliedHash, access.secretCodeHash)) ||
+    (access?.permanentSecretCodeHash && safeTelegramEqual(suppliedHash, access.permanentSecretCodeHash))
+  );
+  if (!valid) return false;
+  const expires = new Date(Date.now() + 60 * 60 * 1000);
+  await db.update(ryzeTelegramAccess).set({ temporaryTelegramUserId: telegramUserId, temporaryExpiresAt: expires, secretCodeHash: null, secretCodeExpiresAt: null, updatedAt: new Date() }).where(eq(ryzeTelegramAccess.userId, userId));
+  await addTelegramLog(userId, { direction: "system", telegramUserId, messagePreview: "Temporary Telegram sender authorization accepted.", status: "temporary-authorized" });
+  return true;
+}
+
+export async function isTelegramSenderAllowed(userId: number, telegramUserId: string, telegramUsername?: string) {
+  const db = await requireDb();
+  const [access] = await db.select().from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
+  if (access?.adminTelegramUserId === telegramUserId) return true;
+  if (access?.adminTelegramUsername && telegramUsername && access.adminTelegramUsername === telegramUsername.replace(/^@/, "").toLowerCase()) return true;
+  return Boolean(access?.temporaryTelegramUserId === telegramUserId && isTemporaryAuthorizationActive(access.temporaryExpiresAt));
+}
+
+export async function addTelegramLog(userId: number, input: { direction: "incoming" | "outgoing" | "system"; telegramUserId?: string; chatId?: string; messagePreview: string; status: string; accountId?: number }) {
+  const db = await requireDb();
+  await db.insert(ryzeTelegramLogs).values({ userId, accountId: input.accountId ?? null, direction: input.direction, telegramUserId: input.telegramUserId ?? null, chatId: input.chatId ?? null, messagePreview: input.messagePreview.slice(0, 500), status: input.status });
+}
+
+export async function listTelegramConversationLogs(userId: number, chatId: string, limit = 80) {
+  const db = await requireDb();
+  return db.select({ direction: ryzeTelegramLogs.direction, messagePreview: ryzeTelegramLogs.messagePreview, status: ryzeTelegramLogs.status, createdAt: ryzeTelegramLogs.createdAt })
+    .from(ryzeTelegramLogs)
+    .where(and(eq(ryzeTelegramLogs.userId, userId), eq(ryzeTelegramLogs.chatId, chatId)))
+    .orderBy(desc(ryzeTelegramLogs.createdAt))
+    .limit(Math.min(Math.max(limit, 1), 100));
+}
+
+export async function hasTelegramReplyBeenSent(userId: number, replyKey: string) {
+  const db = await requireDb();
+  const rows = await db.select({ id: ryzeTelegramLogs.id }).from(ryzeTelegramLogs).where(and(eq(ryzeTelegramLogs.userId, userId), eq(ryzeTelegramLogs.direction, "outgoing"), eq(ryzeTelegramLogs.status, `sent:${replyKey}`))).limit(1);
+  return Boolean(rows[0]);
+}
+
+export async function hasTelegramReplyRecord(userId: number, replyKey: string) {
+  const db = await requireDb();
+  const sent = await hasTelegramReplyBeenSent(userId, replyKey);
+  if (sent) return true;
+  const rows = await db.select({ id: ryzeTelegramLogs.id }).from(ryzeTelegramLogs).where(and(eq(ryzeTelegramLogs.userId, userId), eq(ryzeTelegramLogs.direction, "system"), eq(ryzeTelegramLogs.status, `queued:${replyKey}`))).limit(1);
+  return Boolean(rows[0]);
+}
+
+export async function getWorkerForUser(userId: number, workerId: string) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeWorkers).where(and(eq(ryzeWorkers.userId, userId), eq(ryzeWorkers.id, workerId))).limit(1);
+  return rows[0] ?? null;
+}
+
+export async function getWorkerCommand(userId: number, workerId: string, commandId: number) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeWorkerCommands).where(and(eq(ryzeWorkerCommands.userId, userId), eq(ryzeWorkerCommands.workerId, workerId), eq(ryzeWorkerCommands.id, commandId))).limit(1);
+  return rows[0] ?? null;
+}
+
 export async function updateSafeSettings(userId: number, input: { provider: string; ryzeModel: string; nerdModel: string; demoMode: boolean }) {
   const db = await requireDb();
   await ensureSettings(userId);
@@ -120,9 +377,41 @@ export async function listSessions(userId: number) {
 
 export async function createSession(userId: number, name?: string) {
   const db = await requireDb();
-  const session = { id: `sess_${nanoid(12)}`, userId, name: (name?.trim() || "New sandbox chat").slice(0, 80) };
-  await db.insert(ryzeSessions).values(session);
-  return session;
+  const requestedName = name?.trim();
+  if (requestedName) {
+    const session = { id: `sess_${nanoid(12)}`, userId, name: requestedName.slice(0, 80) };
+    await db.insert(ryzeSessions).values(session);
+    return session;
+  }
+
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const existingNames = await db.select({ name: ryzeSessions.name }).from(ryzeSessions).where(eq(ryzeSessions.userId, userId));
+    const usedNames = new Set(existingNames.map(session => session.name));
+    let suffix = 1;
+    let sessionName = "New sandbox chat";
+    while (usedNames.has(sessionName)) {
+      suffix += 1;
+      sessionName = `New sandbox chat ${suffix}`.slice(0, 80);
+    }
+    const session = { id: `sess_${nanoid(12)}`, userId, name: sessionName };
+    try {
+      await db.insert(ryzeSessions).values(session);
+      return session;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes("ryze_sessions.userId") || !message.includes("ryze_sessions.name")) throw error;
+    }
+  }
+  throw new Error("Could not create a unique sandbox chat after concurrent retries.");
+}
+
+export async function deleteSessionForUser(userId: number, sessionId: string) {
+  const db = await requireDb();
+  const [session] = await db.select({ id: ryzeSessions.id }).from(ryzeSessions)
+    .where(and(eq(ryzeSessions.id, sessionId), eq(ryzeSessions.userId, userId))).limit(1);
+  if (!session) throw new Error("Session not found for this owner.");
+  await db.delete(ryzeSessions).where(and(eq(ryzeSessions.id, sessionId), eq(ryzeSessions.userId, userId)));
+  return { sessionId, deleted: true };
 }
 
 export async function ensureSession(userId: number, preferredSessionId?: string) {
@@ -156,6 +445,11 @@ export async function saveOpenCodeSessionId(userId: number, ryzeSessionId: strin
     });
 }
 
+export async function clearOpenCodeSessionMappings(userId: number) {
+  const db = await requireDb();
+  await db.delete(ryzeOpenCodeSessions).where(eq(ryzeOpenCodeSessions.userId, userId));
+}
+
 export async function createTask(userId: number, sessionId: string, prompt: string, action: string) {
   const db = await requireDb();
   const task = { id: `task_${nanoid(14)}`, userId, sessionId, prompt: prompt.slice(0, 5000), action, status: "PENDING" as const, totalSteps: 1 };
@@ -169,6 +463,27 @@ export async function updateTask(userId: number, taskId: string, values: Partial
   await db.update(ryzeTasks).set({ ...values, updatedAt: new Date() }).where(and(eq(ryzeTasks.id, taskId), eq(ryzeTasks.userId, userId)));
 }
 
+export async function getLatestTaskForSession(userId: number, sessionId: string) {
+  const db = await requireDb();
+  const [task] = await db.select().from(ryzeTasks).where(and(
+    eq(ryzeTasks.userId, userId),
+    eq(ryzeTasks.sessionId, sessionId),
+  )).orderBy(desc(ryzeTasks.createdAt)).limit(1);
+  return task ?? null;
+}
+
+export async function getSessionTaskHistory(userId: number, sessionId: string) {
+  const db = await requireDb();
+  const [session] = await db.select({ id: ryzeSessions.id, name: ryzeSessions.name }).from(ryzeSessions)
+    .where(and(eq(ryzeSessions.id, sessionId), eq(ryzeSessions.userId, userId))).limit(1);
+  if (!session) throw new Error("Session not found for this owner.");
+  const tasks = await db.select().from(ryzeTasks).where(and(
+    eq(ryzeTasks.userId, userId),
+    eq(ryzeTasks.sessionId, sessionId),
+  )).orderBy(asc(ryzeTasks.createdAt));
+  return { session, tasks };
+}
+
 export async function addTaskLog(userId: number, taskId: string, actor: "ryze" | "nerd" | "system", level: "info" | "success" | "warning" | "error", message: string) {
   const db = await requireDb();
   const sequenceRows = await db.select({ count: sql<number>`count(*)` }).from(ryzeTaskLogs).where(and(eq(ryzeTaskLogs.taskId, taskId), eq(ryzeTaskLogs.userId, userId)));
@@ -176,17 +491,297 @@ export async function addTaskLog(userId: number, taskId: string, actor: "ryze" |
   await db.insert(ryzeTaskLogs).values({ id: undefined, userId, taskId, sequence, actor, level, message: message.slice(0, 2000) });
 }
 
-export async function addMemory(userId: number, input: { scope: "core" | "evolving"; kind: string; content: string; tags: string[]; outcome?: "SUCCESS" | "FAIL" | "NEUTRAL" }) {
+type MemoryCategory = "system" | "experience" | "personal";
+type MemoryType = "episodic" | "semantic" | "procedural" | "preference" | "project";
+type MemorySensitivity = "normal" | "restricted";
+const MEMORY_SOURCE_SYSTEM_ID = "local-ryze";
+
+export async function addMemory(userId: number, input: {
+  scope: "core" | "evolving"; kind: string; content: string; tags: string[]; outcome?: "SUCCESS" | "FAIL" | "NEUTRAL";
+  category?: Exclude<MemoryCategory, "system">; memoryType?: MemoryType; sourceRef?: string; derivedFrom?: string;
+  createdBy?: "owner" | "ryze_candidate_approved" | "system_process"; sensitivity?: MemorySensitivity;
+  status?: "candidate" | "active" | "superseded" | "archived" | "legacy_unclassified";
+}) {
   const db = await requireDb();
+  if ((input.category && !input.memoryType) || (!input.category && input.memoryType)) throw new Error("Memory category and type must be supplied together.");
+  const classified = Boolean(input.category && input.memoryType);
+  const id = `mem_${nanoid(14)}`;
   await db.insert(ryzeMemory).values({
-    id: `mem_${nanoid(14)}`,
-    userId,
-    scope: input.scope,
-    kind: input.kind.slice(0, 64),
-    content: input.content.slice(0, 5000),
-    tags: JSON.stringify(input.tags.slice(0, 12)),
-    outcome: input.outcome ?? "NEUTRAL",
+    id, userId, scope: input.scope, legacyScope: input.scope,
+    category: input.category ?? null, memoryType: input.memoryType ?? null, ownerScope: `owner:${userId}`,
+    sourceSystemId: classified ? MEMORY_SOURCE_SYSTEM_ID : null, branchId: "main", sourceRef: input.sourceRef ?? null, derivedFrom: input.derivedFrom ?? null,
+    createdBy: input.createdBy ?? (classified ? "system_process" : null), version: classified ? 1 : null,
+    status: classified ? (input.status ?? "active") : "legacy_unclassified", sensitivity: input.sensitivity ?? "normal", syncStatus: "local",
+    kind: input.kind.slice(0, 64), content: input.content.slice(0, 5000), tags: JSON.stringify(input.tags.slice(0, 12)), outcome: input.outcome ?? "NEUTRAL",
   });
+  return id;
+}
+
+type MemorySearchOptions = {
+  query?: string;
+  category?: MemoryCategory;
+  memoryType?: MemoryType;
+  includeArchived?: boolean;
+  includeSuperseded?: boolean;
+  sortOrder?: "relevance" | "createdAtAsc";
+  limit?: number;
+};
+
+const MEMORY_SEARCH_STOP_WORDS = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "both", "by", "date", "did", "do", "for", "from", "how", "i", "in", "include", "is", "it", "list", "me", "my", "of", "on", "or", "order", "records", "show", "that", "the", "this", "to", "was", "what", "which", "while", "with", "you",
+  "current", "earlier", "previous", "prior", "historical", "history", "chronological", "chronologically", "request", "must", "should", "would",
+  "system", "personal", "experience", "episodic", "semantic", "procedural", "preference", "memories", "memory",
+]);
+
+function normalizeSearchToken(value: string) {
+  let token = value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (token.length > 5 && token.endsWith("ies")) token = `${token.slice(0, -3)}y`;
+  else if (token.length > 4 && token.endsWith("s") && !token.endsWith("ss")) token = token.slice(0, -1);
+  if (["retain", "retained", "retains", "retaining", "preserve", "preserves", "preserved", "preserving"].includes(token)) token = "preserve";
+  return token;
+}
+
+function memorySearchTerms(value: string) {
+  const terms = (value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[a-z0-9]+/g) ?? [])
+    .map(normalizeSearchToken)
+    .filter(token => (token.length > 2 || /^\d+$/.test(token)) && !MEMORY_SEARCH_STOP_WORDS.has(token));
+  return terms.filter((token, index) => terms.indexOf(token) === index);
+}
+
+function inferredMemorySearchOptions(input: MemorySearchOptions) {
+  const query = (input.query ?? "").toLowerCase();
+  const historyIntent = /\b(earlier|previous|prior|historical|history|both|records|versions?)\b/.test(query);
+  const chronologicalIntent = /\b(date\s+order|chronologically|chronological\s+order)\b/.test(query);
+  return {
+    includeSuperseded: input.includeSuperseded ?? historyIntent,
+    supersededOnly: input.includeSuperseded === undefined
+      && /\b(earlier|previous|prior|historical)\b/.test(query)
+      && !/\b(both|all|records|versions?)\b/.test(query),
+    sortOrder: input.sortOrder ?? (chronologicalIntent ? "createdAtAsc" : "relevance"),
+  } as const;
+}
+
+function rankMemorySearchResults<T extends { id: string; content: string; tags: string; createdAt: Date; updatedAt: Date }>(
+  rows: T[], query: string | undefined, options: MemorySearchOptions,
+) {
+  const queryTerms = memorySearchTerms(query ?? "");
+  const hasInventoryIntent = /\b(list|all|records)\b/i.test(query ?? "");
+  const { includeSuperseded, supersededOnly } = inferredMemorySearchOptions(options);
+  const minMatches = queryTerms.length === 0 ? 0 : (hasInventoryIntent || includeSuperseded || supersededOnly ? 1 : Math.min(3, queryTerms.length));
+  const ranked = rows.map(row => {
+    const searchable = new Set(memorySearchTerms(`${row.content} ${row.tags}`));
+    const score = queryTerms.reduce((sum, term) => sum + Number(searchable.has(term)), 0);
+    return { row, score };
+  }).filter(item => item.score >= minMatches);
+  const { sortOrder } = inferredMemorySearchOptions(options);
+  const returnMultiple = hasInventoryIntent || includeSuperseded || supersededOnly;
+  const bestScore = ranked.reduce((best, item) => Math.max(best, item.score), 0);
+  const relevant = returnMultiple ? ranked : ranked.filter(item => item.score === bestScore);
+  relevant.sort((left, right) => {
+    if (sortOrder === "createdAtAsc") return left.row.createdAt.getTime() - right.row.createdAt.getTime() || left.row.id.localeCompare(right.row.id);
+    return right.score - left.score || right.row.updatedAt.getTime() - left.row.updatedAt.getTime() || right.row.createdAt.getTime() - left.row.createdAt.getTime() || left.row.id.localeCompare(right.row.id);
+  });
+  return relevant.slice(0, Math.min(Math.max(options.limit ?? 8, 1), 50)).map(item => item.row);
+}
+
+type SearchableMemoryStatus = "active" | "superseded" | "archived";
+
+function statusFilters(input: MemorySearchOptions): SearchableMemoryStatus[] {
+  const { includeSuperseded, supersededOnly } = inferredMemorySearchOptions(input);
+  const statuses: SearchableMemoryStatus[] = supersededOnly ? ["superseded"] : ["active"];
+  if (includeSuperseded && !statuses.includes("superseded")) statuses.push("superseded");
+  if (input.includeArchived) statuses.push("archived");
+  return statuses;
+}
+
+function searchTextFilter<TContent, TTags>(content: TContent, tags: TTags, query: string | undefined) {
+  const terms = memorySearchTerms(query ?? "");
+  if (!terms.length) return undefined;
+  return or(...terms.flatMap(term => [like(content as never, `%${term}%`), like(tags as never, `%${term}%`)]));
+}
+
+const MAX_SEARCH_CANDIDATES = 1000;
+
+export async function searchClassifiedMemory(userId: number, input: Omit<MemorySearchOptions, "category"> & { category?: Exclude<MemoryCategory, "system"> }) {
+  const db = await requireDb();
+  const filters = [eq(ryzeMemory.userId, userId), inArray(ryzeMemory.status, statusFilters(input))];
+  if (input.category) filters.push(eq(ryzeMemory.category, input.category));
+  if (input.memoryType) filters.push(eq(ryzeMemory.memoryType, input.memoryType));
+  const textFilter = searchTextFilter(ryzeMemory.content, ryzeMemory.tags, input.query);
+  if (textFilter) filters.push(textFilter);
+  const rows = await db.select().from(ryzeMemory).where(and(...filters))
+    .orderBy(desc(ryzeMemory.updatedAt), desc(ryzeMemory.createdAt)).limit(MAX_SEARCH_CANDIDATES);
+  return rankMemorySearchResults(rows, input.query, input);
+}
+
+export async function getMemoryForUser(userId: number, memoryId: string) {
+  const db = await requireDb();
+  const [memory] = await db.select().from(ryzeMemory).where(and(eq(ryzeMemory.userId, userId), eq(ryzeMemory.id, memoryId))).limit(1);
+  if (memory) return memory;
+  const [systemMemory] = await db.select().from(ryzeSystemMemory).where(and(eq(ryzeSystemMemory.userId, userId), eq(ryzeSystemMemory.id, memoryId))).limit(1);
+  return systemMemory ?? null;
+}
+
+export async function archiveMemoryForUser(userId: number, memoryId: string) {
+  const db = await requireDb();
+  await db.update(ryzeMemory).set({ status: "archived", updatedAt: new Date() }).where(and(eq(ryzeMemory.userId, userId), eq(ryzeMemory.id, memoryId)));
+  await db.update(ryzeSystemMemory).set({ status: "archived", updatedAt: new Date() }).where(and(eq(ryzeSystemMemory.userId, userId), eq(ryzeSystemMemory.id, memoryId)));
+}
+
+export async function deleteMemoryForUser(userId: number, memoryId: string) {
+  const db = await requireDb();
+  await db.delete(ryzeMemory).where(and(eq(ryzeMemory.userId, userId), eq(ryzeMemory.id, memoryId)));
+  await db.delete(ryzeSystemMemory).where(and(eq(ryzeSystemMemory.userId, userId), eq(ryzeSystemMemory.id, memoryId)));
+}
+
+export type MemoryProjectionOutboxOperation = "upsert" | "delete";
+export type MemoryProjectionOutboxStatus = "pending" | "in_flight" | "applied" | "failed";
+
+export async function enqueueMemoryProjection(input: {
+  userId: number;
+  memoryId: string;
+  operation: MemoryProjectionOutboxOperation;
+  projectionKey: string;
+  payload?: string;
+}) {
+  const db = await requireDb();
+  await db.insert(ryzeMemoryProjectionOutbox).values({
+    userId: input.userId,
+    memoryId: input.memoryId,
+    operation: input.operation,
+    projectionKey: input.projectionKey,
+    payload: input.payload ?? null,
+    status: "pending",
+    attempts: 0,
+    lastError: null,
+    appliedAt: null,
+  }).onConflictDoUpdate({
+    target: [ryzeMemoryProjectionOutbox.userId, ryzeMemoryProjectionOutbox.projectionKey],
+    set: {
+      operation: input.operation,
+      payload: input.payload ?? null,
+      status: "pending",
+      lastError: null,
+      appliedAt: null,
+      updatedAt: new Date(),
+    },
+  });
+}
+
+export async function resetInFlightMemoryProjections() {
+  const db = await requireDb();
+  await db.update(ryzeMemoryProjectionOutbox)
+    .set({ status: "pending", updatedAt: new Date() })
+    .where(eq(ryzeMemoryProjectionOutbox.status, "in_flight"));
+}
+
+export async function claimNextMemoryProjection() {
+  const db = await requireDb();
+  const [candidate] = await db.select().from(ryzeMemoryProjectionOutbox)
+    .where(inArray(ryzeMemoryProjectionOutbox.status, ["pending", "failed"]))
+    .orderBy(ryzeMemoryProjectionOutbox.updatedAt, ryzeMemoryProjectionOutbox.id)
+    .limit(1);
+  if (!candidate) return null;
+  await db.update(ryzeMemoryProjectionOutbox).set({
+    status: "in_flight",
+    attempts: candidate.attempts + 1,
+    updatedAt: new Date(),
+  }).where(and(eq(ryzeMemoryProjectionOutbox.id, candidate.id), inArray(ryzeMemoryProjectionOutbox.status, ["pending", "failed"])));
+  const [claimed] = await db.select().from(ryzeMemoryProjectionOutbox).where(eq(ryzeMemoryProjectionOutbox.id, candidate.id)).limit(1);
+  return claimed?.status === "in_flight" ? claimed : null;
+}
+
+export async function markMemoryProjectionApplied(id: number) {
+  const db = await requireDb();
+  await db.update(ryzeMemoryProjectionOutbox).set({ status: "applied", lastError: null, appliedAt: new Date(), updatedAt: new Date() }).where(eq(ryzeMemoryProjectionOutbox.id, id));
+}
+
+export async function markMemoryProjectionFailed(id: number, error: string) {
+  const db = await requireDb();
+  await db.update(ryzeMemoryProjectionOutbox).set({ status: "failed", lastError: error.slice(0, 1000), updatedAt: new Date() }).where(eq(ryzeMemoryProjectionOutbox.id, id));
+}
+
+export async function listMemoryProjections(status?: MemoryProjectionOutboxStatus) {
+  const db = await requireDb();
+  return db.select().from(ryzeMemoryProjectionOutbox)
+    .where(status ? eq(ryzeMemoryProjectionOutbox.status, status) : undefined)
+    .orderBy(ryzeMemoryProjectionOutbox.id);
+}
+
+export async function getMemoryProjectionHealth() {
+  const db = await requireDb();
+  const rows = await db.select({
+    status: ryzeMemoryProjectionOutbox.status,
+    count: sql<number>`count(*)`,
+  }).from(ryzeMemoryProjectionOutbox).groupBy(ryzeMemoryProjectionOutbox.status);
+  const latestApplied = await db.select({ appliedAt: ryzeMemoryProjectionOutbox.appliedAt })
+    .from(ryzeMemoryProjectionOutbox)
+    .where(eq(ryzeMemoryProjectionOutbox.status, "applied"))
+    .orderBy(desc(ryzeMemoryProjectionOutbox.appliedAt))
+    .limit(1);
+  const counts = { pending: 0, inFlight: 0, applied: 0, failed: 0 };
+  for (const row of rows) {
+    if (row.status === "in_flight") counts.inFlight = Number(row.count);
+    else if (row.status === "pending" || row.status === "applied" || row.status === "failed") counts[row.status] = Number(row.count);
+  }
+  return {
+    ...counts,
+    lastSuccessfulReplayAt: latestApplied[0]?.appliedAt?.toISOString(),
+  };
+}
+
+export async function getRyzeIdentity(userId: number) {
+  const db = await requireDb();
+  const [profile] = await db.select().from(ryzeIdentityProfiles).where(and(eq(ryzeIdentityProfiles.userId, userId), eq(ryzeIdentityProfiles.id, `identity_${userId}`))).limit(1);
+  return profile ?? null;
+}
+
+export async function ensureRyzeIdentity(userId: number) {
+  const db = await requireDb();
+  const existing = await getRyzeIdentity(userId);
+  if (existing) return existing;
+  const profile = { id: `identity_${userId}`, userId, name: "Ryze", role: "single-owner local assistant", description: "A careful local assistant for the owner's approved work.", communicationStyle: "Clear, concise, and explicit about uncertainty and boundaries.", workingPrinciples: "Protect owner data, preserve sources, use bounded actions, and never bypass permissions.", version: 1 } as const;
+  await db.insert(ryzeIdentityProfiles).values(profile);
+  await db.insert(ryzeIdentityRevisions).values({ id: `identity_revision_${userId}_1`, profileId: profile.id, userId: profile.userId, name: profile.name, role: profile.role, description: profile.description, communicationStyle: profile.communicationStyle, workingPrinciples: profile.workingPrinciples, version: profile.version, changedBy: "system_process" });
+  return getRyzeIdentity(userId);
+}
+
+export async function listIdentityRevisions(userId: number) {
+  const db = await requireDb();
+  return db.select().from(ryzeIdentityRevisions).where(eq(ryzeIdentityRevisions.userId, userId)).orderBy(desc(ryzeIdentityRevisions.version));
+}
+
+export async function updateRyzeIdentity(userId: number, input: { name: string; role: string; description: string; communicationStyle: string; workingPrinciples: string }) {
+  const db = await requireDb();
+  const current = await ensureRyzeIdentity(userId);
+  const version = current!.version + 1;
+  const values = { name: input.name.trim().slice(0, 120), role: input.role.trim().slice(0, 240), description: input.description.trim().slice(0, 2000), communicationStyle: input.communicationStyle.trim().slice(0, 2000), workingPrinciples: input.workingPrinciples.trim().slice(0, 4000) };
+  await db.insert(ryzeIdentityRevisions).values({ id: `identity_revision_${userId}_${version}`, profileId: current!.id, userId, ...values, version, changedBy: "owner" });
+  await db.update(ryzeIdentityProfiles).set({ ...values, version, updatedAt: new Date() }).where(and(eq(ryzeIdentityProfiles.id, current!.id), eq(ryzeIdentityProfiles.userId, userId)));
+  return getRyzeIdentity(userId);
+}
+
+export async function createSystemMemory(userId: number, input: { memoryType: MemoryType; content: string; tags: string[]; sourceRef?: string; derivedFrom?: string; sensitivity?: MemorySensitivity }) {
+  const db = await requireDb();
+  const id = `sysmem_${nanoid(14)}`;
+  await db.insert(ryzeSystemMemory).values({ id, userId, memoryType: input.memoryType, content: input.content.slice(0, 5000), tags: JSON.stringify(input.tags.slice(0, 12)), sourceSystemId: MEMORY_SOURCE_SYSTEM_ID, branchId: "main", sourceRef: input.sourceRef ?? null, derivedFrom: input.derivedFrom ?? null, createdBy: "owner", version: 1, status: "active", sensitivity: input.sensitivity ?? "normal", syncStatus: "local" });
+  const [created] = await db.select().from(ryzeSystemMemory).where(and(eq(ryzeSystemMemory.id, id), eq(ryzeSystemMemory.userId, userId))).limit(1);
+  return created!;
+}
+
+export async function searchSystemMemory(userId: number, input: MemorySearchOptions = {}) {
+  const db = await requireDb();
+  const filters = [eq(ryzeSystemMemory.userId, userId), inArray(ryzeSystemMemory.status, statusFilters(input))];
+  const textFilter = searchTextFilter(ryzeSystemMemory.content, ryzeSystemMemory.tags, input.query);
+  if (textFilter) filters.push(textFilter);
+  const rows = await db.select().from(ryzeSystemMemory).where(and(...filters))
+    .orderBy(desc(ryzeSystemMemory.updatedAt), desc(ryzeSystemMemory.createdAt)).limit(MAX_SEARCH_CANDIDATES);
+  return rankMemorySearchResults(rows, input.query, { ...input, limit: input.limit ?? 20 });
+}
+
+export async function listSystemMemory(userId: number) {
+  const db = await requireDb();
+  return db.select().from(ryzeSystemMemory).where(eq(ryzeSystemMemory.userId, userId)).orderBy(desc(ryzeSystemMemory.updatedAt));
 }
 
 export async function searchMemory(userId: number, query: string) {
@@ -209,26 +804,158 @@ export async function awardSkill(userId: number, domain: string, success: boolea
   await db.update(ryzeSkills).set({ xp, level: 1 + Math.floor(xp / 100), successCount: existing[0].successCount + (success ? 1 : 0), failCount: existing[0].failCount + (success ? 0 : 1), updatedAt: new Date() }).where(eq(ryzeSkills.id, existing[0].id));
 }
 
-export async function saveFileMetadata(userId: number, input: { taskId?: string; storageKey: string; originalName: string; mimeType: string; byteSize: number; category: string; source: "upload" | "generated" }) {
+function parseRegistryJson<T>(value: string, field: string, fallback: T): T {
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    throw new Error(`Protected skill registry ${field} is malformed; inspection failed closed.`);
+  }
+}
+
+function toSkillRegistryRevision(row: typeof ryzeSkillRegistryRevisions.$inferSelect): SkillRegistryRevision {
+  return {
+    ...row,
+    permissions: parseRegistryJson(row.permissions, "permissions", [] as SkillRegistryRevision["permissions"]),
+    dependencies: parseRegistryJson(row.dependencies, "dependencies", [] as string[]),
+    inputContract: parseRegistryJson(row.inputContract, "inputContract", {}),
+    outputContract: parseRegistryJson(row.outputContract, "outputContract", {}),
+  };
+}
+
+export async function listSkillRegistryRevisions(userId: number, skillId?: string) {
+  const db = await requireDb();
+  const filters = [eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`)];
+  if (skillId) filters.push(eq(ryzeSkillRegistryRevisions.skillId, skillId));
+  const rows = await db.select().from(ryzeSkillRegistryRevisions)
+    .where(and(...filters))
+    .orderBy(desc(ryzeSkillRegistryRevisions.updatedAt), desc(ryzeSkillRegistryRevisions.createdAt));
+  return rows.map(row => redactSkillRegistryRevision(toSkillRegistryRevision(row)));
+}
+
+export async function getSkillRegistryRevision(userId: number, revisionId: string) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.id, revisionId),
+    eq(ryzeSkillRegistryRevisions.userId, userId),
+    eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+  )).limit(1);
+  return row ? redactSkillRegistryRevision(toSkillRegistryRevision(row)) : null;
+}
+
+export async function saveFileMetadata(userId: number, input: { taskId?: string; storageKey: string; originalName: string; mimeType: string; byteSize: number; category: string; source: "upload" | "generated"; telegramOrigin?: { chatId: string; senderId: string; messageId: string }; sourceFileId?: string; sourceContentHash?: string; generatorLabel?: string }) {
   const db = await requireDb();
   const id = `file_${nanoid(14)}`;
-  const file = { id, userId, taskId: input.taskId ?? null, storageKey: input.storageKey, url: `/api/files/${id}/download`, originalName: input.originalName, mimeType: input.mimeType, byteSize: input.byteSize, category: input.category, source: input.source };
+  const file = { id, userId, taskId: input.taskId ?? null, storageKey: input.storageKey, url: `/api/files/${id}/download`, originalName: input.originalName, mimeType: input.mimeType, byteSize: input.byteSize, category: input.category, source: input.source, telegramChatId: input.telegramOrigin?.chatId ?? null, telegramSenderId: input.telegramOrigin?.senderId ?? null, telegramMessageId: input.telegramOrigin?.messageId ?? null, sourceFileId: input.sourceFileId ?? null, sourceContentHash: input.sourceContentHash ?? null, generatorLabel: input.generatorLabel ?? null };
   await db.insert(ryzeFiles).values(file);
   return file;
 }
 
-export async function listFiles(userId: number) {
+export async function saveTelegramFileMetadata(userId: number, input: { storageKey: string; originalName: string; mimeType: string; byteSize: number; chatId: string; senderId: string; messageId: string }) {
   const db = await requireDb();
-  return db.select().from(ryzeFiles).where(eq(ryzeFiles.userId, userId)).orderBy(desc(ryzeFiles.createdAt));
+  const existing = await db.select().from(ryzeFiles).where(and(
+    eq(ryzeFiles.userId, userId),
+    eq(ryzeFiles.telegramChatId, input.chatId),
+    eq(ryzeFiles.telegramMessageId, input.messageId),
+  )).limit(1);
+  if (existing[0]) return existing[0];
+  const id = `file_${nanoid(14)}`;
+  const file = {
+    id, userId, taskId: null, storageKey: input.storageKey, url: `/api/files/${id}/download`,
+    originalName: input.originalName, mimeType: input.mimeType, byteSize: input.byteSize,
+    category: "uploads", source: "telegram" as const, telegramChatId: input.chatId,
+    telegramSenderId: input.senderId, telegramMessageId: input.messageId,
+  };
+  await db.insert(ryzeFiles).values(file).onConflictDoNothing();
+  const [saved] = await db.select().from(ryzeFiles).where(and(
+    eq(ryzeFiles.userId, userId),
+    eq(ryzeFiles.telegramChatId, input.chatId),
+    eq(ryzeFiles.telegramMessageId, input.messageId),
+  )).limit(1);
+  if (!saved) throw new Error("Telegram file metadata could not be persisted.");
+  return saved;
 }
 
-export async function getFileForUser(fileId: string, userId: number) {
+export async function getLatestTelegramFile(
+  userId: number,
+  chatId: string,
+  senderId: string,
+  retentionPolicy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+) {
   const db = await requireDb();
-  const rows = await db.select().from(ryzeFiles).where(and(eq(ryzeFiles.id, fileId), eq(ryzeFiles.userId, userId))).limit(1);
+  const rows = await db.select().from(ryzeFiles).where(and(
+    eq(ryzeFiles.userId, userId),
+    eq(ryzeFiles.telegramChatId, chatId),
+    eq(ryzeFiles.telegramSenderId, senderId),
+    eq(ryzeFiles.source, "telegram"),
+  )).orderBy(desc(ryzeFiles.createdAt), desc(sql`CAST(${ryzeFiles.telegramMessageId} AS INTEGER)`)).limit(1);
+  const file = rows[0] ?? null;
+  return file && file.createdAt.getTime() + retentionPolicy.retentionMs > Date.now() ? file : null;
+}
+
+export async function getLatestGeneratedTelegramFile(
+  userId: number,
+  chatId: string,
+  senderId: string,
+  retentionPolicy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeFiles).where(and(
+    eq(ryzeFiles.userId, userId),
+    eq(ryzeFiles.telegramChatId, chatId),
+    eq(ryzeFiles.telegramSenderId, senderId),
+    eq(ryzeFiles.source, "generated"),
+  )).orderBy(desc(ryzeFiles.createdAt)).limit(1);
+  const file = rows[0] ?? null;
+  return file && file.createdAt.getTime() + retentionPolicy.retentionMs > Date.now() ? file : null;
+}
+
+export async function getTelegramFileByOrigin(userId: number, chatId: string, messageId: string) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeFiles).where(and(
+    eq(ryzeFiles.userId, userId),
+    eq(ryzeFiles.telegramChatId, chatId),
+    eq(ryzeFiles.telegramMessageId, messageId),
+  )).limit(1);
   return rows[0] ?? null;
 }
 
-export async function getDashboard(userId: number) {
+export async function listFiles(
+  userId: number,
+  retentionPolicy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+) {
+  const db = await requireDb();
+  const files = await db.select().from(ryzeFiles).where(eq(ryzeFiles.userId, userId)).orderBy(desc(ryzeFiles.createdAt));
+  const cutoff = Date.now() - retentionPolicy.retentionMs;
+  return files.filter((file) => file.createdAt.getTime() > cutoff);
+}
+export async function getFileForUser(
+  fileId: string,
+  userId: number,
+  retentionPolicy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeFiles).where(and(eq(ryzeFiles.id, fileId), eq(ryzeFiles.userId, userId))).limit(1);
+  const file = rows[0] ?? null;
+  return file && file.createdAt.getTime() + retentionPolicy.retentionMs > Date.now() ? file : null;
+}
+export async function getFileForDeletion(fileId: string, userId: number) {
+  const db = await requireDb();
+  const [file] = await db.select().from(ryzeFiles).where(and(eq(ryzeFiles.id, fileId), eq(ryzeFiles.userId, userId))).limit(1);
+  return file ?? null;
+}
+export async function deleteFileMetadataForUser(fileId: string, userId: number) {
+  const db = await requireDb();
+  await db.delete(ryzeFiles).where(and(eq(ryzeFiles.id, fileId), eq(ryzeFiles.userId, userId)));
+}
+export async function listExpiredFiles(cutoff: Date) {
+  const db = await requireDb();
+  return db.select().from(ryzeFiles).where(lte(ryzeFiles.createdAt, cutoff));
+}
+
+export async function getDashboard(
+  userId: number,
+  retentionPolicy: FileRetentionPolicy = PRODUCTION_FILE_RETENTION_POLICY,
+) {
   const db = await requireDb();
   const [settings, sessions, tasks, logs, memory, skills, files] = await Promise.all([
     ensureSettings(userId),
@@ -237,7 +964,7 @@ export async function getDashboard(userId: number) {
     db.select().from(ryzeTaskLogs).where(eq(ryzeTaskLogs.userId, userId)).orderBy(desc(ryzeTaskLogs.createdAt)).limit(360),
     db.select().from(ryzeMemory).where(eq(ryzeMemory.userId, userId)).orderBy(desc(ryzeMemory.createdAt)).limit(120),
     db.select().from(ryzeSkills).where(eq(ryzeSkills.userId, userId)).orderBy(desc(ryzeSkills.xp)),
-    listFiles(userId),
+    listFiles(userId, retentionPolicy),
   ]);
   return scopeDashboardData(userId, {
     settings: requireOwnedRecord(settings, userId),
@@ -278,7 +1005,7 @@ export function scopeDashboardData<
   };
 }
 
-export function buildUserScopedExport(userId: number, dashboard: any) {
+export function buildUserScopedExport(userId: number, dashboard: any, stage2?: { identity?: unknown; identityRevisions?: unknown[]; systemMemory?: unknown[]; skillRegistry?: unknown[] }) {
   const scoped = scopeDashboardData(userId, dashboard);
   return buildPortableExport({
     settings: scoped.settings,
@@ -286,13 +1013,20 @@ export function buildUserScopedExport(userId: number, dashboard: any) {
     tasks: scoped.tasks,
     taskLogs: scoped.logs,
     memory: scoped.memory,
+    identity: stage2?.identity,
+    identityRevisions: stage2?.identityRevisions,
+    systemMemory: stage2?.systemMemory,
     skills: scoped.skills,
+    skillRegistry: stage2?.skillRegistry ?? [],
     files: scoped.files,
   });
 }
 
 export async function exportUserSandbox(userId: number) {
-  return buildUserScopedExport(userId, await getDashboard(userId));
+  const [dashboard, identity, identityRevisions, systemMemory, skillRegistry] = await Promise.all([
+    getDashboard(userId), ensureRyzeIdentity(userId), listIdentityRevisions(userId), listSystemMemory(userId), listSkillRegistryRevisions(userId),
+  ]);
+  return buildUserScopedExport(userId, dashboard, { identity, identityRevisions, systemMemory, skillRegistry });
 }
 
 export async function upsertWorkerHeartbeat(userId: number, input: {
@@ -328,7 +1062,7 @@ export async function upsertWorkerHeartbeat(userId: number, input: {
 export async function listWorkerCommands(userId: number, workerId: string, afterId: number) {
   const db = await requireDb();
   return db.select().from(ryzeWorkerCommands)
-    .where(and(eq(ryzeWorkerCommands.userId, userId), eq(ryzeWorkerCommands.workerId, workerId), sql`${ryzeWorkerCommands.id} > ${afterId}`))
+    .where(and(eq(ryzeWorkerCommands.userId, userId), eq(ryzeWorkerCommands.workerId, workerId), inArray(ryzeWorkerCommands.status, ["queued", "acknowledged"]), sql`${ryzeWorkerCommands.id} > ${afterId}`))
     .orderBy(ryzeWorkerCommands.id).limit(50);
 }
 

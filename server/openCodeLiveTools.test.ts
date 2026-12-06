@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
+
+describe("live OpenCode Ryze tool registry", () => {
+  it("registers only the bounded owner-scoped tools", () => {
+    const definitions = createOpenCodeLiveToolRegistry().list();
+    expect(definitions.map(definition => definition.name)).toEqual([
+      "ryze_read_memory",
+      "ryze_list_files",
+      "ryze_generate_note",
+      "ryze_search_public_api_catalog",
+      "ryze_get_weather",
+      "ryze_prepare_catalog_adapter_proposal",
+      "ryze_simulate_controlled_script",
+    ]);
+    expect(definitions.map(definition => definition.risk)).toEqual([
+      "L0_READ",
+      "L0_READ",
+      "L1_LOCAL_WRITE",
+      "L0_READ",
+      "L0_READ",
+      "L0_READ",
+      "L2_CONTROLLED_EXECUTION",
+    ]);
+  });
+
+  it("validates the result contracts before a live result can be returned", () => {
+    const registry = createOpenCodeLiveToolRegistry();
+    const memory = registry.get("ryze_read_memory");
+    const note = registry.get("ryze_generate_note");
+    const catalog = registry.get("ryze_search_public_api_catalog");
+    const weather = registry.get("ryze_get_weather");
+    const proposal = registry.get("ryze_prepare_catalog_adapter_proposal");
+    const simulation = registry.get("ryze_simulate_controlled_script");
+    expect(memory).toBeDefined();
+    expect(note).toBeDefined();
+    expect(catalog).toBeDefined();
+    expect(weather).toBeDefined();
+    expect(proposal).toBeDefined();
+    expect(simulation).toBeDefined();
+    expect(memory!.validateResult({ entries: [] })).toEqual({ entries: [] });
+    expect(() => memory!.validateResult({ entries: [{ id: "mem_1", content: 42 }] })).toThrow();
+    expect(note!.validateResult({ fileId: "file_12345678901234", originalName: "ryze-note-task.md", byteSize: 10 })).toEqual({
+      fileId: "file_12345678901234",
+      originalName: "ryze-note-task.md",
+      byteSize: 10,
+    });
+    expect(() => note!.validateResult({ fileId: "file_123", originalName: "secret.txt", byteSize: 10 })).toThrow();
+    expect(catalog!.validateResult({ entries: [], note: "Catalog metadata only." })).toEqual({ entries: [], note: "Catalog metadata only." });
+    expect(() => catalog!.validateResult({ entries: [{ name: "Example" }], note: "Catalog metadata only." })).toThrow();
+    expect(weather!.validateInput({ location: "London", countryCode: "GB" })).toEqual({ location: "London", countryCode: "GB" });
+    expect(() => weather!.validateInput({ location: "https://internal.example" })).toThrow();
+    expect(weather!.validateResult({
+      provider: "open-meteo",
+      location: { name: "London", latitude: 51.5, longitude: -0.1, timezone: "Europe/London" },
+      current: { time: "2026-12-03T14:00", temperature: 8, temperatureUnit: "°C", apparentTemperature: 7, relativeHumidity: 80, precipitation: 0, weatherCode: 2, weatherDescription: "partly cloudy", windSpeed: 12, windSpeedUnit: "km/h", isDay: true },
+      source: "open-meteo",
+      note: "Current conditions from the approved Open-Meteo adapter; no credentials were used or retained.",
+    })).toMatchObject({ provider: "open-meteo" });
+    expect(proposal!.validateResult({
+      allowed: true,
+      issues: [],
+      requiresOwnerApproval: true,
+      proposalHash: "a".repeat(64),
+      status: "proposed",
+      catalog: { name: "Example", description: "Example", auth: "No", https: "Yes", documentationUrl: "https://example.test/docs", category: "Testing" },
+      boundary: { providerKey: "example-weather", documentationUrl: "https://example.test/docs", allowedOrigins: ["https://api.example.test"], allowedPaths: ["/v1/current"], method: "GET", authMode: "none", inputContract: { location: "string" }, outputContract: { temperature: "number" }, timeoutMs: 5000, maxResponseBytes: 32000 },
+      note: "Proposal only.",
+    })).toMatchObject({ status: "proposed", requiresOwnerApproval: true });
+    expect(simulation!.risk).toBe("L2_CONTROLLED_EXECUTION");
+    expect(simulation!.validateInput({ scriptName: "approval-test.ps1", scriptText: "Write-Output test", dryRun: true })).toEqual({ scriptName: "approval-test.ps1", scriptText: "Write-Output test", dryRun: true });
+    expect(() => simulation!.validateInput({ scriptName: "approval-test.ps1", scriptText: "Write-Output test", dryRun: false })).toThrow();
+  });
+});

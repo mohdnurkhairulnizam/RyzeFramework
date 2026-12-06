@@ -15,6 +15,83 @@
       "when": 1794870431816,
       "tag": "0001_dusty_alex_wilder",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795369451861,
+      "tag": "0002_marvelous_supernaut",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795370957255,
+      "tag": "0003_icy_stryfe",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795632000000,
+      "tag": "0004_telegram_file_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": 6,
+      "when": 1795610138387,
+      "tag": "0005_special_argent",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": 7,
+      "when": 1795825800000,
+      "tag": "0006_mempalace_projection_outbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": 7,
+      "when": 1795829400000,
+      "tag": "0007_generated_artifact_provenance",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": 7,
+      "when": 1795833000000,
+      "tag": "0008_protected_skill_registry",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": 7,
+      "when": 1795836600000,
+      "tag": "0009_owner_correction_bridge",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": 7,
+      "when": 1795838400000,
+      "tag": "0010_freellmapi_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796387345276,
+      "tag": "0011_durable_approval_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796390945276,
+      "tag": "0012_catalog_adapter_proposals",
+      "breakpoints": true
     }
   ]
 }

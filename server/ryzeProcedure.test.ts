@@ -17,9 +17,13 @@ const dbMocks = vi.hoisted(() => ({
   updateTask: vi.fn(),
 }));
 const storageMocks = vi.hoisted(() => ({ storagePut: vi.fn() }));
+const teachingMocks = vi.hoisted(() => ({
+  handleConversationalTeaching: vi.fn().mockResolvedValue({ handled: false }),
+}));
 
 vi.mock("./db", () => dbMocks);
 vi.mock("./storage", () => storageMocks);
+vi.mock("./conversationalTeaching", () => teachingMocks);
 
 import { appRouter } from "./routers";
 
@@ -82,6 +86,7 @@ describe("authenticated PROJECT RYZE procedures", () => {
     const persistedLogs: Array<Record<string, unknown>> = [];
     dbMocks.ensureSession.mockResolvedValue({ id: "session-1", userId: 1 });
     dbMocks.createTask.mockResolvedValue(persistedTask);
+    dbMocks.saveFileMetadata.mockResolvedValue({ id: "file_generated_12345678", userId: 1 });
     dbMocks.updateTask.mockImplementation(async (_userId: number, _taskId: string, values: Record<string, unknown>) => Object.assign(persistedTask, values));
     dbMocks.addTaskLog.mockImplementation(async (_userId: number, taskId: string, actor: string, level: string, message: string) => {
       persistedLogs.push({ id: persistedLogs.length + 1, userId: 1, taskId, actor, level, message });

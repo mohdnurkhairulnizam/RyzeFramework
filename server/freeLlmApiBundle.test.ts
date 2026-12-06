@@ -1,0 +1,204 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+type RuntimeManifest = {
+  format: string;
+  product: string;
+  version: string;
+  upstreamRepository: string;
+  upstreamCommit: string;
+  archive: string;
+  archiveSha256: string;
+  license: string;
+  defaultHost: string;
+  defaultPort: number;
+  healthPath: string;
+};
+
+const repositoryRoot = path.resolve(import.meta.dirname, "..");
+const manifestPath = path.join(repositoryRoot, "vendor", "freellmapi", "runtime-manifest.json");
+const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as RuntimeManifest;
+const archivePath = path.join(repositoryRoot, "vendor", "freellmapi", manifest.archive);
+
+describe("bundled FreeLLMAPI runtime boundary", () => {
+  it("pins a source payload to a reviewed upstream revision", () => {
+    expect(manifest).toMatchObject({
+      format: "ryze-freellmapi-runtime-v1",
+      product: "FreeLLMAPI",
+      version: "0.9.9",
+      upstreamRepository: "https://github.com/tashfeenahmed/freellmapi",
+      license: "MIT",
+      defaultHost: "127.0.0.1",
+      defaultPort: 31415,
+      healthPath: "/v1/models",
+    });
+    expect(manifest.upstreamCommit).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it("matches the checked-in archive checksum and contains the upstream license", () => {
+    expect(existsSync(archivePath)).toBe(true);
+    const archive = readFileSync(archivePath);
+    expect(createHash("sha256").update(archive).digest("hex")).toBe(manifest.archiveSha256);
+    const files = execFileSync("tar", ["-tzf", archivePath], { encoding: "utf8" });
+    expect(files.split(/\r?\n/).some(file => /(^|\/)LICENSE$/.test(file))).toBe(true);
+  });
+
+  it("keeps provider keys outside the Ryze bundle contract", () => {
+    const serializedManifest = readFileSync(manifestPath, "utf8");
+    expect(serializedManifest).not.toMatch(/api[_-]?key|ENCRYPTION_KEY|freeapi\.db/i);
+    expect(manifest.databaseBoundary).toMatch(/separate|FreeLLMAPI/i);
+  });
+
+  it("uses unique runtime revisions instead of deleting a same-version tree", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
+    expect(manager).toContain("$Manifest.version + '-' + $revision");
+    expect(manager).toContain("Remove-DevelopmentMetadata $extracted.FullName");
+    expect(manager).not.toContain("$versionPath) { Repair-TreePermissions $versionPath; Remove-Item -LiteralPath $versionPath");
+  });
+
+  it("keeps protected configuration repair explicit and rewires moved Windows junctions", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
+    expect(manager).toContain("'Repair' { if (Test-Path -LiteralPath $SidecarEnv");
+    expect(manager).toContain("cannot be read. Run Manage-FreeLLMAPI.cmd doctor");
+    expect(manager).toContain("Repair-ExactFileAcl $SidecarEnv");
+    expect(manager).toContain("$managedPath -ne $SidecarRoot");
+    expect(manager).toContain("$recurse = $isContainer -and $managedPath -ne $SidecarRoot");
+    expect(manager).not.toContain("[pscustomobject]@{ path = $SidecarData; kind = 'container'");
+    expect(manager).toContain("Ensure-WorkspaceLinks $CurrentPath");
+    expect(manager).toContain("cmd.exe /d /c \"rmdir");
+    expect(manager).toContain("Junctions contain absolute Windows targets");
+    expect(manager).not.toMatch(/Remove-Item -LiteralPath \$linkPath/);
+  });
+
+  it("runs a read-only diagnostic preflight before creating a new sidecar tree", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8").replace(/\r\n/g, "\n");
+    const update = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8").replace(/\r\n/g, "\n");
+    expect(manager).toContain("ValidateSet('Install','Verify','Start','Stop','Restart','Health','Status','Doctor','Repair','Rollback','Backup','Restore')");
+    expect(manager).toContain("function Invoke-Doctor()");
+    expect(manager).toContain("[IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)");
+    expect(manager).toContain("cipher.exe");
+    expect(manager).toContain("$result.aclProtected");
+    expect(manager).toContain("$result.safe = $resolved.StartsWith($root");
+    expect(manager.indexOf("Invoke-Doctor\n  New-Item -ItemType Directory -Path $VersionsRoot")).toBeGreaterThan(-1);
+    expect(update).toContain("-Action Doctor -InstallDirectory $SourceDirectory");
+    expect(update.indexOf("-Action Doctor -InstallDirectory $SourceDirectory")).toBeLessThan(update.indexOf("robocopy.exe $SourceDirectory"));
+  });
+
+  it("stops the managed sidecar before update and restores its prior running state", () => {
+    const update = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8").replace(/\r\n/g, "\n");
+    expect(update).toContain("$sidecarWasRunning = [bool]$sidecarStatus.running");
+    expect(update).toContain("-Action Stop -InstallDirectory $SourceDirectory");
+    expect(update).toContain("The managed FreeLLMAPI sidecar is still running");
+    expect(update).toContain("-Action Start -InstallDirectory $InstallDirectory");
+    expect(update.indexOf("-Action Stop -InstallDirectory $SourceDirectory")).toBeLessThan(update.indexOf("robocopy.exe $SourceDirectory"));
+  });
+
+  it("treats stale sidecar PIDs safely and hashes readable files with sharing", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8").replace(/\r\n/g, "\n");
+    expect(manager).toContain("Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue");
+    expect(manager).toContain("$entryPoint = [IO.Path]::GetFullPath");
+    expect(manager).toContain("[IO.FileShare]::ReadWrite");
+    expect(manager).toContain("$sha256.ComputeHash($stream)");
+    expect(manager).not.toContain("The recorded FreeLLMAPI PID does not match the managed sidecar");
+  });
+
+  it("captures native ACL output instead of returning it from Read-SidecarEnv", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
+    expect(manager).toContain("[hashtable]$values = @{}");
+    expect(manager).toContain("return [hashtable]$values");
+    expect(manager).toContain("expected a hashtable");
+    expect(manager).toContain("Protected configuration SHA-256 before explicit repair");
+    expect(manager).toContain("Protected configuration SHA-256 after explicit repair");
+    expect(manager).toContain("if (Test-Path -LiteralPath $SidecarEnv -PathType Leaf)");
+    expect(manager).toContain("Existing FreeLLMAPI sidecar.env is missing a valid ENCRYPTION_KEY; it was not replaced.");
+    expect(manager).toContain("$resetOutput = @(& icacls.exe $Path /reset /C 2>&1)");
+    expect(manager).toContain("$grantOutput = @(& icacls.exe @grantArgs 2>&1)");
+    expect(manager).toContain("$takeownOutput = @(& takeown.exe /F $Path /D Y /A 2>&1)");
+    expect(manager).toContain("if (-not $exists -and -not $entry.required) { continue }");
+    expect(manager).toContain("better-sqlite3 binding loaded");
+    expect(manager).toContain("esbuild loaded");
+  });
+
+  it("allows native build scripts needed by the Windows runtime", () => {
+    const workspace = readFileSync(path.join(repositoryRoot, "pnpm-workspace.yaml"), "utf8");
+    expect(workspace).toContain("  - better-sqlite3");
+    expect(workspace).toContain("  - esbuild");
+  });
+
+  it("keeps the Windows startup sidecar existence check PowerShell-safe", () => {
+    const startScript = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Start-Ryze.ps1"), "utf8");
+    expect(startScript).toContain("if ((Test-Path -LiteralPath $sidecarManager -PathType Leaf) -and (Test-Path -LiteralPath $sidecarManifest -PathType Leaf))");
+    expect(startScript).not.toContain("Test-Path -LiteralPath $sidecarManager -PathType Leaf -and Test-Path -LiteralPath $sidecarManifest");
+  });
+
+  it("bootstraps supported Node.js through user-scoped winget when needed", () => {
+    const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
+    expect(installer).toContain("Get-Command winget.exe -ErrorAction SilentlyContinue");
+    expect(installer).toContain("--id OpenJS.NodeJS.LTS --exact --source winget --scope user");
+    expect(installer).toContain("--accept-package-agreements --accept-source-agreements --disable-interactivity");
+    expect(installer).toContain("Refresh-ProcessPath");
+    expect(installer).toContain("Get-SupportedNode");
+    expect(installer).toContain("winget could not install Node.js LTS");
+    expect(installer).not.toContain("Invoke-WebRequest");
+  });
+
+  it("resolves the pinned Windows pnpm executable directly", () => {
+    const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
+    expect(installer).toContain("Get-Command pnpm.cmd -ErrorAction SilentlyContinue");
+    expect(installer).toContain("& $pnpm.Source @PnpmArgs");
+    expect(installer).not.toContain("npx.cmd --yes pnpm@10.18.0 @PnpmArgs");
+  });
+
+  it("rejects unparenthesized Test-Path conjunctions across every Windows PowerShell script", () => {
+    const unsafe: string[] = [];
+    for (const scriptPath of readdirSync(path.join(repositoryRoot, "scripts", "windows"))) {
+      if (!scriptPath.endsWith(".ps1")) continue;
+      const source = readFileSync(path.join(repositoryRoot, "scripts", "windows", scriptPath), "utf8");
+      for (const [lineNumber, line] of source.split(/\r?\n/).entries()) {
+        if (/Test-Path\s+-LiteralPath[^\r\n]*\s-(?:and|or)\s+Test-Path\s+-LiteralPath/.test(line)) {
+          unsafe.push(`${scriptPath}:${lineNumber + 1}`);
+        }
+      }
+    }
+    expect(unsafe).toEqual([]);
+  });
+
+  it("covers the Windows Start-Ryze.cmd to managed sidecar startup chain", () => {
+    const cmd = readFileSync(path.join(repositoryRoot, "Start-Ryze.cmd"), "utf8");
+    const startScript = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Start-Ryze.ps1"), "utf8");
+    expect(cmd).toContain('set "SCRIPT=%~dp0scripts\\windows\\Start-Ryze.ps1"');
+    expect(cmd).toContain('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%"');
+    expect(startScript).toContain("$sidecarManager = Join-Path $InstallDirectory 'scripts\\windows\\Manage-FreeLLMAPI.ps1'");
+    expect(startScript).toContain("$sidecarManifest = Join-Path $InstallDirectory 'vendor\\freellmapi\\runtime-manifest.json'");
+    expect(startScript).toContain("-File $sidecarManager -Action Start -InstallDirectory $InstallDirectory");
+    expect(startScript).toContain("The managed FreeLLMAPI sidecar could not be started");
+  });
+
+  it("does not use PowerShell's read-only PID automatic variable", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
+    expect(manager).toContain("$recordedPid = 0");
+    expect(manager).toContain("[ref]$recordedPid");
+    expect(manager).toContain('ProcessId = $recordedPid');
+    expect(manager).not.toMatch(/\$pid\s*=/i);
+    expect(manager).not.toMatch(/\[ref\]\$pid\b/i);
+  });
+
+  it("keeps FreeLLMAPI profile transactions synchronous for better-sqlite3", () => {
+    const db = readFileSync(path.join(repositoryRoot, "server", "db.ts"), "utf8");
+    expect(db).not.toMatch(/db\.transaction\(async\s+tx\s*=>/);
+    expect(db).toContain("tx.insert(ryzeFreeLlmApiProfiles)");
+    expect(db).toContain(".onConflictDoUpdate");
+    expect(db).toContain(".run();");
+  });
+
+  it("ships a cleanup utility that protects the sidecar data boundary", () => {
+    const cleanup = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Cleanup-FreeLLMAPI-StaleVersions.ps1"), "utf8");
+    expect(cleanup).toContain("$dataRoot = Join-Path $resolvedSidecarRoot 'data'");
+    expect(cleanup).toContain("$_.Name -notin @('current', 'previous')");
+    expect(cleanup).toContain("freeapi.db");
+    expect(existsSync(path.join(repositoryRoot, "Cleanup-FreeLLMAPI-StaleVersions.cmd"))).toBe(true);
+  });
+});

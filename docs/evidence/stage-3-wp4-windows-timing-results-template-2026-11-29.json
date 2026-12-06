@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "recordType": "WP-4_DISPOSABLE_WINDOWS_SYNTHETIC_TIMING_COMPARISON",
+  "status": "NOT_RUN",
+  "authorization": {
+    "draftRequestDocument": "docs/stage-3-wp4-windows-prototype-plan-2026-11-29.md",
+    "ownerAuthorizationReceived": false,
+    "authorizationId": null,
+    "authorizedScope": "Execution requires owner authorization for this bounded disposable Windows synthetic timing scope."
+  },
+  "selectedPrototype": {
+    "host": "Manually launched independent Python supervisor console process",
+    "ipc": "Local Win32 named pipe with explicit DACL and PIPE_REJECT_REMOTE_CLIENTS",
+    "persistentWindowsRegistration": false,
+    "ryzeRuntimeUsed": false
+  },
+  "linuxReference": {
+    "test": "Synthetic Linux scheduler + Unix-domain datagram IPC under CPU load",
+    "os": "Linux",
+    "logicalCpus": 6,
+    "cpuStressWorkers": 5,
+    "workerDutyTargetPercent": 90.0,
+    "meanCpuUtilizationPercent": 75.396,
+    "meanLoadAverage1m": 4.691,
+    "durationSeconds": 3600.506,
+    "targetIntervals": 120,
+    "successfulIntervals": 120,
+    "ipcFailures": 0,
+    "scheduleWakeJitterMs": {
+      "p99": 0.244,
+      "maximum": 1.031
+    },
+    "ipcRoundTripMs": {
+      "p99": 0.338,
+      "maximum": 4.793
+    },
+    "combinedDeliveryJitterMs": {
+      "p99": 1.16,
+      "maximum": 4.901
+    },
+    "overallLinuxSyntheticResult": "PASS",
+    "caveat": "Reference only; Linux scheduler and Unix-domain sockets are not Windows Task Scheduler, Windows named pipes, or Ryze runtime validation."
+  },
+  "windowsRun": {
+    "runId": null,
+    "startedUtc": null,
+    "endedUtc": null,
+      "host": {
+      "windowsEdition": null,
+      "windowsVersionBuild": null,
+      "architecture": null,
+      "pythonVersion": null,
+      "logicalProcessors": null,
+      "profileType": null,
+      "onAcPower": null
+    },
+    "pipe": {
+      "implementation": null,
+      "randomizedNameUsed": null,
+      "explicitDaclVerified": null,
+      "allowedSidsSummary": null,
+      "remoteClientsRejected": null,
+      "firstPipeInstanceEnforced": null,
+      "maxInstances": null,
+      "messageLimitBytes": null,
+      "ackTimeoutSeconds": null,
+      "producerConnectTimeoutSeconds": 120
+    },
+    "load": {
+      "warmupSeconds": 300,
+      "workerCount": null,
+      "perWorkerDutyTargetPercent": null,
+      "nominalCpuTargetPercent": null,
+      "meanTotalCpuUtilizationPercent": null,
+      "p95TotalCpuUtilizationPercent": null,
+      "maximumTotalCpuUtilizationPercent": null,
+      "sustainedAbove90PercentMinutes": null,
+      "loadBandValid": null,
+      "thermalOrResponsivenessStopTriggered": null,
+      "safetyStopCode": null
+    },
+    "protocol": {
+      "heartbeatIntervalSeconds": 30,
+      "targetSamples": 120,
+      "minimumMeasurementSeconds": 3600,
+      "actualMeasurementSeconds": null,
+      "successfulSamples": null,
+      "missedSamples": null,
+      "ipcFailures": null,
+      "p99Method": "Nearest rank: sorted sample at rank ceil(0.99 * n).",
+      "perSampleCsvColumns": [
+        "sequence",
+        "scheduledDueMonotonicNs",
+        "heartbeatSendMonotonicNs",
+        "supervisorReceiveMonotonicNs",
+        "ackReceiveMonotonicNs",
+        "scheduleWakeJitterMs",
+        "ipcRoundTripMs",
+        "combinedDeliveryJitterMs",
+        "totalCpuUtilizationPercent",
+        "ipcOutcome"
+      ]
+    },
+    "measurements": {
+      "scheduleWakeJitterMs": {
+        "p99": null,
+        "maximum": null
+      },
+      "ipcRoundTripMs": {
+        "p99": null,
+        "maximum": null
+      },
+      "combinedDeliveryJitterMs": {
+        "p99": null,
+        "maximum": null
+      }
+    },
+    "criteria": {
+      "atLeast120SuccessfulSamples": null,
+      "durationAtLeast3600Seconds": null,
+      "meanCpuWithin65To85Percent": null,
+      "explicitDaclAndRemoteRejectionVerified": null,
+      "zeroIpcFailures": null,
+      "p99ScheduleWakeJitterAtMost5000Ms": null,
+      "p99IpcRoundTripAtMost5000Ms": null,
+      "p99CombinedDeliveryJitterAtMost5000Ms": null,
+      "noCombinedDelayAbove10000Ms": null,
+      "noRyzeRuntimeOrDataAccess": null,
+      "noTaskOrServiceRegistration": null,
+      "temporaryProcessesStoppedAndWorkspaceCleaned": null
+    },
+    "comparisonToLinuxMs": {
+      "scheduleWakeJitterP99Delta": null,
+      "ipcRoundTripP99Delta": null,
+      "combinedDeliveryJitterP99Delta": null,
+      "scheduleWakeJitterMaximumDelta": null,
+      "ipcRoundTripMaximumDelta": null,
+      "combinedDeliveryJitterMaximumDelta": null
+    },
+    "outcome": {
+      "loadValidity": "NOT_RUN",
+      "thresholdResult": "NOT_RUN",
+      "syntheticScopeResult": "NOT_RUN",
+      "wp4AcceptanceClaimed": false,
+      "failurePhase": null,
+      "failureCode": null,
+      "summary": null
+    },
+    "sanitizedEvidence": {
+      "rawSampleFileRelativePath": null,
+      "aggregateFileRelativePath": null,
+      "containsCredentialsOrPrivateData": false
+    }
+  },
+  "safetyBoundary": {
+    "normalRyzeProfileAccessed": false,
+    "ryzeExecutableLaunched": false,
+    "sqliteAccessedOrMutated": false,
+    "mempalaceAccessedOrEnabled": false,
+    "credentialsEnvFilesOrTelegramSessionsAccessed": false,
+    "privateBackupsOrDocumentsAccessed": false,
+    "scheduledTaskCreated": false,
+    "windowsServiceInstalledOrRegistered": false,
+    "executionPolicyChanged": false,
+    "productionProcessStartedStoppedOrRestarted": false
+  },
+  "limitations": [
+    "A passing result applies only to this disposable synthetic Windows timing run.",
+    "Compare Windows absolute values to the Linux reference, but do not treat Linux results as a Windows substitute.",
+    "This template does not claim WP-4 implementation, service recovery, or runtime acceptance."
+  ]
+}

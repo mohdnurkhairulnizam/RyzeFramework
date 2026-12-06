@@ -1,0 +1,107 @@
+{
+  "date": "2026-11-30",
+  "status": "GATE1_CLOSED_WITH_OWNER_CONDITION_STAGE2_CLOSED_BY_OWNER_BASELINE_REFERENCE_FROZEN",
+  "stage1": "PARTIAL",
+  "stage2": "CLOSED_WITH_OWNER_APPROVAL_FOR_SIGNOFF_SCOPE",
+  "stage2Closure": {
+    "status": "CLOSED_WITH_OWNER_APPROVAL",
+    "ownerDecisionDate": "2026-11-30",
+    "ownerDecisionSource": "Current task: owner approved Stage 2 closure and directed the baseline freeze next.",
+    "scope": "The evidence and bounded acceptance scope represented in docs/stage-2-signoff-matrix-2026-11-29.md.",
+    "limitations": [
+      "Owner-approved closure is an administrative signoff of the recorded Stage 2 scope, not proof that every possible production-corpus or unrestricted behavior passed.",
+      "Stage 1 remains PARTIAL; this does not complete or waive its origin criteria.",
+      "Stage 3 and Stage 4 completion are not implied."
+    ]
+  },
+  "baselineFrozen": true,
+  "baselineFreeze": {
+    "status": "REFERENCE_FROZEN_FROM_EXISTING_OWNER_REPORTED_RECORD",
+    "date": "2026-11-30",
+    "type": "Documented Stage 2 package/reference freeze; not a Git tag, rebuilt archive, or freeze of the current feature-branch tip.",
+    "scope": "The already-recorded Stage 2 tested Windows package identity, its owner-reported read-only SQLite fingerprint/counts, and the safe operating defaults. No new package or database was accessed.",
+    "branchHeadAtDecision": "36ed4f54cca267968371a4d918e1ba558889a527",
+    "frozenReference": "testedWindowsBaseline",
+    "limitations": [
+      "The exact ZIP is not present in this sandbox; its checksum is carried from the prior record and was not recomputed during this task.",
+      "The SQLite fingerprint is a prior owner-reported target-Windows read-only value, not a new measurement. Its source record does not establish that the profile was synthetic; do not label it synthetic.",
+      "No live database, private content, credentials, .env, backup, or Telegram session was accessed or added to Git during this freeze.",
+      "The frozen application commit predates later Stage 3 code on the current feature branch; it is the Stage 2 baseline reference, not the current branch tip."
+    ]
+  },
+  "retentionEvidence": {
+    "status": "OWNER_ACCEPTED_CONDITIONAL_CLOSURE_ACCELERATED_ONLY",
+    "acceleratedCandidate": {
+      "approach": "10-minute test-only synthetic retention verification",
+      "ownerDecision": "ONE_RUN_AUTHORIZED_AND_EXECUTED",
+      "implementationPrepared": true,
+      "packageId": "RyzeFramework-Windows-Stage2-Retention-10m-Synthetic-20261130-Fix1",
+      "packageSha256": "3531af89c66799494305d2864b54b6b7789b5be4dc6e0dc98c522ba221518dd2",
+      "sourceBaselineCommit": "52b97ef4c172e288d7127ed8edea5226d3682e5c",
+      "runId": "3beb3d2e19c40aa3",
+      "ownerAuthorizationId": "RYZE-RET10M-3531AF89C6679949",
+      "windowsRunAuthorized": true,
+      "windowsRunStatus": "PASS_OWNER_REPORTED",
+      "evidencePackageIdentity": "RyzeFramework-Windows-Stage2-Retention-10m-Synthetic-20261130-Prep",
+      "packageLabelReconciliation": "PREP_VS_FIX1_DISCREPANCY_RETAINED_AND_DOCUMENTED; ORIGINAL_JSON_UNCHANGED; NOT_INDEPENDENTLY_RESOLVED",
+      "literal30DayObservation": false,
+      "productionRetentionDays": 30,
+      "gateClosureApproved": true
+    },
+    "evidence": {
+      "originalJson": "docs/evidence/stage-2-retention-windows-3beb3d2e19c40aa3.json",
+      "reconciliation": "docs/evidence/stage-2-retention-windows-3beb3d2e19c40aa3-reconciliation.md",
+      "evidenceJsonSha256": "b2b965a6202f35b48d599ccb81f4f1c74cc80b2be584cc76a9e833dad721620b",
+      "reconciliationSha256": "11ac711db96c47b7381d019a5bd63980579a2a91314c74b856edbbd4f6daddba"
+    },
+    "ownerClosureDisposition": {
+      "status": "CLOSED_WITH_OWNER_CONDITION",
+      "date": "2026-11-30",
+      "remark": "Revisit only if a retention issue is observed after production; otherwise retain this decision as a remark and do not repeat the test.",
+      "basis": "Owner-reported PASS for the bounded 10-minute accelerated synthetic run only.",
+      "reopenTrigger": "A retention issue observed after production.",
+      "packageIdentity": "Original JSON says Prep; console/authorization identify Fix1. The discrepancy remains documented; closure is not independent attestation of the executed archive."
+    }
+  },
+  "testedWindowsBaseline": {
+    "applicationCommit": "6e41b0b994ff7e024b953a6a46ded58183571b29",
+    "package": "RyzeFramework-Windows-Stage2-BoundedFile-DeliveryFix-20261129.zip",
+    "packageSha256": "edd28472204250b405761ee253290a7fea714630b2ee00d584e5668d79b1e1ca",
+    "packageAvailabilityInSandbox": "NOT_PRESENT",
+    "packageHashRecomputedDuringFreeze": false,
+    "sqliteFingerprintSource": "docs/evidence/mempalace-phase-4-target-windows-2026-11-29.json; prior owner-reported sanitized read-only target-Windows evidence",
+    "sqliteFingerprintProfileClassification": "NOT_ESTABLISHED_AS_SYNTHETIC_IN_SOURCE_RECORD",
+    "memorySha256": "2d12d09fa65578df6e7178bdc209496ecb333de5dc0a913e9f3d45548af49257",
+    "fingerprintReadOnly": true,
+    "fingerprintBeforeAfterUnchanged": true,
+    "counts": {
+      "users": 1,
+      "memories": 20,
+      "identities": 1,
+      "identityRevisions": 2,
+      "systemMemory": 1
+    }
+  },
+  "safetyBoundaries": {
+    "sqliteAuthoritative": true,
+    "mempalacePermanentAuthority": false,
+    "mempalaceDefaultMode": "disabled",
+    "derivedSearchEnabled": false,
+    "automaticCaptureEnabled": false,
+    "broadProjectionEnabled": false,
+    "generatedFiles": "bounded Markdown summary only",
+    "normalProfileOrPrivateDatabaseAccessedDuringFreeze": false,
+    "newDatabaseFingerprintCreatedDuringFreeze": false,
+    "liveProductionMutationAttempted": false,
+    "originBlueprintStage3RuntimeStarted": false
+  },
+  "stageStatus": {
+    "stage1": "PARTIAL_CLOSED_FOR_SEQUENCING_NOT_COMPLETE",
+    "gate1Retention": "CLOSED_WITH_OWNER_CONDITION",
+    "stage2": "CLOSED_WITH_OWNER_APPROVAL_FOR_SIGNOFF_SCOPE",
+    "baseline": "REFERENCE_FROZEN_WITH_PROVENANCE_LIMITS",
+    "stage3": "INCOMPLETE_RUNTIME_ACTIVATION_NOT_STARTED_NOT_AUTHORIZED",
+    "stage4": "NOT_IMPLEMENTED_DESIGN_ONLY"
+  },
+  "freezeDecision": "The owner-approved Stage 2 signoff scope is closed. Separately, the existing owner-reported Stage 2 Windows package and read-only SQLite fingerprint identity are frozen as a documented reference, with the stated archive-availability and fingerprint-provenance limits. Production retention remains 30 days; the accelerated test is not a literal 30-day observation. No database or private content was accessed during this decision."
+}

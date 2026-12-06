@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "recordType": "STAGE2_DISPOSABLE_WINDOWS_ACCELERATED_RETENTION",
+  "status": "PASS",
+  "packageIdentity": "RyzeFramework-Windows-Stage2-Retention-10m-Synthetic-20261130-Prep",
+  "sourceBaselineCommit": "52b97ef4c172e288d7127ed8edea5226d3682e5c",
+  "resultLabel": "ACCELERATED_SYNTHETIC_10_MINUTES_NOT_30_DAY_OBSERVATION",
+  "runId": "3beb3d2e19c40aa3",
+  "authorization": {
+    "preparationAuthorized": true,
+    "windowsRunAuthorized": true,
+    "finalRunConfirmationRequired": false,
+    "ownerAuthorizationId": "RYZE-RET10M-3531AF89C6679949"
+  },
+  "testConfiguration": {
+    "effectiveTestRetentionMs": 600000,
+    "productionRetentionDefaultDays": 30,
+    "productionEnvironmentSettingChanged": false,
+    "testOnlyDurationInjection": true,
+    "sweepTrigger": "fresh synthetic worker process calling the same startup-sweep routine"
+  },
+  "checks": {
+    "markerAAvailableBeforeExpiry": true,
+    "markerAExpiredAtSweep": true,
+    "markerAMetadataAbsentAfterSweep": true,
+    "markerABytesAbsentAfterSweep": true,
+    "markerBRemainsAvailable": true,
+    "dashboardDataLayerAfterSweepCorrect": true,
+    "syntheticMemoryVaultDataLayerAvailableAndUnchanged": true,
+    "dashboardCheckScope": "getDashboard data-layer response only; no browser UI inspection",
+    "memoryVaultCheckScope": "synthetic system-memory database records only; no browser UI inspection",
+    "browserUiOpened": false,
+    "sqliteIntegrityCheck": "ok",
+    "fileRowsBeforeAfter": [
+      2,
+      1
+    ],
+    "syntheticMemoryCountBeforeAfter": [
+      1,
+      1
+    ],
+    "nonFileFingerprintsMatched": true,
+    "productionDefaultRemained30Days": true
+  },
+  "timing": {
+    "actualElapsedSeconds": 660.961,
+    "markerACreatedUtc": "2026-11-30T04:01:24.000Z",
+    "controlMarkerCreatedUtc": "2026-11-30T04:09:25.000Z",
+    "sweepUtc": "2026-11-30T04:12:24.982Z"
+  },
+  "counts": {
+    "fileRowsBefore": 2,
+    "fileRowsAfter": 1,
+    "syntheticMemoryBefore": 1,
+    "syntheticMemoryAfter": 1
+  },
+  "fingerprints": {
+    "memoryBefore": "e094f5062e42cb4ee522b29633eb3e31f129c0fd141fd4efc3353be929b1b5aa",
+    "memoryAfter": "e094f5062e42cb4ee522b29633eb3e31f129c0fd141fd4efc3353be929b1b5aa",
+    "identityBefore": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "identityAfter": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "usersBefore": "603f98b7c08bd6d9960cc2ac5119db11d6f18c55a9fb2f7d8ef680c20add7688",
+    "usersAfter": "603f98b7c08bd6d9960cc2ac5119db11d6f18c55a9fb2f7d8ef680c20add7688"
+  },
+  "safetyBoundary": {
+    "normalRyzeProfileAccessed": false,
+    "liveDatabaseAccessedOrMutated": false,
+    "privateBackupOrUserFileAccessed": false,
+    "dotenvOrCredentialsLoaded": false,
+    "telegramSessionAccessed": false,
+    "memPalaceEnabled": false,
+    "externalProviderContacted": false,
+    "persistentEnvironmentOrServiceSettingChanged": false,
+    "productionProcessStartedStoppedOrRestarted": false
+  },
+  "cleanup": {
+    "syntheticChildProcessesStopped": true,
+    "temporaryWorkspaceRemoved": true
+  },
+  "limitation": "Accelerated synthetic evidence only. It is not a literal 30-day observation and does not validate a 30-day uninterrupted Windows run.",
+  "failurePhase": null,
+  "failureDiagnostic": null,
+  "productionDefaultDays": 30,
+  "productionDefaultMs": 2592000000,
+  "effectiveTestRetentionMs": 600000,
+  "actualElapsedSeconds": 660.961,
+  "sweepTrigger": "fresh synthetic worker process calling the same startup-sweep routine",
+  "deletedByStartupSweep": 1,
+  "preSweep": {
+    "integrityCheck": "ok",
+    "counts": {
+      "users": 1,
+      "ryze_files": 2,
+      "ryze_memory": 0,
+      "ryze_system_memory": 1,
+      "ryze_identity_profiles": 0
+    },
+    "memoryFingerprint": "e094f5062e42cb4ee522b29633eb3e31f129c0fd141fd4efc3353be929b1b5aa",
+    "identityFingerprint": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "usersFingerprint": "603f98b7c08bd6d9960cc2ac5119db11d6f18c55a9fb2f7d8ef680c20add7688"
+  },
+  "postSweep": {
+    "integrityCheck": "ok",
+    "counts": {
+      "users": 1,
+      "ryze_files": 1,
+      "ryze_memory": 0,
+      "ryze_system_memory": 1,
+      "ryze_identity_profiles": 0
+    },
+    "memoryFingerprint": "e094f5062e42cb4ee522b29633eb3e31f129c0fd141fd4efc3353be929b1b5aa",
+    "identityFingerprint": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "usersFingerprint": "603f98b7c08bd6d9960cc2ac5119db11d6f18c55a9fb2f7d8ef680c20add7688"
+  }
+}

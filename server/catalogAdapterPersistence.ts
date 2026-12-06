@@ -1,0 +1,147 @@
+import { and, desc, eq } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { getDb } from "./db";
+import { ryzeCatalogAdapterProposals } from "../drizzle/schema";
+import {
+  validateCatalogAdapterProposal,
+  type CatalogAdapterProposal,
+} from "./catalogAdapterEvolution";
+
+const STATUS_TRANSITIONS: Record<CatalogAdapterProposal["status"], CatalogAdapterProposal["status"][]> = {
+  proposed: ["isolated", "blocked"],
+  isolated: ["validated", "blocked"],
+  validated: ["approved", "blocked"],
+  approved: ["active", "blocked"],
+  active: ["blocked"],
+  blocked: [],
+};
+
+export type StoredCatalogAdapterProposal = CatalogAdapterProposal & { id: string };
+
+function parseJson<T>(value: string, field: string): T {
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    throw new Error(`Catalog adapter proposal ${field} is malformed; inspection failed closed.`);
+  }
+}
+
+function toCandidate(row: typeof ryzeCatalogAdapterProposals.$inferSelect): CatalogAdapterProposal {
+  return {
+    proposal: parseJson<CatalogAdapterProposal["proposal"]>(row.proposal, "proposal"),
+    catalog: parseJson<CatalogAdapterProposal["catalog"]>(row.catalogSnapshot, "catalogSnapshot"),
+    boundary: parseJson<CatalogAdapterProposal["boundary"]>(row.boundary, "boundary"),
+    proposalHash: row.proposalHash,
+    status: row.status,
+    validationEvidence: row.validationEvidence,
+    ownerApprovalId: row.ownerApprovalId,
+    rollbackCheckpointId: row.rollbackCheckpointId,
+    recipeKey: row.recipeKey,
+  };
+}
+
+function toStoredCandidate(row: typeof ryzeCatalogAdapterProposals.$inferSelect): StoredCatalogAdapterProposal {
+  return { id: row.id, ...toCandidate(row) };
+}
+
+function assertOwner(candidate: CatalogAdapterProposal, userId: number) {
+  if (candidate.proposal.ownerScope !== `owner:${userId}`) {
+    throw new Error("Catalog adapter proposal is not owned by this user.");
+  }
+}
+
+function assertPersistable(candidate: CatalogAdapterProposal) {
+  const validationCandidate = candidate.status === "approved" || candidate.status === "active"
+    ? { ...candidate, status: "validated" as const }
+    : candidate;
+  const decision = validateCatalogAdapterProposal(validationCandidate);
+  if (!decision.allowed && candidate.status !== "blocked") {
+    throw new Error(`Catalog adapter proposal rejected: ${decision.issues.join(",")}`);
+  }
+  if (candidate.status === "active" && (!candidate.ownerApprovalId || !candidate.rollbackCheckpointId || !candidate.validationEvidence)) {
+    throw new Error("Active catalog adapter proposals require validation evidence, owner approval, and a rollback checkpoint.");
+  }
+}
+
+export async function saveCatalogAdapterProposal(userId: number, candidate: CatalogAdapterProposal) {
+  assertOwner(candidate, userId);
+  assertPersistable(candidate);
+  const db = await getDb();
+  const id = `catalog_adapter_${nanoid(16)}`;
+  await db.insert(ryzeCatalogAdapterProposals).values({
+    id,
+    userId,
+    ownerScope: candidate.proposal.ownerScope,
+    providerKey: candidate.boundary.providerKey,
+    proposalHash: candidate.proposalHash,
+    catalogSnapshot: JSON.stringify(candidate.catalog),
+    boundary: JSON.stringify(candidate.boundary),
+    proposal: JSON.stringify(candidate.proposal),
+    status: candidate.status,
+    validationEvidence: candidate.validationEvidence,
+    ownerApprovalId: candidate.ownerApprovalId,
+    rollbackCheckpointId: candidate.rollbackCheckpointId,
+    recipeKey: candidate.recipeKey,
+  }).onConflictDoNothing();
+  const [row] = await db.select().from(ryzeCatalogAdapterProposals).where(and(
+    eq(ryzeCatalogAdapterProposals.userId, userId),
+    eq(ryzeCatalogAdapterProposals.proposalHash, candidate.proposalHash),
+  )).limit(1);
+  if (!row) throw new Error("Catalog adapter proposal could not be persisted.");
+  return toStoredCandidate(row);
+}
+
+export async function listCatalogAdapterProposals(userId: number, providerKey?: string) {
+  const db = await getDb();
+  const filters = [eq(ryzeCatalogAdapterProposals.userId, userId), eq(ryzeCatalogAdapterProposals.ownerScope, `owner:${userId}`)];
+  if (providerKey) filters.push(eq(ryzeCatalogAdapterProposals.providerKey, providerKey));
+  const rows = await db.select().from(ryzeCatalogAdapterProposals)
+    .where(and(...filters))
+    .orderBy(desc(ryzeCatalogAdapterProposals.updatedAt), desc(ryzeCatalogAdapterProposals.createdAt));
+  return rows.map(toStoredCandidate);
+}
+
+export async function getCatalogAdapterProposal(userId: number, id: string) {
+  const db = await getDb();
+  const [row] = await db.select().from(ryzeCatalogAdapterProposals).where(and(
+    eq(ryzeCatalogAdapterProposals.id, id),
+    eq(ryzeCatalogAdapterProposals.userId, userId),
+    eq(ryzeCatalogAdapterProposals.ownerScope, `owner:${userId}`),
+  )).limit(1);
+  return row ? toStoredCandidate(row) : null;
+}
+
+export async function transitionCatalogAdapterProposal(userId: number, id: string, input: {
+  status: CatalogAdapterProposal["status"];
+  validationEvidence?: string | null;
+  ownerApprovalId?: string | null;
+  rollbackCheckpointId?: string | null;
+}) {
+  const current = await getCatalogAdapterProposal(userId, id);
+  if (!current) return null;
+  if (!STATUS_TRANSITIONS[current.status].includes(input.status)) {
+    throw new Error(`Catalog adapter proposal transition ${current.status} -> ${input.status} is not permitted.`);
+  }
+  const next: CatalogAdapterProposal = {
+    ...current,
+    status: input.status,
+    validationEvidence: input.validationEvidence === undefined ? current.validationEvidence : input.validationEvidence,
+    ownerApprovalId: input.ownerApprovalId === undefined ? current.ownerApprovalId : input.ownerApprovalId,
+    rollbackCheckpointId: input.rollbackCheckpointId === undefined ? current.rollbackCheckpointId : input.rollbackCheckpointId,
+  };
+  assertOwner(next, userId);
+  assertPersistable(next);
+  const db = await getDb();
+  await db.update(ryzeCatalogAdapterProposals).set({
+    status: next.status,
+    validationEvidence: next.validationEvidence,
+    ownerApprovalId: next.ownerApprovalId,
+    rollbackCheckpointId: next.rollbackCheckpointId,
+    updatedAt: new Date(),
+  }).where(and(
+    eq(ryzeCatalogAdapterProposals.id, id),
+    eq(ryzeCatalogAdapterProposals.userId, userId),
+    eq(ryzeCatalogAdapterProposals.ownerScope, `owner:${userId}`),
+  ));
+  return getCatalogAdapterProposal(userId, id);
+}

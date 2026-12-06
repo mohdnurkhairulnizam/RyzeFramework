@@ -3,6 +3,7 @@ import {
   integer,
   sqliteTable,
   text,
+  index,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
@@ -70,16 +71,110 @@ export const ryzeTaskLogs = sqliteTable("ryze_task_logs", {
   createdAt: timestampMs("createdAt"),
 }, (table) => [uniqueIndex("ryze_task_logs_task_sequence_uq").on(table.taskId, table.sequence)]);
 
+export const ryzeApprovalRequests = sqliteTable("ryze_approval_requests", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  sessionId: text("sessionId").notNull(),
+  toolName: text("toolName").notNull(),
+  risk: text("risk").notNull(),
+  inputDigest: text("inputDigest").notNull(),
+  argumentKeys: text("argumentKeys").notNull().default("[]"),
+  status: text("status", { enum: ["pending", "approved", "denied", "consumed", "expired"] }).notNull().default("pending"),
+  requestedAt: timestampMs("requestedAt"),
+  resolvedAt: integer("resolvedAt", { mode: "timestamp_ms" }),
+  resolutionRef: text("resolutionRef"),
+}, (table) => [
+  index("ryze_approval_requests_owner_status_idx").on(table.userId, table.status, table.requestedAt),
+  index("ryze_approval_requests_match_idx").on(table.userId, table.sessionId, table.toolName, table.inputDigest, table.status),
+]);
+
 export const ryzeMemory = sqliteTable("ryze_memory", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
   scope: text("scope", { enum: ["core", "evolving"] }).notNull(),
+  legacyScope: text("legacyScope", { enum: ["core", "evolving"] }),
+  category: text("category", { enum: ["system", "experience", "personal"] }),
+  memoryType: text("memoryType", { enum: ["episodic", "semantic", "procedural", "preference", "project"] }),
+  ownerScope: text("ownerScope").notNull().default("owner"),
+  sourceSystemId: text("sourceSystemId"),
+  branchId: text("branchId").notNull().default("main"),
+  sourceRef: text("sourceRef"),
+  derivedFrom: text("derivedFrom"),
+  createdBy: text("createdBy", { enum: ["owner", "ryze_candidate_approved", "system_process"] }),
+  updatedAt: timestampMs("updatedAt"),
+  version: integer("version"),
+  status: text("status", { enum: ["candidate", "active", "superseded", "archived", "legacy_unclassified"] }).default("legacy_unclassified"),
+  sensitivity: text("sensitivity", { enum: ["normal", "restricted"] }).default("normal"),
+  syncStatus: text("syncStatus", { enum: ["local", "pending", "synced", "conflicted"] }).default("local"),
   kind: text("kind").notNull(),
   content: text("content").notNull(),
   tags: text("tags").notNull(),
   outcome: text("outcome", { enum: ["SUCCESS", "FAIL", "NEUTRAL"] }).default("NEUTRAL").notNull(),
   createdAt: timestampMs("createdAt"),
 });
+
+export const ryzeIdentityProfiles = sqliteTable("ryze_identity_profiles", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  role: text("role").notNull(),
+  description: text("description").notNull(),
+  communicationStyle: text("communicationStyle").notNull(),
+  workingPrinciples: text("workingPrinciples").notNull(),
+  version: integer("version").notNull().default(1),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [uniqueIndex("ryze_identity_profiles_user_uq").on(table.userId)]);
+
+export const ryzeIdentityRevisions = sqliteTable("ryze_identity_revisions", {
+  id: text("id").primaryKey(),
+  profileId: text("profileId").notNull().references(() => ryzeIdentityProfiles.id, { onDelete: "cascade" }),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  role: text("role").notNull(),
+  description: text("description").notNull(),
+  communicationStyle: text("communicationStyle").notNull(),
+  workingPrinciples: text("workingPrinciples").notNull(),
+  version: integer("version").notNull(),
+  changedBy: text("changedBy", { enum: ["owner", "system_process"] }).notNull(),
+  createdAt: timestampMs("createdAt"),
+});
+
+export const ryzeSystemMemory = sqliteTable("ryze_system_memory", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  memoryType: text("memoryType", { enum: ["episodic", "semantic", "procedural", "preference", "project"] }).notNull(),
+  content: text("content").notNull(),
+  tags: text("tags").notNull(),
+  sourceSystemId: text("sourceSystemId").notNull(),
+  branchId: text("branchId").notNull().default("main"),
+  sourceRef: text("sourceRef"),
+  derivedFrom: text("derivedFrom"),
+  createdBy: text("createdBy", { enum: ["owner", "ryze_candidate_approved", "system_process"] }).notNull(),
+  version: integer("version").notNull().default(1),
+  status: text("status", { enum: ["candidate", "active", "superseded", "archived"] }).notNull().default("active"),
+  sensitivity: text("sensitivity", { enum: ["normal", "restricted"] }).notNull().default("normal"),
+  syncStatus: text("syncStatus", { enum: ["local", "pending", "synced", "conflicted"] }).notNull().default("local"),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+});
+
+export const ryzeMemoryProjectionOutbox = sqliteTable("ryze_memory_projection_outbox", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  memoryId: text("memoryId").notNull(),
+  operation: text("operation", { enum: ["upsert", "delete"] }).notNull(),
+  projectionKey: text("projectionKey").notNull(),
+  payload: text("payload"),
+  status: text("status", { enum: ["pending", "in_flight", "applied", "failed"] }).notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  lastError: text("lastError"),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+  appliedAt: integer("appliedAt", { mode: "timestamp_ms" }),
+}, (table) => [
+  uniqueIndex("ryze_memory_projection_outbox_key_uq").on(table.userId, table.projectionKey),
+]);
 
 export const ryzeSkills = sqliteTable("ryze_skills", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -92,6 +187,78 @@ export const ryzeSkills = sqliteTable("ryze_skills", {
   updatedAt: timestampMs("updatedAt"),
 }, (table) => [uniqueIndex("ryze_skills_user_domain_uq").on(table.userId, table.domain)]);
 
+export const ryzeSkillRegistryRevisions = sqliteTable("ryze_skill_registry_revisions", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  ownerScope: text("ownerScope").notNull(),
+  skillId: text("skillId").notNull(),
+  name: text("name").notNull(),
+  tier: text("tier", { enum: ["core", "evolving"] }).notNull(),
+  revision: text("revision").notNull(),
+  status: text("status", { enum: ["proposed", "prepared", "isolated", "validated", "approved", "active", "monitored", "rolled_back", "retired", "blocked", "disabled"] }).notNull().default("proposed"),
+  description: text("description").notNull(),
+  permissions: text("permissions").notNull().default("[]"),
+  dependencies: text("dependencies").notNull().default("[]"),
+  inputContract: text("inputContract").notNull().default("{}"),
+  outputContract: text("outputContract").notNull().default("{}"),
+  contentHash: text("contentHash").notNull(),
+  previousRevision: text("previousRevision"),
+  validationStatus: text("validationStatus", { enum: ["not-run", "passed", "failed", "expired"] }).notNull().default("not-run"),
+  validationEvidence: text("validationEvidence"),
+  ownerApprovalId: text("ownerApprovalId"),
+  ownerApprovalAt: integer("ownerApprovalAt", { mode: "timestamp_ms" }),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_skill_registry_owner_skill_revision_uq").on(table.userId, table.skillId, table.revision),
+]);
+
+export const ryzeCatalogAdapterProposals = sqliteTable("ryze_catalog_adapter_proposals", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  ownerScope: text("ownerScope").notNull(),
+  providerKey: text("providerKey").notNull(),
+  proposalHash: text("proposalHash").notNull(),
+  catalogSnapshot: text("catalogSnapshot").notNull(),
+  boundary: text("boundary").notNull(),
+  proposal: text("proposal").notNull(),
+  status: text("status", { enum: ["proposed", "isolated", "validated", "approved", "active", "blocked"] }).notNull().default("proposed"),
+  validationEvidence: text("validationEvidence"),
+  ownerApprovalId: text("ownerApprovalId"),
+  rollbackCheckpointId: text("rollbackCheckpointId"),
+  recipeKey: text("recipeKey"),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_catalog_adapter_owner_hash_uq").on(table.userId, table.proposalHash),
+  index("ryze_catalog_adapter_owner_status_idx").on(table.userId, table.status, table.updatedAt),
+  index("ryze_catalog_adapter_owner_provider_idx").on(table.userId, table.providerKey, table.status),
+]);
+
+export const ryzeOwnerCorrections = sqliteTable("ryze_owner_corrections", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  ownerScope: text("ownerScope").notNull(),
+  sourceChannel: text("sourceChannel").notNull(),
+  sourceTaskId: text("sourceTaskId").references(() => ryzeTasks.id, { onDelete: "set null" }),
+  sourceSessionId: text("sourceSessionId").references(() => ryzeSessions.id, { onDelete: "set null" }),
+  sourceMessageRef: text("sourceMessageRef"),
+  originalRequestRef: text("originalRequestRef"),
+  originalAnswerRef: text("originalAnswerRef"),
+  originalAnswerDigest: text("originalAnswerDigest"),
+  ownerStatement: text("ownerStatement").notNull(),
+  correctionType: text("correctionType", { enum: ["interpretation_error", "planning_error", "execution_error", "validation_error", "factual_correction", "communication_preference", "workflow_lesson", "safety_boundary_lesson", "capability_gap", "not_a_correction"] }).notNull(),
+  proposedLesson: text("proposedLesson").notNull(),
+  approvalStatus: text("approvalStatus", { enum: ["pending", "approved", "rejected", "superseded"] }).notNull().default("pending"),
+  reviewSnapshot: text("reviewSnapshot"),
+  candidateMemoryId: text("candidateMemoryId"),
+  capabilityProposalId: text("capabilityProposalId"),
+  supersedesCorrectionId: text("supersedesCorrectionId"),
+  outcomeRef: text("outcomeRef"),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+});
+
 export const ryzeFiles = sqliteTable("ryze_files", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -102,9 +269,15 @@ export const ryzeFiles = sqliteTable("ryze_files", {
   mimeType: text("mimeType").notNull(),
   byteSize: integer("byteSize").notNull(),
   category: text("category").notNull(),
-  source: text("source", { enum: ["upload", "generated"] }).notNull(),
+  source: text("source", { enum: ["upload", "generated", "telegram"] }).notNull(),
+  telegramChatId: text("telegramChatId"),
+  telegramSenderId: text("telegramSenderId"),
+  telegramMessageId: text("telegramMessageId"),
+  sourceFileId: text("sourceFileId"),
+  sourceContentHash: text("sourceContentHash"),
+  generatorLabel: text("generatorLabel"),
   createdAt: timestampMs("createdAt"),
-});
+}, (table) => [uniqueIndex("ryze_files_telegram_origin_uq").on(table.userId, table.telegramChatId, table.telegramMessageId)]);
 
 export const ryzeSettings = sqliteTable("ryze_settings", {
   userId: integer("userId").primaryKey().references(() => users.id, { onDelete: "cascade" }),
@@ -117,6 +290,22 @@ export const ryzeSettings = sqliteTable("ryze_settings", {
   telegramEnabled: integer("telegramEnabled", { mode: "boolean" }).default(false).notNull(),
   updatedAt: timestampMs("updatedAt"),
 });
+
+export const ryzeFreeLlmApiProfiles = sqliteTable("ryze_freellmapi_profiles", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  baseUrl: text("baseUrl").notNull(),
+  model: text("model").notNull(),
+  encryptedApiKey: text("encryptedApiKey").notNull(),
+  apiKeyMask: text("apiKeyMask").notNull(),
+  selected: integer("selected", { mode: "boolean" }).default(false).notNull(),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_freellmapi_profiles_owner_label_uq").on(table.userId, table.label),
+  index("ryze_freellmapi_profiles_owner_idx").on(table.userId, table.updatedAt),
+]);
 
 export const ryzeWorkers = sqliteTable("ryze_workers", {
   id: text("id").primaryKey(),
@@ -147,6 +336,41 @@ export const ryzeWorkerEvents = sqliteTable("ryze_worker_events", {
   level: text("level", { enum: ["info", "warning", "error"] }).default("info").notNull(),
   eventType: text("eventType").notNull(),
   message: text("message").notNull(),
+  createdAt: timestampMs("createdAt"),
+});
+
+export const ryzeTelegramAccounts = sqliteTable("ryze_telegram_accounts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  phoneMasked: text("phoneMasked").notNull(),
+  telegramUserId: text("telegramUserId"),
+  status: text("status", { enum: ["configured", "authorized", "paused", "removed"] }).default("configured").notNull(),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [uniqueIndex("ryze_telegram_accounts_user_uq").on(table.userId)]);
+
+export const ryzeTelegramAccess = sqliteTable("ryze_telegram_access", {
+  userId: integer("userId").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  adminTelegramUserId: text("adminTelegramUserId"),
+  adminTelegramUsername: text("adminTelegramUsername"),
+  temporaryTelegramUserId: text("temporaryTelegramUserId"),
+  temporaryExpiresAt: integer("temporaryExpiresAt", { mode: "timestamp_ms" }),
+  secretCodeHash: text("secretCodeHash"),
+  secretCodeExpiresAt: integer("secretCodeExpiresAt", { mode: "timestamp_ms" }),
+  permanentSecretCodeHash: text("permanentSecretCodeHash"),
+  updatedAt: timestampMs("updatedAt"),
+});
+
+export const ryzeTelegramLogs = sqliteTable("ryze_telegram_logs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  accountId: integer("accountId").references(() => ryzeTelegramAccounts.id, { onDelete: "set null" }),
+  direction: text("direction", { enum: ["incoming", "outgoing", "system"] }).notNull(),
+  telegramUserId: text("telegramUserId"),
+  chatId: text("chatId"),
+  messagePreview: text("messagePreview").notNull(),
+  status: text("status").notNull(),
   createdAt: timestampMs("createdAt"),
 });
 

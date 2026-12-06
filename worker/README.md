@@ -1,6 +1,6 @@
 # RyzeFramework Telegram user-account worker
 
-This optional package can connect an owner-authorised Telegram **user account** to a configured RyzeFramework worker API. It uses Telethon, not a bot token or webhook. The Windows dashboard ZIP does not provision the worker token or authorize a Telegram session; the worker is not enabled by that installer.
+This optional package can connect an owner-authorised Telegram **user account** to a configured RyzeFramework worker API. It uses Telethon, not a bot token or webhook. The staged Windows flow is adapted from the private RyzeTel bridge pattern: a separate protected `worker.env`, an owner-controlled session directory, a preflight heartbeat, and explicit `check → login → run` stages.
 
 ## Local-only secrets
 
@@ -14,23 +14,24 @@ TELEGRAM_API_ID=<Telegram application ID>
 TELEGRAM_API_HASH=<Telegram application hash>
 TELEGRAM_PHONE=+60123456789
 TELEGRAM_SESSION_PATH=./data/ryze-user
-TELEGRAM_ALLOWED_CHAT_IDS=123456789
 ```
 
-The server must be configured with the matching `RYZE_WORKER_TOKEN` and `RYZE_WORKER_OWNER_OPEN_ID`. The owner must already have a registered RyzeFramework account. The standalone local installer does not create these worker credentials.
+For a fresh local Ryze install, the installer creates a separate random `RYZE_WORKER_TOKEN` in the protected application `.env`. `scripts/windows/Configure-TelegramWorker.ps1` copies only that token into a separately protected local worker environment and prompts for Telegram values on the Windows computer. The token is not the owner password and must not be pasted into chat.
 
-`TELEGRAM_ALLOWED_CHAT_IDS` is mandatory and comma-separated. The worker ignores inbound messages and rejects outbound commands for chats that are not explicitly listed.
+Only private chats are supported. The worker ignores groups and non-private chats; the server independently requires the chat ID to match the sender ID. Within a private chat, the permanent admin sender is allowed; a sender that supplies the exact recovery code is allowed for one hour; every other sender is ignored. Files from unauthorized senders are not stored by the server.
 
 ## Install and authorize
 
-Run these commands from the `worker` directory. On Windows 10, use PowerShell:
+For the staged Windows flow, run these commands from the installed Ryze `scripts/windows` directory:
 
 ```bash
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe .\ryze_telegram_worker.py login
-.\.venv\Scripts\python.exe .\ryze_telegram_worker.py run
+.\Configure-TelegramWorker.ps1
+.\Start-TelegramWorker.ps1 check
+.\Start-TelegramWorker.ps1 login
+.\Start-TelegramWorker.ps1 run
 ```
+
+`check` sends one paused heartbeat to the local Ryze server and must pass before Telegram login. `login` creates or reuses the protected Telethon session and requests the phone code and optional two-step password locally. `run` starts the worker. It receives authorized private-chat text and files and may send text/files only to the originating authorized chat. Do not register a scheduled task yet; that supervision mechanism remains a later tested stage.
 
 On Linux or macOS:
 
@@ -46,10 +47,24 @@ Before either command, a secure launcher must provide the required environment v
 
 ## Hosted API behavior
 
-The worker sends sanitized heartbeats, forwards incoming text messages, polls a small command queue, and acknowledges only `pause`, `resume`, `reload_config`, and `request_status`. The server creates a user-scoped Ryze task for each inbound message. **Outbound Telegram replies are disabled** until a server-enforced owner-approval flow is implemented and tested; the worker rejects `send_message` as an unknown command.
+The worker sends heartbeats, forwards authorized private-chat text and bounded raw-binary files, polls a small command queue, and acknowledges `pause`, `resume`, `reload_config`, `request_status`, `send_message`, and the narrowly scoped `send_file` command. The server creates user-scoped tasks and binds received files to their originating owner/chat/sender/message. File intake is limited to 5 MiB and the allowlist in the Ryze integration contract. Before a file send is recorded as successful, the worker validates its size/type/hash and confirms Telegram's returned chat/file/message details. There is no per-message approval within this explicit same-chat scope; groups, broadcasts, proactive messaging, arbitrary paths, and unrelated automation remain unsupported.
 
 No server command is interpreted as shell, Python, filesystem or arbitrary Telegram code. The worker uses a local session lock to prevent concurrent Telethon SQLite access.
 
 ## Deployment note
 
-The worker is a persistent local process. Keep the owner computer online for live Telegram handling and supervise it with an approved platform service manager. The Windows service/scheduled-task configuration and secure secret-injection method are not yet selected or tested. Preserve the local session and diagnostic logs separately from Git. The hosted sandbox API is stateless at the HTTP layer; worker state and command history are stored in the Ryze database. Outbound Telegram replies remain disabled pending the owner-approval workflow.
+The worker is a persistent local process. Keep the owner computer online for live Telegram handling and supervise it with an approved platform service manager. The owner reports the dashboard login/inbound lifecycle, sender authorization, recovery-code expiry, pause/resume/stop, same-chat replies, backup/restore, replay/failure checks, acknowledgement mismatch, and provider failure as PASS. The acknowledgement-mismatch and provider-failure results are owner-reported, not independently verified here. On owner-confirmed package `d35b770`, the owner reports file receipt with and without text, file analysis/feedback, and returning/opening the existing file as a same-chat attachment as PASS. A separate request to create and send a new Markdown summary instead returned the original README; this is owner-reported FAIL for generated-file creation/delivery through that request. The Windows service/scheduled-task configuration and secure secret-injection method are not yet selected or tested. Preserve the local session and diagnostic logs separately from Git. The hosted sandbox API is stateless at the HTTP layer; worker state and command history are stored in the Ryze database.
+
+## Backup boundary
+
+The Ryze dashboard and Windows ZIP backup can include the protected `worker.env` and Telethon `data\ryze-user.session` files so a restore can recover Telegram configuration and authorization. The Python virtual environment is intentionally excluded and is recreated or retained locally. Treat the backup as secret material: never send the archive, worker environment, session, API hash, phone code, or two-step password in chat.
+
+Autonomous same-chat text replies and explicitly requested source-bound file delivery do not require manual per-message approval within this authorized scope. The server enforces pause/stop checks, sender/chat/message eligibility, duplicate prevention, content hashing, and Telegram result validation before recording a send as successful.
+
+## Bounded file transfer and analysis
+
+The worker accepts authorized private-chat files up to 5 MiB from this allowlist: TXT, Markdown, CSV, JSON, PDF, DOCX, PNG, and JPEG. The worker and server validate the actual byte count/type, and the server binds the file record to the originating owner, chat, sender, and Telegram message. Filenames are sanitized; file storage keys are generated by the server.
+
+Only UTF-8 TXT/Markdown/CSV/JSON files up to 64 KiB can be analyzed, and only after the user asks about the file. The content is treated as untrusted data and sent to the configured model provider only for the requested chat-only analysis. OpenCode tools remain denied. The 24-hour lookup window is not a deletion period: uploaded files remain in local storage, and this version has no automatic file expiry or in-dashboard delete control. Message prompts and model answers may also remain in Ryze task/activity logs.
+
+To return the latest received file, the authorized user can ask `Send me the latest file back`; the owner reports that existing-file resend worked on `d35b770` and that the returned attachment opened correctly. Generated Markdown notes from supported Telegram tasks can also be queued to the same originating private chat, but a request to summarize an uploaded file and send that summary as a new file did not generate a new artifact in the reported Windows test. Current request routing treats “send … file” as a request to resend the latest upload, while file analysis returns text. A distinct generated-summary path must be connected and tested without changing existing-file resend behavior. The worker downloads file bytes only for an acknowledged command and verifies the returned file identity, MIME type, size, SHA-256, and destination. If a send outcome is uncertain after restart, it is not automatically resent.

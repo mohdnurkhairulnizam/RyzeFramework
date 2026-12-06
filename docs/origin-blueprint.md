@@ -46,7 +46,7 @@ The development approach is to establish the architecture and specifications fir
 The initial development environment is:
 
 Component| Specification
-Primary computer| HP laptop
+Primary computer| target Windows computer
 Operating system| Windows 10 Home Single Language
 Processor| Intel Core i5-7200U
 RAM| 12 GB
@@ -787,7 +787,7 @@ Its responsibilities include:
 - Managing duplication.
 - Recording the origin of each copy.
 
-The initial Master installation is intended to reside on the HP laptop.
+The initial Master installation is intended to reside on the target Windows computer.
 
 4.3 Copy Types
 
@@ -1176,3 +1176,66 @@ The Telegram interface is based on the connected RyzeTel implementation, not a b
 The worker is the only component allowed to access Telegram API credentials and session files. It sends only sanitized telemetry to the dashboard over an authenticated worker API. The worker must have a process lock so two instances cannot open the same Telethon SQLite session concurrently. Outbound actions require explicit approval, honour pause/stop state and suppression rules, use bounded retry/backoff for transient worker-to-dashboard failures, and log sanitized identifiers only.
 
 This replaces the earlier Telegram bot proposal. Bot tokens, bot webhooks and bot-specific authentication are not part of the current design. The exact Telethon worker deployment, local session protection, owner identity binding, data retention, rate limits and approval UX remain implementation decisions subject to technical verification.
+
+---
+
+## Implementation status addendum — 25 November 2026
+
+This addendum records the owner's sequencing decision. The original technical design above is retained as the authoritative, unmodified baseline; this note does not revise or waive its completion criteria.
+
+**Stage 1 disposition: PARTIAL — closed for sequencing, not complete.** The owner directs the project to proceed to Stage 2 without allowing the missing natural-language file-creation skill to hold up the next stage. This is an administrative partial close only. Stage 1's nine completion criteria remain unchanged and are not represented as passed or waived. Keep its open evidence in the readiness register, including target-Windows verification of automatic 30-day file expiry. File Manifest early deletion is owner-reported PASS on target Windows. The Telegram natural-language request to create a new Markdown summary remains a user-visible failure and is held for Stage 2 capability design; no broad file-writing permission or skill mutation is authorized by this decision.
+
+**Stage 2 is the next active stage: Identity & Advanced Memory.** Begin with an agreed memory and identity contract, then an additive SQLite migration that preserves current records, followed by protected System Memory, distinct Experience and Personal Memory, secondary memory types, provenance, contextual retrieval, duplicate review, and verified export/restoration. The existing local SQLite database remains the first implementation candidate; final technology decisions and Stage 2 acceptance evidence remain subject to review and testing.
+
+The submitted ECC integration proposal is an evaluation input, not an approved implementation. ECC must not replace Ryze's memory, task lifecycle, or permission controller, and it cannot stand in for any Stage 1 or Stage 2 acceptance criterion. Audit compatibility and side effects before considering a separate, isolated experiment. Keep agent skill changes reviewed and versioned.
+
+---
+
+## Implementation status addendum — 26 November 2026
+
+This initial status note supplements, but does not rewrite or waive, the original blueprint criteria. Stage 2 Gate 2 and the initial Gate 3 memory-governance implementation are in place. The first run of the owner-approved fixed Gate 4 synthetic evaluation set returned no records for 8 fixtures and 14 queries, missing all 13 expected-relevant fixture instances (recall 0, F1 0; precision undefined because there were no predictions). Supplemental matching-term restricted-memory and owner-isolation controls passed. That initial run was **NOT PASSED**; the follow-up below records the separate remediation retest. The earlier eight-query exploratory baseline remains distinct.
+
+**Target-Windows restore acceptance: PARTIAL / BLOCKED.** In a confirmed disposable profile, a deliberately corrupted backup duplicate was applied by the legacy installed restore handler; Ryze then failed to start with “file is not a database.” The pre-restore snapshot passed SQLite integrity and required Stage 2 schema checks. The owner reports manual database recovery from that snapshot succeeded, Ryze reopened, and synthetic records A and B were visible. This is recovery evidence, not restore-handler acceptance. The installed script hash differed from the hardened candidate and the validator was absent. The candidate source root was not present in the PowerShell working directory used for follow-up diagnosis; the precise updater source/cause is unresolved. Do not repeat restore or rollback trials until candidate deployment and critical-file verification are resolved.
+
+Gate 5 target-Windows restore acceptance remains **PARTIAL / BLOCKED**. The memory/identity contract lists nine acceptance evidence items; origin blueprint §2.9 contains ten bullet statements. Preserve both source texts and prepare an explicit mapping before final signoff; do not misstate the origin section as having nine bullets. Stage 1 remains **PARTIAL — closed for sequencing**, not complete.
+
+## Gate 4 remediation follow-up — 26 November 2026
+
+The bounded SQLite retrieval remediation was evaluated against the exact same owner-approved 8-fixture/14-query synthetic set; neither query wording nor expected labels changed. The retest passed with TP=13, FP=0, FN=0 and precision/recall/F1=1.0. The explicit Q14 chronological-order assertion passed, as did supplemental restricted-memory default exclusion/explicit inclusion, owner isolation, no-result behavior, and temporary-database cleanup. See [`evidence/gate4-retrieval-evaluation-2026-11-26.md`](./evidence/gate4-retrieval-evaluation-2026-11-26.md) and its separate current/baseline JSON artifacts.
+
+This closes Gate 4's approved fixed synthetic evaluation only. Retrieval is bounded normalized lexical token-overlap, not a general semantic-reasoning system; the separate eight-query exploratory baseline still has one semantic-paraphrase miss (F1=0.9091). Do not claim representative production-corpus relevance or target-Windows acceptance from this result. Gate 5 remains **PARTIAL / BLOCKED**: do not run another restore/corruption/rollback exercise until deployment of the hardened handler and validator is verified in the disposable Windows installation. Stage 1 remains **PARTIAL — closed for sequencing**, not complete.
+
+## Current implementation reconciliation — 27 November 2026
+
+The original blueprint above remains the architectural source of intent. This dated addendum records implementation discrepancies and evidence only for blueprint items; it does not rewrite the original design, waive completion criteria, or declare a stage complete.
+
+### Stage 1 items
+
+- The local Windows foundation exists: localhost dashboard, owner authentication, SQLite persistence, local file storage, bounded safe task lifecycle, logging, validation, Windows install/update/start/stop/backup/restore helpers, and optional OpenCode/FreeLLMAPI text chat.
+- The initial Telegram interface follows the blueprint’s owner-authorized Telethon user-account design rather than a bot. Credentials and session files remain local to the worker; the dashboard receives sanitized worker telemetry.
+- The implemented permission boundary is narrower than the blueprint’s eventual L0–L4 general execution architecture. OpenCode tools remain deny-all; only safe allowlisted workflows and the bounded authorized same-chat/file paths are enabled. Arbitrary shell, credentials, broadcasts, proactive messaging, email, and unrelated external actions remain unavailable.
+- File receipt, bounded text-file analysis, source binding, acknowledgement validation, and existing-file same-chat return are implemented or owner-reported as explicitly recorded in the implementation map and playbook. The natural-language new-summary attachment request still fails in the live skill/intent path and is deferred.
+- Stage 1 therefore remains **PARTIAL — closed for sequencing, not complete**. The nine origin completion criteria in §1.6 remain the controlling acceptance list; no criterion is waived by Stage 2 work.
+
+### Stage 2 items
+
+- The blueprint’s three categories and five secondary types are implemented in additive SQLite schema and owner-authenticated governance procedures. Ryze identity is stored separately from Personal Memory; protected System Memory has a separate owner-review path.
+- The memory record implementation includes owner scope, category, type, provenance, source references, branch marker, version, status, sensitivity, synchronization status, timestamps, and legacy compatibility fields. Legacy rows remain searchable as `legacy_unclassified` until reviewed.
+- Owner review, duplicate detection, conflict confirmation, append-first updates, archive/history inspection, bounded retrieval, restricted default exclusion, explicit restricted inclusion, owner isolation, export metadata, and restore validation are implemented and covered by the mapped evidence in `docs/current-stage-handoff.md`.
+- The final memory technology is currently SQLite with a provider-neutral interface. Earlier external-memory candidates and the ECC proposal remain evaluation inputs only; none is the authoritative store or an enabled production dependency.
+- The synthetic Cloud Gate 3 owner-facing checks passed, and the approved Gate 4 synthetic evaluation passed. Target-Windows restore/export evidence passed only for the disposable synthetic scope. Stage 2 remains active because provider-response acceptance, Stage 1 residuals, and broader acceptance boundaries remain open.
+
+### Stage 3 and Stage 4 items
+
+The blueprint’s autonomous skill revision/watchdog and Master–Slave duplication/branch synchronization systems remain design or future-stage work. Current bounded retries, backups, rollback handlers, and skill XP are not a claim that the independent watchdog, autonomous skill lifecycle, complete portable duplication, memory branching, or Google Drive exchange have been implemented.
+
+
+---
+
+## Implementation traceability addendum — 29 November 2026
+
+The origin blueprint remains the architectural source and its requirements are preserved. The current repository review has prepared WP-1 Protected Skill Registry design in [`stage-3-wp1-protected-skill-registry-spec-2026-11-29.md`](./stage-3-wp1-protected-skill-registry-spec-2026-11-29.md). This addendum does not mark Stage 3 complete or authorize autonomous skill mutation.
+
+The proposed first implementation is SQLite-authoritative, owner-scoped, immutable revision metadata plus fail-closed validation and read-only inspection. The existing XP/domain `ryze_skills` table is not the protected registry. Promotion, dynamic execution, watchdog integration, and rollback automation remain separate future gates requiring explicit approval and disposable Windows evidence.
+
+Stage 1 remains PARTIAL. Stage 2 remains active/not complete because target-Windows automatic retention evidence is open. MemPalace remains an optional rebuildable projection and is not an authority for the registry, memory, deployment, or recovery.

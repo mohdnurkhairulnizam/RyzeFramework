@@ -1,20 +1,61 @@
 [CmdletBinding()]
 param(
-  [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\RyzeFramework')
+  [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\RyzeFramework'),
+  [switch]$InstallMemPalaceRuntime
 )
 
 $ErrorActionPreference = 'Stop'
 $SourceDirectory = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+function Assert-CriticalDeploymentFiles([string]$RootDirectory, [string]$Context) {
+  $manifestPath = Join-Path $RootDirectory 'scripts\windows\restore-deployment-manifest.json'
+  if (-not (Test-Path -LiteralPath $manifestPath)) { throw "$Context is missing the critical restore deployment manifest." }
+  try { $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json } catch { throw "$Context has an unreadable critical restore deployment manifest." }
+  if ($manifest.format -ne 'ryze-critical-deployment-v1' -or -not $manifest.criticalFiles) { throw "$Context has an invalid critical restore deployment manifest." }
+  foreach ($entry in @($manifest.criticalFiles)) {
+    if ([string]::IsNullOrWhiteSpace($entry.path) -or $entry.sha256 -notmatch '^[0-9A-Fa-f]{64}$') { throw "$Context has an invalid critical restore manifest entry." }
+    $filePath = Join-Path $RootDirectory ($entry.path -replace '/', '\')
+    if (-not (Test-Path -LiteralPath $filePath -PathType Leaf)) { throw "$Context is missing required file $($entry.path)." }
+    $actualHash = (Get-FileHash -LiteralPath $filePath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($actualHash -ne $entry.sha256.ToUpperInvariant()) { throw "$Context has an unexpected SHA-256 for $($entry.path)." }
+  }
+}
+Assert-CriticalDeploymentFiles $SourceDirectory 'The extracted installer package'
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Ryze requires 64-bit Windows 10 or newer.' }
 if (-not $env:LOCALAPPDATA) { throw 'Windows LOCALAPPDATA is unavailable for this account.' }
 
-$node = Get-Command node -ErrorAction SilentlyContinue
-if (-not $node) { throw 'Node.js 22 or 24 LTS is required. Install it from https://nodejs.org/ and run this installer again.' }
-$nodeMajor = [int](& node -p "Number(process.versions.node.split('.')[0])")
-if ($nodeMajor -lt 22 -or $nodeMajor -ge 25) { throw "Node.js 22 or 24 is required; found $(& node --version)." }
+function Refresh-ProcessPath {
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  $env:Path = (($userPath, $machinePath | Where-Object { $_ }) -join ';')
+}
+
+function Get-SupportedNode {
+  $command = Get-Command node.exe -ErrorAction SilentlyContinue
+  if (-not $command) { return $null }
+  try {
+    $major = [int](& $command.Source -p "Number(process.versions.node.split('.')[0])")
+    if ($LASTEXITCODE -eq 0 -and $major -ge 22 -and $major -lt 25) { return $command }
+  } catch { }
+  return $null
+}
+
+$node = Get-SupportedNode
+if (-not $node) {
+  $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+  if (-not $winget) {
+    throw 'Node.js 22 or 24 LTS is required. Automatic installation needs winget; install Node.js 22 or 24 LTS from https://nodejs.org/ and run this installer again.'
+  }
+  Write-Host 'Node.js 22 or 24 LTS was not found. Installing the user-scoped official Node.js LTS package through winget.'
+  & winget.exe install --id OpenJS.NodeJS.LTS --exact --source winget --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
+  if ($LASTEXITCODE -ne 0) { throw "winget could not install Node.js LTS (exit $LASTEXITCODE). Install Node.js 22 or 24 LTS manually from https://nodejs.org/ and rerun." }
+  Refresh-ProcessPath
+  $node = Get-SupportedNode
+  if (-not $node) { throw 'Node.js installation completed but a supported node.exe was not available in the current PATH. Open a new PowerShell window, verify node --version reports v22.x or v24.x, and rerun.' }
+}
+Write-Host "Using Node.js $(& $node.Source --version)."
 
 if (Test-Path (Join-Path $InstallDirectory '.env')) {
-  throw "Local configuration already exists at $InstallDirectory. This script will not overwrite it; use the existing installation's upgrade procedure."
+  throw "Local configuration already exists at $InstallDirectory. Install-Ryze.cmd is for first-time installation and will not overwrite it. For an existing installation, extract the ZIP to a temporary folder and run Update-Ryze.cmd. Your current installation and data were not changed."
 }
 if ((Resolve-Path -LiteralPath $SourceDirectory).Path -eq [IO.Path]::GetFullPath($InstallDirectory)) {
   throw 'Extract the ZIP to a temporary folder; do not install over the extracted package.'
@@ -32,21 +73,39 @@ $excludeDirs = @(
 )
 & robocopy.exe $SourceDirectory $InstallDirectory /E /NFL /NDL /NJH /NJS /NC /NS /XD $excludeDirs /XF '.env' '.env.local'
 if ($LASTEXITCODE -ge 8) { throw "Copying the installer files failed (robocopy exit $LASTEXITCODE)." }
+Assert-CriticalDeploymentFiles $InstallDirectory 'The installed Ryze files'
 
 function Invoke-Pnpm {
   param([Parameter(ValueFromRemainingArguments = $true)][string[]]$PnpmArgs)
-  & npx.cmd --yes pnpm@10.18.0 @PnpmArgs
+  $pnpm = Get-Command pnpm.cmd -ErrorAction SilentlyContinue
+  if (-not $pnpm) {
+    throw 'pnpm.cmd was not found. Install pnpm 10.18.0 with npm.cmd, open a new PowerShell window, and rerun the installer.'
+  }
+  & $pnpm.Source @PnpmArgs
   if ($LASTEXITCODE -ne 0) { throw "pnpm command failed with exit code $LASTEXITCODE." }
 }
 
 Push-Location $InstallDirectory
 try {
   Write-Host 'Installing locked application dependencies. Internet access is required for this step.'
-  Invoke-Pnpm install --frozen-lockfile
+  # Hoisted links are intentional here: the production server uses native
+  # better-sqlite3 and the OpenCode Windows sidecar from direct dependencies.
+  # --force repairs a partially-created virtual store left by interrupted or
+  # security-scanned installs without copying private source node_modules.
+  Invoke-Pnpm install --frozen-lockfile --force --config.node-linker=hoisted
+  Write-Host 'Rebuilding native/runtime packages and the OpenCode sidecar.'
+  Invoke-Pnpm rebuild @opencode/cli better-sqlite3 --config.node-linker=hoisted
   Write-Host 'Checking the packaged SQLite runtime; no C++ build tools are required.'
-  & node -e "const Database = require('better-sqlite3'); const db = new Database(':memory:'); db.close();"
-  if ($LASTEXITCODE -ne 0) { throw 'The bundled SQLite runtime could not be loaded.' }
+  & node -e "const path=require.resolve('better-sqlite3'); const Database=require('better-sqlite3'); const db=new Database(':memory:'); db.close(); console.log(path);"
+  if ($LASTEXITCODE -ne 0) { throw 'The installed dependency layout cannot load better-sqlite3. Retry the installer with security software allowing the install directory.' }
+  $openCodeExe = Join-Path $InstallDirectory 'node_modules\@opencode\cli\bin\opencode.exe'
+  if (-not (Test-Path -LiteralPath $openCodeExe -PathType Leaf)) {
+    throw 'The OpenCode Windows sidecar is missing after dependency installation. The install was not accepted; retry with network access and security software allowing pnpm to finish.'
+  }
   Invoke-Pnpm run build:local
+  if (-not (Test-Path -LiteralPath (Join-Path $InstallDirectory 'dist\index.js') -PathType Leaf)) {
+    throw 'The production server bundle dist\index.js was not created; the installation is incomplete.'
+  }
 
   if (Test-Path '.env') { throw 'Refusing to replace an existing local .env file.' }
   $password = Read-Host 'Create an owner password (6+ characters; a 6-digit PIN is less secure)' -AsSecureString
@@ -88,8 +147,17 @@ try {
   Pop-Location
 }
 
+Write-Host 'Checking and preparing the Python/MemPalace dependency runtime. SQLite remains the authoritative store.'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Install-MemPalaceRuntime.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Python/MemPalace dependency setup failed. Resolve the dependency issue and rerun the installer.' }
+
+Write-Host 'Installing the pinned FreeLLMAPI Windows sidecar. Provider keys remain inside FreeLLMAPI and are not copied into Ryze.'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1') -Action Install -InstallDirectory $InstallDirectory
+if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI sidecar setup failed. Resolve the dependency or package issue and rerun the installer.' }
+
 Write-Host ''
 Write-Host 'Ryze local installation is prepared.' -ForegroundColor Green
 Write-Host "Start it with: $InstallDirectory\scripts\windows\Start-Ryze.cmd"
-Write-Host 'Ryze uses local SQLite and files. Configure optional FreeLLMAPI text chat with Configure-FreeLLMAPI.cmd.'
-Write-Host 'Telegram and outbound message actions remain disabled.' -ForegroundColor Yellow
+Write-Host 'Ryze uses local SQLite and files. The pinned FreeLLMAPI runtime is installed as a separate localhost sidecar.'
+Write-Host 'Open FreeLLMAPI on its local dashboard to configure provider keys, then add its unified gateway key in Ryze Settings.'
+Write-Host 'Optional Telegram private-chat replies and source-bound file transfer are supported; verify the new file workflow on target Windows before relying on it.' -ForegroundColor Yellow

@@ -90,12 +90,15 @@ export async function getIntegrationStatus(): Promise<IntegrationStatus> {
 }
 
 async function createOpenCodeSession(title: string) {
+  const model = ENV.freeLlmApiModel;
   const response = await openCodeRequest("/api/session", {
     method: "POST",
     body: JSON.stringify({
       title: title.slice(0, 80),
-      agent: "ryze-chat",
-      model: { providerID: "freellmapi", id: "selected" },
+      agent: "ryze-agent",
+      ...(ENV.freeLlmApiBaseUrl && ENV.freeLlmApiKey
+        ? { model: { providerID: "freellmapi", id: "selected" } }
+        : {}),
     }),
   });
   const sessionId = response?.data?.id ?? response?.id;
@@ -116,6 +119,11 @@ function extractText(message: OpenCodeMessage) {
     .map((part) => part.text)
     .join("\n")
     .trim();
+}
+
+function containsToolPart(message: OpenCodeMessage) {
+  const content = message.content ?? message.parts ?? [];
+  return content.some((part) => typeof part.type === "string" && /^(tool|tool[-_]call|tool[-_]use|tool[-_]result)$/i.test(part.type));
 }
 
 export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
@@ -140,8 +148,18 @@ export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
     if (typeof latest.time?.completed === "number" || latest.finish) {
       const answer = extractText(latest);
       if (answer) return answer.slice(0, 10_000);
+      // A bounded Ryze tool call is an intermediate assistant message. OpenCode
+      // may mark it complete before the model receives the tool result and emits
+      // the user-visible answer. Keep polling instead of reporting a false
+      // empty-response failure.
+      if (containsToolPart(latest) || latest.finish === "tool-calls" || latest.finish === "tool_call") continue;
       throw new OpenCodeError("The model completed without a text reply. Check the FreeLLMAPI model configuration.");
     }
   }
   throw new OpenCodeError("The model did not finish within two minutes. Check FreeLLMAPI status and retry.");
 }
+
+// The chat adapter remains text-only. This explicit export is the integration seam for
+// future bounded tool-call handling; the facade itself only permits synthetic execution.
+export { executeSyntheticOpenCodeToolRequest } from "./openCodeToolIntegration";
+export type { OpenCodeToolRequest } from "./openCodeToolIntegration";

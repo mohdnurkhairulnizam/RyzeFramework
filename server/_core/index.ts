@@ -11,7 +11,11 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { registerWorkerRoutes } from "../workerApi";
+import { registerOpenCodeToolBridge } from "../openCodeToolBridge";
 import { ENV } from "./env";
+import { assertRuntimeConfiguration } from "../runtimeConfig";
+import { startFileRetentionSweeper } from "../fileRetention";
+import { initializeMemoryProviderRuntime } from "../memoryProviderRuntime";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -51,11 +55,26 @@ function isSameLocalOrigin(req: express.Request): boolean {
 }
 
 async function startServer() {
+  assertRuntimeConfiguration({
+    schemaVersion: ENV.runtimeConfigSchema,
+    localMode: ENV.localMode,
+    providerBaseUrl: ENV.freeLlmApiBaseUrl,
+    providerApiKey: ENV.freeLlmApiKey,
+    providerModel: ENV.freeLlmApiModel,
+    openCodeBaseUrl: ENV.openCodeBaseUrl,
+    openCodeToolsEnabled: ENV.openCodeToolsEnabled,
+    workerToken: ENV.workerToken,
+    workerOwnerOpenId: ENV.workerOwnerOpenId,
+    hostedDatabaseUrl: ENV.databaseUrl,
+    hostedOAuthUrl: ENV.oAuthServerUrl,
+  });
   if (ENV.localMode) {
     assertLocalAuthConfiguration();
     await getDb();
     await ensureLocalOwner();
   }
+  await initializeMemoryProviderRuntime();
+  startFileRetentionSweeper();
 
   const app = express();
   const server = createServer(app);
@@ -69,6 +88,7 @@ async function startServer() {
   app.get("/health", (_req, res) => res.json({ ok: true, localMode: ENV.localMode }));
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  registerOpenCodeToolBridge(app);
 
   if (ENV.localMode) {
     registerLocalAuthRoutes(app);

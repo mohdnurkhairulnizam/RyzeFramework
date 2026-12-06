@@ -34,22 +34,26 @@ mkdirSync(storageDir, { recursive: true });
 const salt = randomBytes(32);
 const passwordHash = scryptSync(password, salt, 64);
 const jwtSecret = randomBytes(48).toString("hex");
+const workerToken = randomBytes(32).toString("hex");
 const dotenvValue = (value) => `"${value.replace(/\\/g, "/").replace(/"/g, "\\\"")}"`;
 const contents = [
   "NODE_ENV=production",
   "RYZE_LOCAL_MODE=true",
+  "RYZE_RUNTIME_CONFIG_SCHEMA=v1",
   "PORT=3777",
   `JWT_SECRET=${jwtSecret}`,
   "RYZE_LOCAL_OWNER_OPEN_ID=ryze-local-owner",
   "RYZE_LOCAL_OWNER_NAME=Local Owner",
   `RYZE_LOCAL_PASSWORD_SALT=${salt.toString("hex")}`,
   `RYZE_LOCAL_PASSWORD_HASH=${passwordHash.toString("hex")}`,
+  `RYZE_WORKER_TOKEN=${workerToken}`,
+  "RYZE_WORKER_OWNER_OPEN_ID=ryze-local-owner",
   `RYZE_DATA_DIR=${dotenvValue(localDataDir)}`,
   `RYZE_DATABASE_PATH=${dotenvValue(databasePath)}`,
   `RYZE_STORAGE_DIR=${dotenvValue(storageDir)}`,
   "RYZE_FREELLMAPI_BASE_URL=",
   "RYZE_FREELLMAPI_API_KEY=",
-  "RYZE_FREELLMAPI_MODEL=auto",
+  "RYZE_FREELLMAPI_MODEL=",
   "",
 ].join("\n");
 writeFileSync(envPath, contents, { flag: "wx", mode: 0o600 });

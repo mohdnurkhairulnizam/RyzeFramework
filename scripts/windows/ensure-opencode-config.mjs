@@ -27,40 +27,143 @@ if (!/^RYZE_OPENCODE_SERVER_PASSWORD=.+$/m.test(readFileSync(envPath, "utf8"))) 
 
 const dataRoot = path.resolve(process.env.LOCALAPPDATA || os.homedir(), "RyzeFramework");
 const workspace = path.join(dataRoot, "opencode-workspace");
+const pluginDir = path.join(dataRoot, "opencode-tool-plugin");
 mkdirSync(workspace, { recursive: true });
+mkdirSync(pluginDir, { recursive: true });
+const pluginPackage = {
+  name: "ryze-opencode-tool-plugin",
+  private: true,
+  type: "module",
+  exports: { ".": "./index.mjs" },
+};
+const pluginSource = `const bridgeUrl = "http://127.0.0.1:3777/api/opencode/v1/tools/execute";
+const username = "opencode";
+
+async function callRyze(toolName, input, context) {
+  const password = process.env.OPENCODE_SERVER_PASSWORD;
+  if (!password) throw new Error("Ryze OpenCode bridge credential is unavailable.");
+  const sessionId = typeof context?.sessionID === "string" && /^[A-Za-z0-9_-]{8,100}$/.test(context.sessionID)
+    ? context.sessionID
+    : "opencode-live";
+  const response = await fetch(bridgeUrl, {
+    method: "POST",
+    headers: {
+      Authorization: "Basic " + Buffer.from(username + ":" + password, "utf8").toString("base64"),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ sessionId, toolName, input }),
+    signal: context?.signal,
+  });
+  let body;
+  try { body = await response.json(); } catch { throw new Error("Ryze returned an unreadable tool response."); }
+  if (!response.ok || body.status !== "completed") {
+    throw new Error(body.status === "confirmation_required" ? "Ryze requires owner confirmation before this tool can run." : "Ryze rejected the tool request.");
+  }
+  return { content: JSON.stringify(body.value) };
+}
+
+export default {
+  id: "ryze-bounded-tools",
+  async setup(ctx) {
+    await ctx.tool.transform((editor) => {
+      editor.add({
+        name: "ryze_read_memory",
+        description: "Search the authenticated owner's non-secret Ryze memory.",
+        input: { type: "object", properties: { query: { type: "string", maxLength: 500 } }, required: ["query"], additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_read_memory", input, context),
+      });
+      editor.add({
+        name: "ryze_list_files",
+        description: "List metadata for the authenticated owner's retained Ryze files without reading file contents.",
+        input: { type: "object", properties: {}, additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_list_files", input, context),
+      });
+      editor.add({
+        name: "ryze_generate_note",
+        description: "Generate one bounded Markdown note in the authenticated owner's local Ryze file store.",
+        input: { type: "object", properties: { prompt: { type: "string", minLength: 2, maxLength: 2000 } }, required: ["prompt"], additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_generate_note", input, context),
+      });
+      editor.add({
+        name: "ryze_search_public_api_catalog",
+        description: "When an ordinary user task may require current external information or an API capability, search Ryze's local read-only public-apis catalog to discover suitable providers. This returns discovery metadata only and never calls a provider.",
+        input: { type: "object", properties: { query: { type: "string", maxLength: 160 }, category: { type: "string", maxLength: 100 }, auth: { type: "string", maxLength: 80 }, https: { type: "string", enum: ["Yes", "No", "Unknown"] }, cors: { type: "string", enum: ["Yes", "No", "Unknown"] } }, additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_search_public_api_catalog", input, context),
+      });
+      editor.add({
+        name: "ryze_get_weather",
+        description: "Get current weather for a place through Ryze's single approved Open-Meteo adapter. Uses fixed HTTPS endpoints, bounded requests, validated responses, and no credentials; never accepts arbitrary URLs or performs generic HTTP.",
+        input: { type: "object", properties: { location: { type: "string", minLength: 2, maxLength: 120 }, countryCode: { type: "string", pattern: "^[A-Za-z]{2}$" } }, required: ["location"], additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_get_weather", input, context),
+      });
+      editor.add({
+        name: "ryze_prepare_catalog_adapter_proposal",
+        description: "Prepare a bounded provider-adapter proposal from one catalog match. This only validates a fixed boundary and returns an owner-review proposal; it never executes code, calls a provider, reads credentials, or promotes an adapter.",
+        input: { type: "object", properties: { catalogQuery: { type: "string", minLength: 2, maxLength: 160 }, providerKey: { type: "string", maxLength: 80 }, revision: { type: "string", maxLength: 64 }, rollbackRevision: { type: "string", maxLength: 64 }, allowedOrigins: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", maxLength: 160 } }, allowedPaths: { type: "array", minItems: 1, maxItems: 8, items: { type: "string", maxLength: 180 } }, method: { type: "string", enum: ["GET", "POST"] }, authMode: { type: "string", enum: ["none", "configured-secret-reference"] }, inputContract: { type: "object" }, outputContract: { type: "object" }, timeoutMs: { type: "integer", minimum: 250, maximum: 15000 }, maxResponseBytes: { type: "integer", minimum: 1024, maximum: 262144 }, recipeKey: { type: "string", maxLength: 100 } }, required: ["catalogQuery", "providerKey", "revision", "rollbackRevision", "allowedOrigins", "allowedPaths", "method", "authMode", "inputContract", "outputContract", "timeoutMs", "maxResponseBytes"], additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_prepare_catalog_adapter_proposal", input, context),
+      });
+      editor.add({
+        name: "ryze_simulate_controlled_script",
+        description: "Simulate one bounded controlled-script execution for approval testing. This never starts a process, invokes a shell, reads arbitrary files, or changes the system; dryRun must be true and owner approval is required.",
+        input: { type: "object", properties: { scriptName: { type: "string", pattern: "^[A-Za-z0-9._-]{1,80}$" }, scriptText: { type: "string", minLength: 1, maxLength: 2000 }, dryRun: { type: "boolean", const: true } }, required: ["scriptName", "scriptText", "dryRun"], additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_simulate_controlled_script", input, context),
+      });
+    });
+  },
+};
+`;
+writeFileSync(path.join(pluginDir, "package.json"), `${JSON.stringify(pluginPackage, null, 2)}\n`, { mode: 0o600 });
+writeFileSync(path.join(pluginDir, "index.mjs"), pluginSource, { mode: 0o600 });
 const gatewayUrl = readEnv("RYZE_FREELLMAPI_BASE_URL").replace(/\/+$/, "");
 const gatewayKey = readEnv("RYZE_FREELLMAPI_API_KEY");
-const gatewayModel = readEnv("RYZE_FREELLMAPI_MODEL") || "auto";
+const gatewayModel = readEnv("RYZE_FREELLMAPI_MODEL").trim();
 const gatewayConfigured = Boolean(gatewayUrl && gatewayKey);
-const denyAll = [{ action: "*", resource: "*", effect: "deny" }];
+const toolPermissions = [
+  { action: "*", resource: "*", effect: "deny" },
+  { action: "ryze_read_memory", resource: "*", effect: "allow" },
+  { action: "ryze_list_files", resource: "*", effect: "allow" },
+  { action: "ryze_generate_note", resource: "*", effect: "allow" },
+  { action: "ryze_search_public_api_catalog", resource: "*", effect: "allow" },
+  { action: "ryze_get_weather", resource: "*", effect: "allow" },
+  { action: "ryze_prepare_catalog_adapter_proposal", resource: "*", effect: "allow" },
+  { action: "ryze_simulate_controlled_script", resource: "*", effect: "allow" },
+];
 const selectedModel = gatewayConfigured
-  ? { name: `FreeLLMAPI (${gatewayModel})`, modelID: gatewayModel }
+  ? { name: gatewayModel ? `FreeLLMAPI (${gatewayModel})` : "FreeLLMAPI (automatic model selection)", modelID: gatewayModel || "auto" }
   : null;
 const config = {
   $schema: "https://opencode.ai/config.json",
-  default_agent: "ryze-chat",
-  permissions: denyAll,
-  ...(gatewayConfigured ? { model: "freellmapi/selected" } : {}),
+  default_agent: "ryze-agent",
+  permissions: toolPermissions,
+  plugins: [pluginDir],
+  ...(selectedModel ? { model: "freellmapi/selected" } : {}),
   providers: gatewayConfigured ? {
     freellmapi: {
       name: "FreeLLMAPI",
       env: ["RYZE_FREELLMAPI_API_KEY"],
       package: "@opencode/ai/providers/openai-compatible",
       settings: { baseURL: gatewayUrl },
-      models: { selected: selectedModel },
+      ...(selectedModel ? { models: { selected: selectedModel } } : {}),
     },
   } : {},
   agents: {
-    "ryze-chat": {
-      description: "Chat-only Ryze assistant; it cannot use tools or perform actions.",
+    "ryze-agent": {
+      description: "Owner-scoped Ryze agent with seven bounded tools, including one approved weather provider adapter, governed catalog-adapter proposal preparation, and an owner-approved controlled-script simulation; infer the required workflow from ordinary user requests and keep provider execution governed.",
       mode: "primary",
-      ...(gatewayConfigured ? { model: "freellmapi/selected" } : {}),
-      system: "You are the conversational assistant inside the PROJECT RYZE dashboard. You can only answer in text. Do not claim to have sent messages, changed files, run software, or completed real-world actions. Explain when a request needs a separate human-approved workflow.",
-      permissions: denyAll,
+      ...(selectedModel ? { model: "freellmapi/selected" } : {}),
+      system: "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.",
+      permissions: toolPermissions,
     },
   },
 };
 writeFileSync(path.join(workspace, "opencode.json"), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
 console.log(gatewayConfigured
-  ? "Managed OpenCode chat-only configuration is ready."
-  : "Managed OpenCode chat-only configuration is ready; add the FreeLLMAPI URL and key to enable AI chat.");
+  ? `Managed OpenCode configuration with bounded Ryze tools is ready${gatewayModel ? "." : " with automatic model selection."}`
+  : "Managed OpenCode configuration with bounded Ryze tools is ready; add the FreeLLMAPI URL and key to enable AI chat. The model ID is optional and may be left blank for automatic selection.");

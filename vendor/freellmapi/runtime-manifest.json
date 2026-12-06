@@ -1,0 +1,16 @@
+{
+  "format": "ryze-freellmapi-runtime-v1",
+  "product": "FreeLLMAPI",
+  "version": "0.9.9",
+  "upstreamRepository": "https://github.com/tashfeenahmed/freellmapi",
+  "upstreamCommit": "1edb8d56f8b9e0361e8c75987591794a3dd028d5",
+  "archive": "freellmapi-v0.9.9.tar.gz",
+  "archiveSha256": "aedcda4cbf45b4b6ecc0c4a8166cb576e8079186acef549e7fde9d740e54dc75",
+  "license": "MIT",
+  "licenseNotice": "The bundled source is redistributed under the upstream MIT license. See the LICENSE file inside the extracted FreeLLMAPI source tree.",
+  "nodeMajorRange": [20, 24],
+  "defaultHost": "127.0.0.1",
+  "defaultPort": 31415,
+  "healthPath": "/v1/models",
+  "databaseBoundary": "FreeLLMAPI owns its encrypted provider-key SQLite database; Ryze does not copy or query provider keys."
+}

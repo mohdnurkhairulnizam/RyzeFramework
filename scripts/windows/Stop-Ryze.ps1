@@ -3,6 +3,21 @@ $DataRoot = Join-Path $env:LOCALAPPDATA 'RyzeFramework'
 $RyzePidFile = Join-Path $DataRoot 'ryze.pid'
 $OpenCodePidFile = Join-Path $DataRoot 'opencode.pid'
 $stopped = @()
+$InstallRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$SidecarManager = Join-Path $InstallRoot 'scripts\windows\Manage-FreeLLMAPI.ps1'
+$WorkerEntry = [IO.Path]::GetFullPath((Join-Path $InstallRoot 'worker\ryze_telegram_worker.py'))
+$workerProcesses = @(Get-CimInstance Win32_Process | Where-Object {
+  $_.Name -match '^pythonw?\.exe$' -and $_.CommandLine -and
+  $_.CommandLine.IndexOf($WorkerEntry, [StringComparison]::OrdinalIgnoreCase) -ge 0
+})
+foreach ($workerProcess in $workerProcesses) {
+  Stop-Process -Id $workerProcess.ProcessId -Force -ErrorAction Stop
+  try { Wait-Process -Id $workerProcess.ProcessId -Timeout 10 -ErrorAction SilentlyContinue } catch { }
+  if (Get-Process -Id $workerProcess.ProcessId -ErrorAction SilentlyContinue) {
+    throw "Telegram worker PID $($workerProcess.ProcessId) could not be stopped."
+  }
+  $stopped += 'Telegram worker'
+}
 
 if (Test-Path $RyzePidFile) {
   $targetPid = 0
@@ -40,6 +55,12 @@ if (Test-Path $OpenCodePidFile) {
     Remove-Item $OpenCodePidFile -Force
     $stopped += 'OpenCode'
   }
+}
+
+if (Test-Path -LiteralPath $SidecarManager -PathType Leaf) {
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SidecarManager -Action Stop -InstallDirectory $InstallRoot
+  if ($LASTEXITCODE -ne 0) { throw 'The managed FreeLLMAPI sidecar could not be stopped cleanly.' }
+  $stopped += 'FreeLLMAPI'
 }
 
 if ($stopped.Count -gt 0) { Write-Host ("Stopped: " + ($stopped -join ' and ') + '.') }

@@ -1,0 +1,404 @@
+import express from "express";
+import { createServer, type Server } from "node:http";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { eq } from "drizzle-orm";
+import { ryzeFiles } from "../drizzle/schema";
+import { FILE_RETENTION_MS } from "../shared/fileRetention";
+
+const dataRoot = mkdtempSync(path.join(os.tmpdir(), "ryze-telegram-files-"));
+vi.stubEnv("RYZE_DATA_DIR", dataRoot);
+vi.stubEnv("RYZE_LOCAL_OWNER_OPEN_ID", "ryze-file-transfer-test");
+vi.stubEnv("RYZE_WORKER_OWNER_OPEN_ID", "ryze-file-transfer-test");
+vi.stubEnv("RYZE_WORKER_TOKEN", "test-worker-token");
+vi.stubEnv("RYZE_LOCAL_MODE", "true");
+vi.stubEnv("RYZE_FREELLMAPI_API_KEY", "test-only-dummy-key");
+
+vi.mock("./routers/ryze", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./routers/ryze")>();
+  return {
+    ...actual,
+    runOpenCodeChat: vi.fn(async () => ({ success: true, summary: "## Key points\n\n- The project is a safe local agent.\n- File sending stays private." })),
+  };
+});
+
+const db = await import("./db");
+const { registerWorkerRoutes, buildGeneratedSummaryArtifact, buildGeneratedPdfArtifact, requestsGeneratedSummaryFile, requestsMemorySummary, requestsArtifactConversion } = await import("./workerApi");
+const storage = await import("./storage");
+
+let server: Server;
+let baseUrl = "";
+let ownerId = 0;
+const auth = { Authorization: "Bearer test-worker-token" };
+
+beforeAll(async () => {
+  const owner = await db.ensureLocalOwner();
+  ownerId = owner.id;
+  await db.setTelegramAdminIdentity(ownerId, "12345");
+  await db.upsertWorkerHeartbeat(ownerId, {
+    workerId: "primary", hostname: "test", version: "test", status: "online", automationPaused: false,
+  });
+  const app = express();
+  app.use(express.json({ limit: "50mb" }));
+  registerWorkerRoutes(app);
+  server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Test server did not bind a port.");
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  await db.closeDb();
+  vi.unstubAllEnvs();
+  rmSync(dataRoot, { recursive: true, force: true });
+});
+
+async function uploadFile(overrides: Record<string, string> = {}, body = Buffer.from("# Stage 1 file\nContent for test.\n")) {
+  return fetch(`${baseUrl}/api/worker/v1/inbound-file`, {
+    method: "POST",
+    headers: {
+      ...auth,
+      "Content-Type": "application/octet-stream",
+      "Content-Length": String(body.length),
+      "X-Ryze-Worker-Id": "primary",
+      "X-Ryze-Chat-Id": "12345",
+      "X-Ryze-Sender-Id": "12345",
+      "X-Ryze-Sender-Username": "owner",
+      "X-Ryze-Message-Id": "9001",
+      "X-Ryze-File-Name": encodeURIComponent("brief.md"),
+      "X-Ryze-Mime-Type": "text/markdown",
+      "X-Ryze-Private": "true",
+      "X-Ryze-Has-Caption": "false",
+      ...overrides,
+    },
+    body,
+  });
+}
+
+describe("Telegram file transfer boundary", () => {
+  it("bounds generated Markdown summaries before storage", () => {
+    const artifact = buildGeneratedSummaryArtifact("brief.md", "A concise synthetic summary.");
+    expect(artifact.bytes.length).toBeLessThanOrEqual(64 * 1024);
+    expect(artifact.content).toContain("# Summary: brief.md");
+    expect(() => buildGeneratedSummaryArtifact("brief.md", " ")).toThrow(/bounded UTF-8 and size validation/);
+    expect(() => buildGeneratedSummaryArtifact("brief.md", "x".repeat(70 * 1024))).toThrow(/bounded UTF-8 and size validation/);
+    expect(() => buildGeneratedSummaryArtifact("brief.md", "\0")).toThrow(/bounded UTF-8 and size validation/);
+  });
+
+  it("recognizes the bounded natural-language make-summary request", () => {
+    expect(requestsGeneratedSummaryFile("Make a short Markdown summary of README.md and send the summary as a file.")).toBe(true);
+    expect(requestsGeneratedSummaryFile("send me a file consisting the content summary of our conversation")).toBe(true);
+    expect(requestsGeneratedSummaryFile("send me a file on telegram with the summarry of our whole conversation here")).toBe(true);
+    expect(requestsGeneratedSummaryFile("Send me the latest file back.")).toBe(false);
+    expect(requestsGeneratedSummaryFile("Make a shell script and send it as a file.")).toBe(false);
+  });
+
+  it("routes a memory summary to a new artifact instead of the latest uploaded file", () => {
+    const prompt = "summarize the memory u have so far and give me in a file format, which file u able to create so far?";
+    expect(requestsGeneratedSummaryFile(prompt)).toBe(true);
+    expect(requestsMemorySummary(prompt)).toBe(true);
+    expect(requestsMemorySummary("Please summarize the content of this file.")).toBe(false);
+    expect(requestsMemorySummary("Send me the latest file back.")).toBe(false);
+  });
+
+  it("recognizes conversion of the latest generated Markdown artifact", () => {
+    expect(requestsArtifactConversion("create it in pdf file")).toBe(true);
+    expect(requestsArtifactConversion("no. i mean the .md file u just send now. create it in pdf instead of .md file")).toBe(true);
+    expect(requestsArtifactConversion("Please summarize the content of this file.")).toBe(false);
+    const pdf = buildGeneratedPdfArtifact("summary-memory.md", "# Memory summary\n\n- Approved owner lesson");
+    expect(pdf.originalName).toBe("summary-memory.pdf");
+    expect(pdf.bytes.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+  });
+
+  it("accepts stable text-only worker payloads without weakening the private-chat boundary", async () => {
+    const endpoint = `${baseUrl}/api/worker/v1/inbound`;
+    const legacy = {
+      workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+      senderName: "Owner", text: "Give me a brief status update.", messageId: "9020",
+    };
+    const restored = await fetch(endpoint, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(legacy),
+    });
+    expect(restored.status).toBe(202);
+    expect(await restored.json()).toMatchObject({ accepted: true, replyQueued: true });
+
+    const currentWorkerPayload = await fetch(endpoint, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ ...legacy, messageId: "9023", isPrivate: true }),
+    });
+    expect(currentWorkerPayload.status).toBe(202);
+    expect(await currentWorkerPayload.json()).toMatchObject({ accepted: true, replyQueued: true });
+
+    const formerWorkerPayload = await fetch(endpoint, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ ...legacy, messageId: "9024", isPrivate: true, fileId: null }),
+    });
+    expect(formerWorkerPayload.status).toBe(400);
+    expect(await formerWorkerPayload.json()).toMatchObject({ error: { code: "INVALID_INBOUND" } });
+
+    const mismatchedChat = await fetch(endpoint, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ ...legacy, chatId: "98765", messageId: "9021" }),
+    });
+    expect(mismatchedChat.status).toBe(202);
+    expect(await mismatchedChat.json()).toMatchObject({ accepted: false, ignored: true });
+
+    const explicitlyNonPrivate = await fetch(endpoint, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ ...legacy, messageId: "9022", isPrivate: false }),
+    });
+    expect(explicitlyNonPrivate.status).toBe(202);
+    expect(await explicitlyNonPrivate.json()).toMatchObject({ accepted: false, ignored: true });
+  });
+
+  it("stores only authorized private-chat file bytes with immutable source binding", async () => {
+    const unauthorized = await uploadFile({ "X-Ryze-Sender-Id": "98765", "X-Ryze-Chat-Id": "98765", "X-Ryze-Message-Id": "9000" });
+    expect(unauthorized.status).toBe(202);
+    expect(await unauthorized.json()).toMatchObject({ accepted: false, ignored: true });
+    expect((await db.listFiles(ownerId)).length).toBe(0);
+
+    const notPrivate = await uploadFile({ "X-Ryze-Chat-Id": "54321", "X-Ryze-Message-Id": "9002" });
+    expect(notPrivate.status).toBe(403);
+
+    const response = await uploadFile();
+    expect(response.status).toBe(202);
+    const received = await response.json() as { accepted: boolean; fileId: string; byteSize: number };
+    expect(received.accepted).toBe(true);
+    expect(received.byteSize).toBe(Buffer.byteLength("# Stage 1 file\nContent for test.\n"));
+    const file = await db.getFileForUser(received.fileId, ownerId);
+    expect(file).toMatchObject({
+      source: "telegram", originalName: "brief.md", mimeType: "text/markdown",
+      telegramChatId: "12345", telegramSenderId: "12345", telegramMessageId: "9001",
+    });
+    expect(await db.getFileForUser(received.fileId, ownerId + 1)).toBeNull();
+    const stored = await readFile(await storage.getStoredFilePath(file!.storageKey));
+    expect(stored.toString("utf8")).toContain("Stage 1 file");
+
+    const duplicate = await uploadFile();
+    expect(duplicate.status).toBe(202);
+    expect(await duplicate.json()).toMatchObject({ accepted: true, duplicate: true, fileId: received.fileId });
+    const unsupported = await uploadFile({ "X-Ryze-File-Name": "virus.exe", "X-Ryze-Mime-Type": "application/octet-stream", "X-Ryze-Message-Id": "9003" });
+    expect(unsupported.status).toBe(415);
+  });
+
+  it("replaces an expired stale Telegram duplicate record on a retried upload", async () => {
+    const first = await uploadFile({ "X-Ryze-Message-Id": "9004" });
+    const original = await first.json() as { fileId: string };
+    const originalRecord = await db.getFileForDeletion(original.fileId, ownerId);
+    expect(originalRecord).toBeTruthy();
+    const database = await db.getDb();
+    await database!.update(ryzeFiles)
+      .set({ createdAt: new Date(Date.now() - FILE_RETENTION_MS - 1000) })
+      .where(eq(ryzeFiles.id, original.fileId));
+
+    const retry = await uploadFile({ "X-Ryze-Message-Id": "9004" }, Buffer.from("# Re-uploaded after expiry\n"));
+    expect(retry.status).toBe(202);
+    const replacement = await retry.json() as { fileId: string; duplicate?: boolean };
+    expect(replacement.duplicate).not.toBe(true);
+    expect(replacement.fileId).not.toBe(original.fileId);
+    expect(await db.getFileForDeletion(original.fileId, ownerId)).toBeNull();
+    const active = await db.getFileForUser(replacement.fileId, ownerId);
+    expect(active?.telegramMessageId).toBe("9004");
+    expect((await readFile(await storage.getStoredFilePath(active!.storageKey))).toString("utf8"))
+      .toContain("Re-uploaded after expiry");
+    await expect(storage.getStoredFilePath(originalRecord!.storageKey)).rejects.toThrow();
+  });
+
+  it("keeps captioned-file receipt and its linked private text request working", async () => {
+    const upload = await uploadFile({ "X-Ryze-Message-Id": "9030", "X-Ryze-Has-Caption": "true" });
+    expect(upload.status).toBe(202);
+    const received = await upload.json() as { accepted: boolean; fileId: string };
+    expect(received.accepted).toBe(true);
+
+    const caption = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: "Please summarize the content of this file.", messageId: "9030",
+        isPrivate: true, fileId: received.fileId,
+      }),
+    });
+    expect(caption.status).toBe(202);
+    expect(await caption.json()).toMatchObject({ accepted: true, replyQueued: true });
+  });
+
+  it("creates and sends a new Markdown summary when the prompt also asks to send the file", async () => {
+    const upload = await uploadFile({ "X-Ryze-Message-Id": "9040" });
+    const source = await upload.json() as { fileId: string };
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: "Summarize this file in a new Markdown file and send me the file.",
+        messageId: "9041", isPrivate: true, fileId: source.fileId,
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, replyQueued: true, fileQueued: true });
+
+    const files = await db.listFiles(ownerId);
+    const generated = files.find((file) => file.source === "generated" && file.telegramMessageId?.startsWith("generated:9041:"));
+    const sourceBytes = Buffer.from("# Stage 1 file\nContent for test.\n");
+    expect(generated).toMatchObject({
+      mimeType: "text/markdown", category: "documents", telegramChatId: "12345", telegramSenderId: "12345",
+      sourceFileId: source.fileId, sourceContentHash: crypto.createHash("sha256").update(sourceBytes).digest("hex"), generatorLabel: "opencode-summary-v1",
+    });
+    expect(generated!.id).not.toBe(source.fileId);
+    expect(generated!.originalName).toMatch(/^summary-brief-task_.*\.md$/);
+    const generatedBytes = await readFile(await storage.getStoredFilePath(generated!.storageKey));
+    expect(generatedBytes.toString("utf8")).toContain("# Summary: brief.md");
+    expect(generatedBytes.toString("utf8")).toContain("The project is a safe local agent.");
+
+    const commands = await db.listWorkerCommands(ownerId, "primary", 0);
+    const fileCommand = commands.find((command) => command.command === "send_file" && command.payload?.includes(generated!.id));
+    expect(fileCommand).toBeTruthy();
+    expect(fileCommand?.payload).not.toContain(source.fileId);
+  });
+
+  it("creates the bounded summary from the latest private upload when the request omits a file ID", async () => {
+    const upload = await uploadFile({ "X-Ryze-Message-Id": "9045" });
+    const source = await upload.json() as { fileId: string };
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: "Make a short Markdown summary of README.md and send the summary as a file.",
+        messageId: "9045", isPrivate: true,
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, replyQueued: true, fileQueued: true });
+    const generated = (await db.listFiles(ownerId)).find((file) => file.source === "generated" && file.telegramMessageId?.startsWith("generated:9045:"));
+    expect(generated).toMatchObject({
+      mimeType: "text/markdown",
+      sourceFileId: source.fileId,
+      sourceContentHash: crypto.createHash("sha256").update(Buffer.from("# Stage 1 file\nContent for test.\n")).digest("hex"),
+      generatorLabel: "opencode-summary-v1",
+    });
+    expect(generated?.id).not.toBe(source.fileId);
+  });
+
+  it("creates a same-chat conversation summary for the reported Telegram wording", async () => {
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: "send me a file on telegram with the summarry of our whole conversation here",
+        messageId: "9060", isPrivate: true,
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, replyQueued: true, fileQueued: true });
+    const generated = (await db.listFiles(ownerId)).find((file) => file.source === "generated" && file.telegramMessageId?.startsWith("generated:9060:"));
+    expect(generated).toMatchObject({
+      mimeType: "text/markdown", telegramChatId: "12345", telegramSenderId: "12345",
+      generatorLabel: "opencode-summary-v1",
+    });
+    expect(generated?.sourceFileId).toBeNull();
+  });
+
+  it("keeps an ordinary latest-file request bound to the original upload", async () => {
+    const upload = await uploadFile({ "X-Ryze-Message-Id": "9050" });
+    await upload.json();
+    const latest = await db.getLatestTelegramFile(ownerId, "12345", "12345");
+    expect(latest).toBeTruthy();
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: "Send me the latest file back.", messageId: "9051", isPrivate: true,
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, fileQueued: true });
+    const commands = await db.listWorkerCommands(ownerId, "primary", 0);
+    const fileCommand = commands.find((command) => command.command === "send_file" && command.payload?.includes(latest!.id));
+    expect(fileCommand).toBeTruthy();
+    expect((await db.listFiles(ownerId)).filter((file) => file.telegramMessageId === "9050")).toHaveLength(1);
+  });
+
+  it("analyzes a retained Telegram file after 24 hours", async () => {
+    const upload = await uploadFile({ "X-Ryze-Message-Id": "9080" });
+    const source = await upload.json() as { fileId: string };
+    const database = await db.getDb();
+    await database!.update(ryzeFiles)
+      .set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
+      .where(eq(ryzeFiles.id, source.fileId));
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: "Please summarize this file.", messageId: "9081", isPrivate: true,
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, replyQueued: true, fileQueued: false });
+  });
+
+  it("serves only the command-bound bytes and accepts exact same-chat delivery acknowledgements once", async () => {
+    const response = await uploadFile({ "X-Ryze-Message-Id": "9010" });
+    const received = await response.json() as { fileId: string };
+    const file = await db.getFileForUser(received.fileId, ownerId);
+    const bytes = await readFile(await storage.getStoredFilePath(file!.storageKey));
+    const contentHash = crypto.createHash("sha256").update(bytes).digest("hex");
+    const replyKey = "a".repeat(64);
+    const command = await db.queueWorkerCommand(ownerId, "primary", "send_file", {
+      fileId: file!.id, chatId: "12345", senderId: "12345", sourceMessageId: "9010",
+      replyKey, contentHash, byteSize: file!.byteSize, mimeType: file!.mimeType,
+      originalName: file!.originalName, caption: "Test delivery",
+    });
+
+    const tooEarly = await fetch(`${baseUrl}/api/worker/v1/files/${file!.id}/download?workerId=primary&commandId=${command!.id}`, { headers: auth });
+    expect(tooEarly.status).toBe(404);
+    await db.updateWorkerCommand(ownerId, "primary", command!.id, "acknowledged");
+    const download = await fetch(`${baseUrl}/api/worker/v1/files/${file!.id}/download?workerId=primary&commandId=${command!.id}`, { headers: auth });
+    expect(download.status).toBe(200);
+    expect(download.headers.get("x-ryze-sha256")).toBe(contentHash);
+    expect(Buffer.from(await download.arrayBuffer()).equals(bytes)).toBe(true);
+
+    const wrongChat = await fetch(`${baseUrl}/api/worker/v1/commands/${command!.id}/ack`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "54321", messageId: "444", contentHash, fileId: file!.id, byteSize: file!.byteSize, mimeType: file!.mimeType }),
+    });
+    expect(wrongChat.status).toBe(409);
+
+    const ack = await fetch(`${baseUrl}/api/worker/v1/commands/${command!.id}/ack`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "12345", messageId: "444", contentHash, fileId: file!.id, byteSize: file!.byteSize, mimeType: file!.mimeType }),
+    });
+    expect(ack.status).toBe(200);
+    const duplicateAck = await fetch(`${baseUrl}/api/worker/v1/commands/${command!.id}/ack`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "12345", messageId: "444", contentHash, fileId: file!.id, byteSize: file!.byteSize, mimeType: file!.mimeType }),
+    });
+    expect(duplicateAck.status).toBe(409);
+    expect(await db.hasTelegramReplyBeenSent(ownerId, replyKey)).toBe(true);
+  });
+
+  it("converts the latest generated Markdown artifact instead of analyzing the uploaded file", async () => {
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: "create it in pdf instead of the md file", messageId: "9070", isPrivate: true,
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, replyQueued: true, fileQueued: true });
+    const generated = (await db.listFiles(ownerId)).find((file) => file.source === "generated" && file.telegramMessageId?.startsWith("generated:9070:"));
+    expect(generated).toMatchObject({ mimeType: "application/pdf", generatorLabel: "local-markdown-to-pdf-v1", sourceFileId: expect.any(String) });
+    expect((await readFile(await storage.getStoredFilePath(generated!.storageKey))).subarray(0, 5).toString("ascii")).toBe("%PDF-");
+  });
+});

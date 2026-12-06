@@ -3,11 +3,16 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $InstallDirectory = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$DataRoot = Join-Path $env:LOCALAPPDATA 'RyzeFramework'
+$restoreScript = Join-Path $PSScriptRoot 'Apply-RyzeRestore.ps1'
+if (Test-Path -LiteralPath (Join-Path $DataRoot 'data\ryze-restore-request.json')) {
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $restoreScript -InstallDirectory $InstallDirectory
+  if ($LASTEXITCODE -ne 0) { throw 'The requested Ryze restore could not be applied. Live data was preserved; review the restore error before starting again.' }
+}
 $EnvFile = Join-Path $InstallDirectory '.env'
 if (-not (Test-Path $EnvFile)) { throw 'Ryze is not installed. Run Install-Ryze.cmd first.' }
 if (-not (Test-Path (Join-Path $InstallDirectory 'dist\index.js'))) { throw 'The Ryze production build is missing. Preserve the local data folder and .env before repairing the installation; do not rerun the installer over existing data.' }
 
-$DataRoot = Join-Path $env:LOCALAPPDATA 'RyzeFramework'
 $Logs = Join-Path $DataRoot 'logs'
 $Workspace = Join-Path $DataRoot 'opencode-workspace'
 New-Item -ItemType Directory -Path $Logs -Force | Out-Null
@@ -48,6 +53,14 @@ try {
   & node (Join-Path $InstallDirectory 'scripts\windows\ensure-opencode-config.mjs')
   if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the managed OpenCode configuration.' }
 } finally { Pop-Location }
+
+$sidecarManager = Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1'
+$sidecarManifest = Join-Path $InstallDirectory 'vendor\freellmapi\runtime-manifest.json'
+if ((Test-Path -LiteralPath $sidecarManager -PathType Leaf) -and (Test-Path -LiteralPath $sidecarManifest -PathType Leaf)) {
+  Write-Host 'Starting the managed FreeLLMAPI localhost sidecar.'
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Start -InstallDirectory $InstallDirectory
+  if ($LASTEXITCODE -ne 0) { throw 'The managed FreeLLMAPI sidecar could not be started. Review freellmapi-error.log before starting OpenCode.' }
+}
 
 $openCodePassword = Read-DotEnvValue 'RYZE_OPENCODE_SERVER_PASSWORD'
 if ($openCodePassword -notmatch '^[a-f0-9]{64}$') { throw 'The protected OpenCode server password is missing or invalid. Preserve the local data and .env before repairing the installation.' }
@@ -114,6 +127,7 @@ if (-not $ready) {
 Start-Process 'http://127.0.0.1:3777/'
 Write-Host "Ryze dashboard: http://127.0.0.1:$Port/"
 Write-Host "OpenCode API: http://127.0.0.1:$OpenCodePort/ (loopback only; authenticated)."
+if (Test-Path -LiteralPath $sidecarManifest -PathType Leaf) { Write-Host 'FreeLLMAPI sidecar: http://127.0.0.1:31415/ (loopback only; configure provider keys in its local dashboard).' }
 if ([string]::IsNullOrWhiteSpace($freeLlmApiKey)) {
   Write-Host 'AI chat is not configured yet. Run Configure-FreeLLMAPI.cmd from the installed folder.' -ForegroundColor Yellow
 } else {
