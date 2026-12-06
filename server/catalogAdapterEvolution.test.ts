@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createCatalogAdapterProposal, createCatalogAdapterRegistry, makePreparedSkillRegistryRevision, validateCatalogAdapterInIsolation, validateCatalogAdapterProposal } from "./catalogAdapterEvolution";
+import { createBrowserBridgeAdapterProposal } from "./browserBridgeAdapter";
 import type { PublicApiCatalogEntry } from "./publicApiCatalog";
 
 const entry: PublicApiCatalogEntry = {
@@ -36,6 +37,13 @@ function proposal() {
 }
 
 describe("governed catalog adapter evolution", () => {
+  it("defines Browser Bridge as a fixed loopback proposal only", () => {
+    const candidate = createBrowserBridgeAdapterProposal(1);
+    expect(validateCatalogAdapterProposal(candidate)).toMatchObject({ allowed: true, requiresOwnerApproval: true });
+    expect(candidate.status).toBe("proposed");
+    expect(candidate.boundary).toMatchObject({ allowedOrigins: ["http://127.0.0.1:8000"], allowedPaths: ["/browse"], method: "POST", authMode: "none" });
+  });
+
   it("creates a bounded proposal and rejects unsafe boundaries before execution exists", () => {
     const candidate = proposal();
     expect(validateCatalogAdapterProposal(candidate)).toMatchObject({ allowed: true, requiresOwnerApproval: true });

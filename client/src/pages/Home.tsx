@@ -209,6 +209,11 @@ export default function Home() {
     },
     onError: error => toast.error(error.message),
   });
+  const catalogAdapterReference = trpc.ryze.catalogAdapterReference.useQuery(undefined, { enabled: localBuild && isAuthenticated });
+  const catalogAdapterProposals = trpc.ryze.catalogAdapterProposals.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
+  const addBrowserBridgeAdapter = trpc.ryze.addBrowserBridgeAdapter.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Browser Bridge adapter proposal added. Validate and approve it before activation."); }, onError: error => toast.error(error.message) });
+  const removeCatalogAdapterProposal = trpc.ryze.removeCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal blocked and retained in the audit history."); }, onError: error => toast.error(error.message) });
+  const editCatalogAdapterProposal = trpc.ryze.editCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal versioned. The previous version was blocked."); }, onError: error => toast.error(error.message) });
   const configureFreeLlmApi = trpc.ryze.configureFreeLlmApi.useMutation({
     onSuccess: async result => {
       await integrationStatus.refetch();
@@ -719,6 +724,14 @@ export default function Home() {
                 const anchor = document.createElement("a"); anchor.href = url; anchor.download = "ryze-freellmapi-profiles.json"; anchor.click(); URL.revokeObjectURL(url);
               }}
               importProfiles={input => importFreeLlmApiProfiles.mutate(input)}
+              adapterReference={catalogAdapterReference.data}
+              adapterProposals={catalogAdapterProposals.data ?? []}
+              addBrowserBridgeAdapter={() => addBrowserBridgeAdapter.mutate()}
+              addingBrowserBridgeAdapter={addBrowserBridgeAdapter.isPending}
+              removeCatalogAdapterProposal={id => removeCatalogAdapterProposal.mutate({ id })}
+              removingCatalogAdapterProposal={removeCatalogAdapterProposal.isPending}
+              editCatalogAdapterProposal={input => editCatalogAdapterProposal.mutate(input)}
+              editingCatalogAdapterProposal={editCatalogAdapterProposal.isPending}
           telegramControl={telegramControl.data}
           telegramBridge={telegramBridge.data}
           saveTelegramAccount={input => saveTelegramAccount.mutate(input)}
@@ -1473,6 +1486,59 @@ function TelegramSettingsCard({
   );
 }
 
+function BrowserBridgeAdapterCard({
+  reference,
+  proposals,
+  add,
+  adding,
+  remove,
+  removing,
+  edit,
+  editing,
+}: {
+  reference?: { browserBridge?: { providerKey: string; origin: string; path: string; method: "POST"; authMode: "none"; setup: string; status: string } };
+  proposals: any[];
+  add: () => void;
+  adding: boolean;
+  remove: (id: string) => void;
+  removing: boolean;
+  edit: (input: { id: string; proposal: any }) => void;
+  editing: boolean;
+}) {
+  const [selectedId, setSelectedId] = useState("");
+  const [draft, setDraft] = useState("");
+  const selected = proposals.find(proposal => proposal.id === selectedId);
+  useEffect(() => {
+    setDraft(selected ? JSON.stringify(selected, null, 2) : "");
+  }, [selectedId, selected]);
+  const bridge = reference?.browserBridge;
+  return (
+    <section className="rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.035] p-5 xl:col-span-2">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100"><Network className="size-4 text-cyan-300" /> Governed adapter registry</div>
+        <Badge className="border border-amber-300/20 bg-amber-300/10 text-amber-200">proposal-only</Badge>
+      </div>
+      <p className="mt-3 text-xs leading-5 text-slate-400">Ryze can now add, version-edit, and block adapter proposals from the owner dashboard. Proposals are metadata only; activation still requires static validation, owner approval, a registered recipe, and a rollback checkpoint.</p>
+      <div className="mt-4 rounded-xl border border-white/[0.07] bg-black/10 p-4">
+        <div className="flex items-center justify-between gap-3"><span className="text-xs font-semibold text-slate-200">Ryze Browser Bridge</span><Badge className="border border-cyan-300/20 bg-cyan-300/10 text-cyan-200">fixed contract</Badge></div>
+        <div className="mt-3 grid gap-2 text-[11px] text-slate-400 sm:grid-cols-2">
+          <div>Origin: <code className="text-cyan-200">{bridge?.origin ?? "http://127.0.0.1:8000"}</code></div>
+          <div>Path: <code className="text-cyan-200">{bridge?.path ?? "/browse"}</code></div>
+          <div>Method: <code className="text-cyan-200">{bridge?.method ?? "POST"}</code></div>
+          <div>Auth mode: <code className="text-cyan-200">{bridge?.authMode ?? "none"}</code></div>
+        </div>
+        <p className="mt-3 text-[11px] leading-5 text-slate-500">Install Python 3.12, Crawl4AI, Playwright Chromium, and run the local bridge. Ryze sends no credentials to it and does not accept arbitrary URLs or generic HTTP destinations.</p>
+        <div className="mt-3 flex flex-wrap gap-2"><Button onClick={add} disabled={adding} className="bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25">{adding ? "Adding…" : "Add Browser Bridge proposal"}</Button></div>
+      </div>
+      <div className="mt-4 space-y-2">
+        {proposals.map(proposal => <div key={proposal.id} className="rounded-xl border border-white/[0.07] bg-black/10 p-3"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold text-slate-200">{proposal.boundary?.providerKey}</p><p className="mt-1 text-[11px] text-slate-500">{proposal.id} · {proposal.status}</p></div><Button variant="outline" disabled={removing || proposal.status === "blocked"} onClick={() => remove(proposal.id)} className="border-rose-300/20 text-xs text-rose-200 hover:bg-rose-300/10">Block / remove</Button></div></div>)}
+        {!proposals.length ? <p className="text-xs text-slate-500">No adapter proposals have been added.</p> : null}
+      </div>
+      {proposals.some(proposal => ["proposed", "isolated", "validated"].includes(proposal.status)) ? <div className="mt-4 rounded-xl border border-violet-300/15 bg-violet-300/[0.035] p-3"><label className="text-xs font-semibold text-violet-100">Edit a pre-approval proposal (JSON metadata only)</label><select value={selectedId} onChange={event => setSelectedId(event.target.value)} className="mt-2 h-9 w-full rounded-lg border border-white/10 bg-black/20 px-2 text-xs text-slate-100"><option value="">Select a proposal</option>{proposals.filter(proposal => ["proposed", "isolated", "validated"].includes(proposal.status)).map(proposal => <option key={proposal.id} value={proposal.id}>{proposal.boundary?.providerKey} · {proposal.status}</option>)}</select><Textarea value={draft} onChange={event => setDraft(event.target.value)} className="mt-2 min-h-36 border-white/10 bg-black/20 font-mono text-[11px] text-slate-100" placeholder="Select a proposal to edit its bounded metadata."/><Button disabled={!selectedId || editing} onClick={() => { try { edit({ id: selectedId, proposal: JSON.parse(draft) }); } catch { toast.error("The adapter JSON is invalid."); } }} className="mt-2 bg-violet-400/15 text-violet-100 hover:bg-violet-400/25">{editing ? "Saving…" : "Save versioned edit"}</Button></div> : null}
+    </section>
+  );
+}
+
 function SettingsView({
   settings,
   setSettings,
@@ -1526,6 +1592,14 @@ function SettingsView({
   deleteProfile,
   exportProfiles,
   importProfiles,
+  adapterReference,
+  adapterProposals,
+  addBrowserBridgeAdapter,
+  addingBrowserBridgeAdapter,
+  removeCatalogAdapterProposal,
+  removingCatalogAdapterProposal,
+  editCatalogAdapterProposal,
+  editingCatalogAdapterProposal,
 }: {
   localBuild: boolean;
   integrationStatus?: {
@@ -1593,6 +1667,14 @@ function SettingsView({
   deleteProfile: (id: string) => void;
   exportProfiles: (passphrase: string) => Promise<void>;
   importProfiles: (input: { serialized: string; passphrase: string }) => void;
+  adapterReference?: any;
+  adapterProposals: any[];
+  addBrowserBridgeAdapter: () => void;
+  addingBrowserBridgeAdapter: boolean;
+  removeCatalogAdapterProposal: (id: string) => void;
+  removingCatalogAdapterProposal: boolean;
+  editCatalogAdapterProposal: (input: { id: string; proposal: any }) => void;
+  editingCatalogAdapterProposal: boolean;
 }) {
   return (
     <div className="mx-auto max-w-7xl">
@@ -1698,6 +1780,18 @@ function SettingsView({
               deleteProfile={deleteProfile}
               exportProfiles={exportProfiles}
               importProfiles={importProfiles}
+            />
+          ) : null}
+          {localBuild ? (
+            <BrowserBridgeAdapterCard
+              reference={adapterReference}
+              proposals={adapterProposals}
+              add={addBrowserBridgeAdapter}
+              adding={addingBrowserBridgeAdapter}
+              remove={removeCatalogAdapterProposal}
+              removing={removingCatalogAdapterProposal}
+              edit={editCatalogAdapterProposal}
+              editing={editingCatalogAdapterProposal}
             />
           ) : null}
           {localBuild ? (

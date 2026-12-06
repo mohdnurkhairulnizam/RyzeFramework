@@ -145,3 +145,27 @@ export async function transitionCatalogAdapterProposal(userId: number, id: strin
   ));
   return getCatalogAdapterProposal(userId, id);
 }
+
+/** Replace only a pre-approval proposal; the old row remains as blocked audit history. */
+export async function editCatalogAdapterProposal(userId: number, id: string, replacement: CatalogAdapterProposal) {
+  const current = await getCatalogAdapterProposal(userId, id);
+  if (!current) return null;
+  if (!["proposed", "isolated", "validated"].includes(current.status)) {
+    throw new Error("Only a proposal that has not been approved or activated can be edited.");
+  }
+  if (replacement.proposalHash === current.proposalHash) throw new Error("The edited adapter proposal is unchanged.");
+  const saved = await saveCatalogAdapterProposal(userId, {
+    ...replacement,
+    status: "proposed",
+    validationEvidence: null,
+    ownerApprovalId: null,
+    rollbackCheckpointId: null,
+  });
+  await transitionCatalogAdapterProposal(userId, id, { status: "blocked" });
+  return saved;
+}
+
+/** Removal is a reversible metadata block; it never deletes audit history or code. */
+export async function removeCatalogAdapterProposal(userId: number, id: string) {
+  return transitionCatalogAdapterProposal(userId, id, { status: "blocked" });
+}

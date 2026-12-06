@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createCatalogAdapterProposal, validateCatalogAdapterInIsolation } from "./catalogAdapterEvolution";
+import { catalogAdapterProposalHash, createCatalogAdapterProposal, validateCatalogAdapterInIsolation } from "./catalogAdapterEvolution";
 import type { PublicApiCatalogEntry } from "./publicApiCatalog";
 
 const dataRoot = mkdtempSync(path.join(os.tmpdir(), "ryze-catalog-adapter-persistence-"));
@@ -96,5 +96,28 @@ describe("durable governed catalog-adapter proposals", () => {
     });
     expect(active).toMatchObject({ status: "active", ownerApprovalId: "approval_catalog_001", rollbackCheckpointId: "rollback_catalog_001" });
     await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "validated" })).rejects.toThrow(/active -> validated/);
+  });
+
+  it("edits by creating a new proposal and blocks the old row instead of deleting history", async () => {
+    const owner = await db.getUserByOpenId("catalog-persistence-owner");
+    const originalCandidate = candidate(owner!.id);
+    originalCandidate.proposal.revision = "v1.1.0";
+    originalCandidate.boundary = { ...originalCandidate.boundary, allowedPaths: ["/v1/current-v2"] };
+    originalCandidate.proposalHash = catalogAdapterProposalHash({ proposal: originalCandidate.proposal, catalog: originalCandidate.catalog, boundary: originalCandidate.boundary });
+    const original = await persistence.saveCatalogAdapterProposal(owner!.id, originalCandidate);
+    const changed = candidate(owner!.id);
+    changed.boundary = { ...changed.boundary, allowedPaths: ["/v1/forecast"] };
+    changed.proposalHash = catalogAdapterProposalHash({ proposal: changed.proposal, catalog: changed.catalog, boundary: changed.boundary });
+    const edited = await persistence.editCatalogAdapterProposal(owner!.id, original.id, changed);
+    expect(edited?.status).toBe("proposed");
+    expect((await persistence.getCatalogAdapterProposal(owner!.id, original.id))?.status).toBe("blocked");
+  });
+
+  it("removes an adapter as a blocked audit record", async () => {
+    const owner = await db.getUserByOpenId("catalog-persistence-owner");
+    const saved = await persistence.saveCatalogAdapterProposal(owner!.id, candidate(owner!.id));
+    const removed = await persistence.removeCatalogAdapterProposal(owner!.id, saved.id);
+    expect(removed?.status).toBe("blocked");
+    expect(await persistence.getCatalogAdapterProposal(owner!.id, saved.id)).toMatchObject({ status: "blocked" });
   });
 });

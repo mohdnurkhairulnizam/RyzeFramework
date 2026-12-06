@@ -74,6 +74,9 @@ import { protectedProcedure, router } from "../_core/trpc";
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { ownerAuthorization } from "../ownerAuthorization";
 import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
+import { createCatalogAdapterProposal } from "../catalogAdapterEvolution";
+import { editCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, saveCatalogAdapterProposal } from "../catalogAdapterPersistence";
+import { browserBridgeAdapterReference, createBrowserBridgeAdapterProposal } from "../browserBridgeAdapter";
 import {
   configureTelegramBridge,
   getTelegramBridgeStatus,
@@ -397,6 +400,54 @@ export const ryzeRouter = router({
     .mutation(({ ctx, input }) => {
       const owner = ownerAuthorization(ctx.user.id, "dashboard");
       return { authorization: owner, plan: planGitHubBrowserOperation(input) };
+    }),
+  catalogAdapterReference: protectedProcedure.query(() => ({
+    boundary: { metadataOnly: true, executable: false, ownerApprovalRequired: true, sqliteAuthoritative: true },
+    browserBridge: browserBridgeAdapterReference(),
+  })),
+  catalogAdapterProposals: protectedProcedure
+    .input(z.object({ providerKey: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).optional() }).optional())
+    .query(({ ctx, input }) => listCatalogAdapterProposals(ctx.user.id, input?.providerKey)),
+  addCatalogAdapterProposal: protectedProcedure
+    .input(z.object({
+      catalog: z.object({ name: z.string().trim().min(1).max(160), description: z.string().max(500), auth: z.string().max(80), https: z.enum(["Yes", "No", "Unknown"]), documentationUrl: z.string().url().max(512), category: z.string().max(100) }),
+      revision: z.string().trim().regex(/^[A-Za-z0-9._-]{1,100}$/),
+      rollbackRevision: z.string().trim().regex(/^[A-Za-z0-9._-]{1,100}$/),
+      boundary: z.object({ providerKey: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/), documentationUrl: z.string().url().max(512), allowedOrigins: z.array(z.string().url()).min(1).max(3), allowedPaths: z.array(z.string().regex(/^\/[A-Za-z0-9._~!$&'()*+,;=:@%\/-]{1,180}$/)).min(1).max(8), method: z.enum(["GET", "POST"]), authMode: z.enum(["none", "configured-secret-reference"]), inputContract: z.record(z.string(), z.unknown()), outputContract: z.record(z.string(), z.unknown()), timeoutMs: z.number().int().min(250).max(15000), maxResponseBytes: z.number().int().min(1024).max(256 * 1024) }),
+      recipeKey: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).optional(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        const candidate = createCatalogAdapterProposal({ entry: { ...input.catalog, cors: "Unknown", status: "catalog-only" }, ownerScope: `owner:${ctx.user.id}`, revision: input.revision, rollbackRevision: input.rollbackRevision, boundary: input.boundary, recipeKey: input.recipeKey });
+        return await saveCatalogAdapterProposal(ctx.user.id, candidate);
+      } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal could not be added." }); }
+    }),
+  addBrowserBridgeAdapter: protectedProcedure.mutation(async ({ ctx }) => {
+    try { return await saveCatalogAdapterProposal(ctx.user.id, createBrowserBridgeAdapterProposal(ctx.user.id)); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Browser Bridge proposal could not be added." }); }
+  }),
+  editCatalogAdapterProposal: protectedProcedure
+    .input(z.object({
+      id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/),
+      proposal: z.object({
+        proposal: z.object({
+          skillId: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80), revision: z.string().trim().max(64), summary: z.string().max(500), rationale: z.string().max(1500), changedBehavior: z.string().max(2000),
+          permissions: z.array(z.enum(["L0_READ", "L1_LOCAL_WRITE", "L2_EXTERNAL_SEND"])).min(1).max(3), validationPlan: z.array(z.string().max(300)).min(2).max(12), rollbackRevision: z.string().trim().max(64), ownerScope: z.string().trim().max(120),
+        }).strict(),
+        catalog: z.object({ name: z.string().trim().min(1).max(160), description: z.string().max(500), auth: z.string().max(80), https: z.enum(["Yes", "No", "Unknown"]), documentationUrl: z.string().url().max(512), category: z.string().max(100) }).strict(),
+        boundary: z.object({ providerKey: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/), documentationUrl: z.string().url().max(512), allowedOrigins: z.array(z.string().url()).min(1).max(3), allowedPaths: z.array(z.string().regex(/^\/[A-Za-z0-9._~!$&'()*+,;=:@%\/-]{1,180}$/)).min(1).max(8), method: z.enum(["GET", "POST"]), authMode: z.enum(["none", "configured-secret-reference"]), inputContract: z.record(z.string(), z.unknown()), outputContract: z.record(z.string(), z.unknown()), timeoutMs: z.number().int().min(250).max(15000), maxResponseBytes: z.number().int().min(1024).max(256 * 1024) }).strict(),
+        proposalHash: z.string().regex(/^[a-f0-9]{64}$/i), status: z.enum(["proposed", "isolated", "validated"]), validationEvidence: z.string().max(200).nullable(), ownerApprovalId: z.string().max(160).nullable(), rollbackCheckpointId: z.string().max(160).nullable(), recipeKey: z.string().trim().max(100).nullable(),
+      }).strict(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await editCatalogAdapterProposal(ctx.user.id, input.id, input.proposal); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal could not be edited." }); }
+    }),
+  removeCatalogAdapterProposal: protectedProcedure
+    .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await removeCatalogAdapterProposal(ctx.user.id, input.id); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal could not be removed." }); }
     }),
   configureFreeLlmApi: protectedProcedure
     .input(z.object({

@@ -62,6 +62,24 @@ This step uses the bundled FreeLLMAPI localhost sidecar by default at `http://12
 
 The bundled FreeLLMAPI dashboard is built during sidecar installation/update. If `http://127.0.0.1:31415/` returns `404 Not Found` while `Manage-FreeLLMAPI.cmd Status` reports the sidecar as running, the installed package predates the dashboard-client packaging fix; update from a package that builds `client\dist\index.html`. Do not delete `%LOCALAPPDATA%\RyzeFramework\freellmapi-sidecar\data`, because it contains the separate encrypted provider-key database.
 
+## Governed Browser Bridge adapter
+
+Ryze supports an owner-run local Browser Bridge proposal for the tested Crawl4AI/Playwright bridge. This is an adapter-management and browser-verification boundary, not unrestricted browser automation. The bridge must listen only on `127.0.0.1:8000` and expose exactly:
+
+```text
+origin:   http://127.0.0.1:8000
+path:     /browse
+method:   POST
+auth:     none
+response: { success, url, markdown, error }
+```
+
+The request URL is still validated by the governed adapter; Ryze does not accept arbitrary origins, generic HTTP destinations, credentials, cookies, CAPTCHA answers, or browser session data. The bridge source remains owner-reviewed and is not generated or executed by Ryze.
+
+On Windows, place the owner-reviewed `browser_bridge.py` at `%LOCALAPPDATA%\RyzeFramework\browser-bridge\browser_bridge.py`, then run `Setup-BrowserBridge.cmd` followed by `Start-BrowserBridge.cmd`. The setup script requires Python 3.12, installs the pinned FastAPI/Uvicorn/Crawl4AI/Playwright versions, and installs Chromium. Keep the bridge process on the disposable VM or owner workstation; do not expose port 8000 to the LAN.
+
+In the Ryze dashboard, open **Settings → Governed adapter registry** and choose **Add Browser Bridge proposal**. The proposal is metadata-only and starts in `proposed`. It can be edited before approval, or blocked/removed without deleting audit history. Activation remains gated by static isolation validation, explicit owner approval, a registered recipe, and a rollback checkpoint. A proposal or successful setup does not claim that a live browser action completed.
+
 The helper stores the endpoint, optional model ID, and key in the protected local `.env`; when the model ID is blank, FreeLLMAPI selects the available/best model. The key is never returned to the dashboard or included in the installer ZIP. Windows account permissions restrict the file, but Ryze does not encrypt it. A gateway health check requests its `/models` endpoint. A chat prompt is sent to the configured gateway and may be handled by that gateway's upstream model provider; review their privacy and retention terms before using sensitive text.
 
 ## Configure the staged Telegram worker

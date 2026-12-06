@@ -10,6 +10,10 @@ See [`docs/windows-installation.md`](docs/windows-installation.md). For a new se
 
 Application data is kept outside the program folder under `%LOCALAPPDATA%\RyzeFramework`. Run `Stop-Ryze.cmd` before backing up. A backup includes local data and configuration, which may include your FreeLLMAPI key; keep it private.
 
+## Optional governed Browser Bridge
+
+For the owner-reviewed local Crawl4AI bridge, place `browser_bridge.py` at `%LOCALAPPDATA%\RyzeFramework\browser-bridge\browser_bridge.py`, run `Setup-BrowserBridge.cmd`, then run `Start-BrowserBridge.cmd`. Ryze uses only `http://127.0.0.1:8000/browse` with `POST` and no credentials. Configure the proposal from **Settings → Governed adapter registry**. The dashboard supports add, versioned edit, and block/remove; approval and rollback gates still apply, and this does not enable generic browsing or unrestricted network access.
+
 ## Current capability boundary
 
 - **Safe local demo:** allowlisted memory, recall, metadata-inspection, generated-Markdown, and retry-demo workflows are available using local storage.

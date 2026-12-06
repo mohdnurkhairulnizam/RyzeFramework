@@ -55,11 +55,11 @@ export type CatalogAdapterEvolutionDecision = {
 
 const SAFE_KEY = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/;
 const SAFE_REFERENCE = /^[a-zA-Z0-9._:/-]+$/;
-const SAFE_ORIGIN = /^https:\/\/[a-z0-9.-]+(?::443)?$/i;
+const SAFE_ORIGIN = /^(?:https:\/\/[a-z0-9.-]+(?::443)?|http:\/\/(?:127\.0\.0\.1|localhost):[0-9]{1,5})$/i;
 const SAFE_PATH = /^\/[a-zA-Z0-9._~!$&'()*+,;=:@%/-]{1,180}$/;
 const FORBIDDEN_BOUNDARY_TEXT = /(generic|arbitrary|unrestricted|any url|任意|wildcard|shell|command|proxy)/i;
 
-function stableHash(value: unknown): string {
+export function catalogAdapterProposalHash(value: Pick<CatalogAdapterProposal, "proposal" | "catalog" | "boundary">): string {
   return createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex");
 }
 
@@ -117,7 +117,7 @@ export function createCatalogAdapterProposal(input: {
     proposal,
     catalog: catalogSnapshot(input.entry),
     boundary: { ...input.boundary, allowedOrigins: [...input.boundary.allowedOrigins], allowedPaths: [...input.boundary.allowedPaths] },
-    proposalHash: stableHash({ proposal, catalog: catalogSnapshot(input.entry), boundary: input.boundary }),
+    proposalHash: catalogAdapterProposalHash({ proposal, catalog: catalogSnapshot(input.entry), boundary: input.boundary }),
     status: "proposed",
     validationEvidence: null,
     ownerApprovalId: null,
@@ -129,6 +129,7 @@ export function createCatalogAdapterProposal(input: {
 export function validateCatalogAdapterProposal(candidate: CatalogAdapterProposal): CatalogAdapterEvolutionDecision {
   const issues: string[] = [];
   const { boundary, catalog, proposal } = candidate;
+  if (candidate.proposalHash !== catalogAdapterProposalHash({ proposal, catalog, boundary })) issues.push("proposal_hash_mismatch");
   if (candidate.status !== "proposed" && candidate.status !== "isolated" && candidate.status !== "validated") issues.push("proposal_state_invalid");
   if (catalog.https !== "Yes") issues.push("catalog_provider_must_support_https");
   if (!/^https:\/\//i.test(catalog.documentationUrl)) issues.push("documentation_url_must_be_https");
