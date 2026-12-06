@@ -60,6 +60,17 @@ Unchanged boundaries: SQLite remains authoritative for the proposal lifecycle; a
 
 No Windows updater, OpenCode session, sidecar process, or live page request was executed here. The sidecar's own runtime behaviour under Crawl4AI/Playwright remains owner-run evidence. The health probe and PID handling are covered by injected-dependency tests, not by a live Windows process.
 
+## Windows source update package — 6 December 2026
+
+- **Package:** `RyzeFramework-Windows-BrowserBridge-EnvelopeHealth-20261206-407d2c0.zip`
+- **Source revision:** `407d2c007215b0b93069252f52d4f8b1e7554775` — the fix commit described above. The package-identity documentation commit that follows it is not inside the archive.
+- **SHA-256:** `18e5affe028fedc6e97c6123738faedd7ceb2945f60e16ff83ff3e57cd34dbf5`
+- **Contents:** 438 tracked source and documentation files.
+- **Excluded:** the `.env.example` and `.env.standalone` reference templates, the archived `docs/handoff/*.zip`, and everything outside Git (runtime databases, logs, backups, `node_modules`, `dist`, prior archives).
+- **Audits:** ZIP integrity PASS; 12 required source/updater/evidence files present; forbidden-content scan PASS; case-insensitive Windows path-collision audit PASS; Windows-invalid path audit PASS; packaged `browser_bridge.py` compiles with `py_compile`; packaged `Start-Ryze.ps1` parses with PowerShell 7.4.6; the packaged script keeps CRLF line endings.
+
+This is a source update package, not a signed MSI and not Windows acceptance. Extract it to a temporary folder and run `Update-Ryze.cmd`; the updater refuses to run while a recorded Ryze or OpenCode process is active and preserves the installed `.env`, SQLite data, files, logs, and proposal history.
+
 ## Pending owner evidence
 
 1. Which package revision or ZIP SHA-256 was installed for the failed 19:46 run, and whether Ryze and OpenCode were restarted after that installation.
