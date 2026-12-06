@@ -77,6 +77,7 @@ import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
 import { createCatalogAdapterProposal } from "../catalogAdapterEvolution";
 import { editCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, saveCatalogAdapterProposal } from "../catalogAdapterPersistence";
 import { browserBridgeAdapterReference, createBrowserBridgeAdapterProposal } from "../browserBridgeAdapter";
+import { browserBridgeStatus, prepareBrowserBridge, startBrowserBridge, stopBrowserBridge } from "../browserBridgeService";
 import {
   configureTelegramBridge,
   getTelegramBridgeStatus,
@@ -405,6 +406,16 @@ export const ryzeRouter = router({
     boundary: { metadataOnly: true, executable: false, ownerApprovalRequired: true, sqliteAuthoritative: true },
     browserBridge: browserBridgeAdapterReference(),
   })),
+  browserBridgeStatus: protectedProcedure.query(() => browserBridgeStatus()),
+  prepareBrowserBridge: protectedProcedure.mutation(async () => {
+    try { return await prepareBrowserBridge(); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Browser Bridge setup failed." }); }
+  }),
+  startBrowserBridge: protectedProcedure.mutation(async () => {
+    try { return await startBrowserBridge(); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Browser Bridge could not be started." }); }
+  }),
+  stopBrowserBridge: protectedProcedure.mutation(() => stopBrowserBridge()),
   catalogAdapterProposals: protectedProcedure
     .input(z.object({ providerKey: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).optional() }).optional())
     .query(({ ctx, input }) => listCatalogAdapterProposals(ctx.user.id, input?.providerKey)),

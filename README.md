@@ -12,7 +12,7 @@ Application data is kept outside the program folder under `%LOCALAPPDATA%\RyzeFr
 
 ## Optional governed Browser Bridge
 
-For the owner-reviewed local Crawl4AI bridge, place `browser_bridge.py` at `%LOCALAPPDATA%\RyzeFramework\browser-bridge\browser_bridge.py`, run `Setup-BrowserBridge.cmd`, then run `Start-BrowserBridge.cmd`. Ryze uses only `http://127.0.0.1:8000/browse` with `POST` and no credentials. Configure the proposal from **Settings → Governed adapter registry**. The dashboard supports add, versioned edit, and block/remove; approval and rollback gates still apply, and this does not enable generic browsing or unrestricted network access.
+For the packaged owner-reviewed local Crawl4AI bridge, open **Settings → Governed adapter registry** and click **Prepare local Browser Bridge**, then **Start Browser Bridge**. No manual file copy or PowerShell command is required. Ryze uses only `http://127.0.0.1:8000/browse` with `POST` and no credentials. The dashboard supports add, versioned edit, block/remove, prepare, start, and stop; approval and rollback gates still apply, and this does not enable generic browsing or unrestricted network access.
 
 ## Current capability boundary
 

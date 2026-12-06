@@ -211,6 +211,10 @@ export default function Home() {
   });
   const catalogAdapterReference = trpc.ryze.catalogAdapterReference.useQuery(undefined, { enabled: localBuild && isAuthenticated });
   const catalogAdapterProposals = trpc.ryze.catalogAdapterProposals.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
+  const browserBridgeStatus = trpc.ryze.browserBridgeStatus.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 5000 });
+  const prepareBrowserBridge = trpc.ryze.prepareBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge is prepared. You can start it from this dashboard."); }, onError: error => toast.error(error.message) });
+  const startBrowserBridge = trpc.ryze.startBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge started on the fixed loopback endpoint."); }, onError: error => toast.error(error.message) });
+  const stopBrowserBridge = trpc.ryze.stopBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge stopped."); }, onError: error => toast.error(error.message) });
   const addBrowserBridgeAdapter = trpc.ryze.addBrowserBridgeAdapter.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Browser Bridge adapter proposal added. Validate and approve it before activation."); }, onError: error => toast.error(error.message) });
   const removeCatalogAdapterProposal = trpc.ryze.removeCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal blocked and retained in the audit history."); }, onError: error => toast.error(error.message) });
   const editCatalogAdapterProposal = trpc.ryze.editCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal versioned. The previous version was blocked."); }, onError: error => toast.error(error.message) });
@@ -726,6 +730,13 @@ export default function Home() {
               importProfiles={input => importFreeLlmApiProfiles.mutate(input)}
               adapterReference={catalogAdapterReference.data}
               adapterProposals={catalogAdapterProposals.data ?? []}
+              browserBridgeStatus={browserBridgeStatus.data}
+              prepareBrowserBridge={() => prepareBrowserBridge.mutate()}
+              preparingBrowserBridge={prepareBrowserBridge.isPending}
+              startBrowserBridge={() => startBrowserBridge.mutate()}
+              startingBrowserBridge={startBrowserBridge.isPending}
+              stopBrowserBridge={() => stopBrowserBridge.mutate()}
+              stoppingBrowserBridge={stopBrowserBridge.isPending}
               addBrowserBridgeAdapter={() => addBrowserBridgeAdapter.mutate()}
               addingBrowserBridgeAdapter={addBrowserBridgeAdapter.isPending}
               removeCatalogAdapterProposal={id => removeCatalogAdapterProposal.mutate({ id })}
@@ -1489,6 +1500,13 @@ function TelegramSettingsCard({
 function BrowserBridgeAdapterCard({
   reference,
   proposals,
+  browserBridgeStatus,
+  prepareBrowserBridge,
+  preparingBrowserBridge,
+  startBrowserBridge,
+  startingBrowserBridge,
+  stopBrowserBridge,
+  stoppingBrowserBridge,
   add,
   adding,
   remove,
@@ -1498,6 +1516,13 @@ function BrowserBridgeAdapterCard({
 }: {
   reference?: { browserBridge?: { providerKey: string; origin: string; path: string; method: "POST"; authMode: "none"; setup: string; status: string } };
   proposals: any[];
+  browserBridgeStatus?: { prepared: boolean; running: boolean; directory: string; origin: string; path: string };
+  prepareBrowserBridge: () => void;
+  preparingBrowserBridge: boolean;
+  startBrowserBridge: () => void;
+  startingBrowserBridge: boolean;
+  stopBrowserBridge: () => void;
+  stoppingBrowserBridge: boolean;
   add: () => void;
   adding: boolean;
   remove: (id: string) => void;
@@ -1527,8 +1552,14 @@ function BrowserBridgeAdapterCard({
           <div>Method: <code className="text-cyan-200">{bridge?.method ?? "POST"}</code></div>
           <div>Auth mode: <code className="text-cyan-200">{bridge?.authMode ?? "none"}</code></div>
         </div>
-        <p className="mt-3 text-[11px] leading-5 text-slate-500">Install Python 3.12, Crawl4AI, Playwright Chromium, and run the local bridge. Ryze sends no credentials to it and does not accept arbitrary URLs or generic HTTP destinations.</p>
-        <div className="mt-3 flex flex-wrap gap-2"><Button onClick={add} disabled={adding} className="bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25">{adding ? "Adding…" : "Add Browser Bridge proposal"}</Button></div>
+        <p className="mt-3 text-[11px] leading-5 text-slate-500">Use these dashboard controls to prepare and run the packaged, owner-reviewed bridge. No PowerShell command or manual file copy is required. Ryze sends no credentials to it and does not accept arbitrary URLs or generic HTTP destinations.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {!browserBridgeStatus?.prepared ? <Button onClick={prepareBrowserBridge} disabled={preparingBrowserBridge} className="bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25">{preparingBrowserBridge ? "Preparing Python dependencies…" : "Prepare local Browser Bridge"}</Button> : null}
+          {browserBridgeStatus?.prepared && !browserBridgeStatus.running ? <Button onClick={startBrowserBridge} disabled={startingBrowserBridge} className="bg-emerald-400/15 text-emerald-100 hover:bg-emerald-400/25">{startingBrowserBridge ? "Starting…" : "Start Browser Bridge"}</Button> : null}
+          {browserBridgeStatus?.running ? <Button onClick={stopBrowserBridge} disabled={stoppingBrowserBridge} variant="outline" className="border-rose-300/20 text-rose-200 hover:bg-rose-300/10">{stoppingBrowserBridge ? "Stopping…" : "Stop Browser Bridge"}</Button> : null}
+          <Button onClick={add} disabled={adding} variant="outline" className="border-cyan-300/20 text-cyan-100 hover:bg-cyan-300/10">{adding ? "Adding…" : "Add adapter proposal"}</Button>
+        </div>
+        <p className="mt-2 text-[10px] text-slate-500">Status: {browserBridgeStatus?.running ? "running" : browserBridgeStatus?.prepared ? "prepared" : "not prepared"}</p>
       </div>
       <div className="mt-4 space-y-2">
         {proposals.map(proposal => <div key={proposal.id} className="rounded-xl border border-white/[0.07] bg-black/10 p-3"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold text-slate-200">{proposal.boundary?.providerKey}</p><p className="mt-1 text-[11px] text-slate-500">{proposal.id} · {proposal.status}</p></div><Button variant="outline" disabled={removing || proposal.status === "blocked"} onClick={() => remove(proposal.id)} className="border-rose-300/20 text-xs text-rose-200 hover:bg-rose-300/10">Block / remove</Button></div></div>)}
@@ -1594,6 +1625,13 @@ function SettingsView({
   importProfiles,
   adapterReference,
   adapterProposals,
+  browserBridgeStatus,
+  prepareBrowserBridge,
+  preparingBrowserBridge,
+  startBrowserBridge,
+  startingBrowserBridge,
+  stopBrowserBridge,
+  stoppingBrowserBridge,
   addBrowserBridgeAdapter,
   addingBrowserBridgeAdapter,
   removeCatalogAdapterProposal,
@@ -1669,6 +1707,13 @@ function SettingsView({
   importProfiles: (input: { serialized: string; passphrase: string }) => void;
   adapterReference?: any;
   adapterProposals: any[];
+  browserBridgeStatus?: { prepared: boolean; running: boolean; directory: string; origin: string; path: string };
+  prepareBrowserBridge: () => void;
+  preparingBrowserBridge: boolean;
+  startBrowserBridge: () => void;
+  startingBrowserBridge: boolean;
+  stopBrowserBridge: () => void;
+  stoppingBrowserBridge: boolean;
   addBrowserBridgeAdapter: () => void;
   addingBrowserBridgeAdapter: boolean;
   removeCatalogAdapterProposal: (id: string) => void;
@@ -1786,6 +1831,13 @@ function SettingsView({
             <BrowserBridgeAdapterCard
               reference={adapterReference}
               proposals={adapterProposals}
+              browserBridgeStatus={browserBridgeStatus}
+              prepareBrowserBridge={prepareBrowserBridge}
+              preparingBrowserBridge={preparingBrowserBridge}
+              startBrowserBridge={startBrowserBridge}
+              startingBrowserBridge={startingBrowserBridge}
+              stopBrowserBridge={stopBrowserBridge}
+              stoppingBrowserBridge={stoppingBrowserBridge}
               add={addBrowserBridgeAdapter}
               adding={addingBrowserBridgeAdapter}
               remove={removeCatalogAdapterProposal}
