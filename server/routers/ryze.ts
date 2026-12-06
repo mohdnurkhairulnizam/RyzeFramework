@@ -73,6 +73,7 @@ import { runProviderFaultSelfTest } from "../providerFaultSelfTest";
 import { ENV } from "../_core/env";
 import { protectedProcedure, router } from "../_core/trpc";
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
+import { readWatchdogActivity } from "../watchdogActivity";
 import { ownerAuthorization } from "../ownerAuthorization";
 import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
 import { createCatalogAdapterProposal } from "../catalogAdapterEvolution";
@@ -385,6 +386,10 @@ export const ryzeRouter = router({
   watchdogIncidents: protectedProcedure.query(({ ctx }) => {
     if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Watchdog incidents are available only in local owner mode." });
     return listRecoveryIncidents(ctx.user.id, 30);
+  }),
+  watchdogActivity: protectedProcedure.query(() => {
+    if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Watchdog activity is available only in local owner mode." });
+    return readWatchdogActivity();
   }),
   resolveApprovalRequest: protectedProcedure
     .input(z.object({ id: z.string().regex(/^approval_[A-Za-z0-9_-]{16}$/), decision: z.enum(["approved", "denied"]) }))

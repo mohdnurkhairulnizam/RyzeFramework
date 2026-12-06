@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+"""Local durable timer runner for Ryze; stdlib only, fixed loopback API only.
+
+Timers are persisted in a private local SQLite database. At expiry, the runner
+submits the supplied follow-up text as a synthetic, same-chat private inbound
+message to Ryze's existing authenticated worker API. Ryze remains responsible
+for owner authorization, LLM session continuity, tool policy, and Telegram send.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+from typing import Callable
+
+API_BASE = "http://127.0.0.1:3777"
+INBOUND_PATH = "/api/worker/v1/inbound"
+MAX_PROMPT_CHARS = 5000
+MAX_TIMER_SECONDS = 30 * 24 * 60 * 60
+MAX_DELIVERY_LAG_SECONDS = 24 * 60 * 60
+MAX_RESPONSE_BYTES = 8192
+
+
+def default_db_path() -> Path:
+    root = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME")
+    if root:
+        base = Path(root) / ("RyzeFramework" if os.name == "nt" else "ryzeframework") / "timer-runner"
+    else:
+        base = Path.home() / ".local" / "share" / "ryzeframework" / "timer-runner"
+    return base / "timers.sqlite3"
+
+
+def parse_delay(value: str) -> int:
+    match = re.fullmatch(r"\s*(\d+)\s*(s|sec(?:ond)?s?|m|min(?:ute)?s?|h|hours?|d|days?)\s*", value, re.IGNORECASE)
+    if not match:
+        raise ValueError("Use a delay such as 10s, 5min, 1h, or 1d.")
+    amount = int(match.group(1))
+    unit = match.group(2).lower()
+    factor = 1 if unit.startswith("s") else 60 if unit.startswith("m") else 3600 if unit.startswith("h") else 86400
+    seconds = amount * factor
+    if seconds <= 0 or seconds > MAX_TIMER_SECONDS:
+        raise ValueError("Timer duration must be between 1 second and 30 days.")
+    return seconds
+
+
+def parse_local_clock(value: str, now_epoch: float | None = None) -> float:
+    """Resolve a wall clock such as 05:00, 5am, or 5:30 pm in OS local time."""
+    match = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*", value, re.IGNORECASE)
+    if not match:
+        raise ValueError("Use a local clock time such as 05:00, 5am, or 5:30pm.")
+    hour, minute = int(match.group(1)), int(match.group(2) or 0)
+    suffix = (match.group(3) or "").lower()
+    if minute > 59 or (suffix and not 1 <= hour <= 12) or (not suffix and hour > 23):
+        raise ValueError("That is not a valid local time.")
+    if suffix:
+        hour = hour % 12 + (12 if suffix == "pm" else 0)
+    now_epoch = time.time() if now_epoch is None else now_epoch
+    now_local = dt.datetime.fromtimestamp(now_epoch)
+    candidate = dt.datetime.combine(now_local.date(), dt.time(hour, minute))
+    due_epoch = candidate.timestamp()
+    if due_epoch <= now_epoch:
+        candidate += dt.timedelta(days=1)
+        due_epoch = candidate.timestamp()
+    return due_epoch
+
+
+def validate_target(chat_id: str, sender_id: str) -> tuple[str, str]:
+    chat_id, sender_id = chat_id.strip(), sender_id.strip()
+    if not re.fullmatch(r"\d{1,32}", chat_id) or not re.fullmatch(r"\d{1,32}", sender_id):
+        raise ValueError("Telegram chat and sender IDs must be numeric Telegram IDs.")
+    if chat_id != sender_id:
+        raise ValueError("Timers can only target the owner's same private chat; chat ID must equal sender ID.")
+    return chat_id, sender_id
+
+
+def message_id_for_now() -> str:
+    # Ryze's worker API requires a numeric message ID and deduplicates retries
+    # by worker ID/chat/message tuple. Reuse this value for every retry.
+    return str(time.time_ns())
+
+
+class SingleInstanceLock:
+    def __init__(self, path: Path):
+        self.path = path
+        self.handle = None
+
+    def acquire(self) -> bool:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.handle = self.path.open("a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self.handle.seek(0)
+                if self.path.stat().st_size == 0:
+                    self.handle.write(b"0")
+                    self.handle.flush()
+                self.handle.seek(0)
+                msvcrt.locking(self.handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except (OSError, BlockingIOError):
+            self.handle.close()
+            self.handle = None
+            return False
+
+    def release(self) -> None:
+        if not self.handle:
+            return
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self.handle.seek(0)
+                msvcrt.locking(self.handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            self.handle.close()
+            self.handle = None
+
+
+class TimerStore:
+    def __init__(self, db_path: Path):
+        self.db_path = db_path
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            try:
+                os.chmod(db_path.parent, 0o700)
+            except OSError:
+                pass
+        self.db = sqlite3.connect(str(db_path), timeout=10)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA busy_timeout=10000")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS timers (
+            timer_id TEXT PRIMARY KEY,
+            worker_id TEXT NOT NULL,
+            chat_id TEXT NOT NULL,
+            sender_id TEXT NOT NULL,
+            message_id TEXT NOT NULL UNIQUE,
+            prompt TEXT NOT NULL,
+            due_at REAL NOT NULL,
+            expires_at REAL NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('scheduled','sending','accepted','failed','expired','cancelled')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        )""")
+        self.db.commit()
+        if os.name != "nt":
+            try:
+                os.chmod(db_path, 0o600)
+            except OSError:
+                pass
+
+    def close(self) -> None:
+        self.db.close()
+
+    def schedule(self, *, worker_id: str, chat_id: str, sender_id: str, prompt: str,
+                 due_at: float, now: float | None = None) -> str:
+        chat_id, sender_id = validate_target(chat_id, sender_id)
+        prompt = prompt.strip()
+        if not prompt or len(prompt) > MAX_PROMPT_CHARS or "\x00" in prompt:
+            raise ValueError(f"Follow-up prompt must contain 1–{MAX_PROMPT_CHARS} characters and no NUL bytes.")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", worker_id):
+            raise ValueError("Worker ID is invalid.")
+        now = time.time() if now is None else now
+        if due_at <= now or due_at - now > MAX_TIMER_SECONDS:
+            raise ValueError("Timer must be in the future and no more than 30 days away.")
+        timer_id = uuid.uuid4().hex[:16]
+        self.db.execute(
+            "INSERT INTO timers(timer_id,worker_id,chat_id,sender_id,message_id,prompt,due_at,expires_at,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (timer_id, worker_id, chat_id, sender_id, message_id_for_now(), prompt, due_at,
+             due_at + MAX_DELIVERY_LAG_SECONDS, "scheduled", now, now),
+        )
+        self.db.commit()
+        return timer_id
+
+    def list_timers(self) -> list[sqlite3.Row]:
+        return list(self.db.execute("SELECT timer_id,chat_id,due_at,state,attempts,last_error FROM timers ORDER BY due_at"))
+
+    def cancel(self, timer_id: str) -> bool:
+        result = self.db.execute("UPDATE timers SET state='cancelled',updated_at=? WHERE timer_id=? AND state='scheduled'", (time.time(), timer_id))
+        self.db.commit()
+        return result.rowcount == 1
+
+    def claim_due(self, now: float) -> sqlite3.Row | None:
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.db.execute("UPDATE timers SET state='expired',last_error='Ryze was unavailable for more than 24 hours after the due time.',updated_at=? WHERE state='scheduled' AND expires_at<=?", (now, now))
+            row = self.db.execute("SELECT * FROM timers WHERE state='scheduled' AND due_at<=? ORDER BY due_at LIMIT 1", (now,)).fetchone()
+            if row:
+                self.db.execute("UPDATE timers SET state='sending',attempts=attempts+1,updated_at=? WHERE timer_id=? AND state='scheduled'", (now, row["timer_id"]))
+            self.db.commit()
+            return row
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def finish(self, timer_id: str, *, accepted: bool, retry_at: float | None = None, error: str | None = None) -> None:
+        if accepted:
+            self.db.execute("UPDATE timers SET state='accepted',last_error=NULL,updated_at=? WHERE timer_id=? AND state='sending'", (time.time(), timer_id))
+        elif retry_at is not None:
+            self.db.execute("UPDATE timers SET state='scheduled',due_at=?,last_error=?,updated_at=? WHERE timer_id=? AND state='sending'", (retry_at, (error or "temporary local delivery failure")[:160], time.time(), timer_id))
+        else:
+            self.db.execute("UPDATE timers SET state='failed',last_error=?,updated_at=? WHERE timer_id=? AND state='sending'", ((error or "delivery rejected")[:160], time.time(), timer_id))
+        self.db.commit()
+
+    def recover_interrupted(self) -> None:
+        # A POST that completed before a crash will be deduplicated by the same
+        # worker/chat/message ID if retried. This avoids duplicate Telegram sends.
+        self.db.execute("UPDATE timers SET state='scheduled',due_at=?,last_error='Runner restarted; delivery will be retried safely.',updated_at=? WHERE state='sending'", (time.time(), time.time()))
+        self.db.commit()
+
+
+def build_payload(row: sqlite3.Row) -> dict:
+    return {
+        "workerId": row["worker_id"],
+        "chatId": row["chat_id"],
+        "senderId": row["sender_id"],
+        "senderName": "Ryze timer",
+        "text": row["prompt"],
+        "messageId": row["message_id"],
+        "isPrivate": True,
+    }
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def submit_due(row: sqlite3.Row, token: str, *, opener: Callable | None = None) -> tuple[str, str | None]:
+    if not token or len(token) > 512 or "\r" in token or "\n" in token:
+        return "failed", "worker authentication is not configured"
+    body = json.dumps(build_payload(row), separators=(",", ":")).encode("utf-8")
+    request = urllib.request.Request(
+        API_BASE + INBOUND_PATH,
+        data=body,
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        open_url = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()).open
+        with open_url(request, timeout=150) as response:
+            status = int(response.status)
+            response_body = response.read(MAX_RESPONSE_BYTES)
+        if status != 202:
+            if 500 <= status < 600 or status in (408, 429):
+                return "retry", f"local Ryze API returned HTTP {status}"
+            return "failed", f"local Ryze API rejected timer with HTTP {status}"
+        try:
+            data = json.loads(response_body or b"{}")
+        except ValueError:
+            return "retry", "local Ryze API returned unreadable acknowledgment"
+        if data.get("accepted") is True and data.get("ignored") is not True:
+            return "accepted", None
+        return "failed", "local Ryze API did not accept this authorized private-chat timer"
+    except urllib.error.HTTPError as exc:
+        if exc.code >= 500 or exc.code in (408, 429):
+            return "retry", f"local Ryze API returned HTTP {exc.code}"
+        return "failed", f"local Ryze API rejected timer with HTTP {exc.code}"
+    except (OSError, TimeoutError, urllib.error.URLError):
+        return "retry", "Ryze localhost endpoint is unavailable"
+
+
+def dispatch_once(store: TimerStore, token: str, now: float | None = None,
+                  submit: Callable = submit_due) -> bool:
+    now = time.time() if now is None else now
+    row = store.claim_due(now)
+    if row is None:
+        return False
+    result, error = submit(row, token)
+    if result == "accepted":
+        store.finish(row["timer_id"], accepted=True)
+        print(f"Timer {row['timer_id']} was accepted by Ryze for the authorized private chat; Telegram delivery is not confirmed by this runner.", flush=True)
+    elif result == "retry":
+        delay = min(60, 2 ** min(int(row["attempts"]), 6))
+        store.finish(row["timer_id"], accepted=False, retry_at=now + delay, error=error)
+        print(f"Timer {row['timer_id']} will retry in {delay}s ({error}).", file=sys.stderr, flush=True)
+    else:
+        store.finish(row["timer_id"], accepted=False, error=error)
+        print(f"Timer {row['timer_id']} failed ({error}).", file=sys.stderr, flush=True)
+    return True
+
+
+def command_schedule(args: argparse.Namespace) -> int:
+    now = time.time()
+    due_at = now + parse_delay(args.after) if args.after else parse_local_clock(args.at, now)
+    store = TimerStore(Path(args.database))
+    try:
+        timer_id = store.schedule(worker_id=args.worker_id, chat_id=args.telegram_user_id,
+                                  sender_id=args.telegram_user_id, prompt=args.prompt,
+                                  due_at=due_at, now=now)
+    finally:
+        store.close()
+    local_due = dt.datetime.fromtimestamp(due_at).astimezone().isoformat(timespec="seconds")
+    print(json.dumps({"timerId": timer_id, "dueLocal": local_due, "state": "scheduled"}))
+    return 0
+
+
+def command_list(args: argparse.Namespace) -> int:
+    store = TimerStore(Path(args.database))
+    try:
+        rows = store.list_timers()
+        print(json.dumps([{
+            "timerId": row["timer_id"], "chatId": row["chat_id"],
+            "dueLocal": dt.datetime.fromtimestamp(row["due_at"]).astimezone().isoformat(timespec="seconds"),
+            "state": row["state"], "attempts": row["attempts"], "lastError": row["last_error"],
+        } for row in rows], indent=2))
+    finally:
+        store.close()
+    return 0
+
+
+def command_cancel(args: argparse.Namespace) -> int:
+    store = TimerStore(Path(args.database))
+    try:
+        cancelled = store.cancel(args.timer_id)
+    finally:
+        store.close()
+    print("Cancelled." if cancelled else "Timer was not found or is no longer cancellable.")
+    return 0 if cancelled else 1
+
+
+def command_run(args: argparse.Namespace) -> int:
+    token = os.environ.get("RYZE_WORKER_TOKEN", "")
+    worker_id = os.environ.get("RYZE_WORKER_ID", "primary")
+    if not token or len(token) > 512 or "\r" in token or "\n" in token:
+        print("RYZE_WORKER_TOKEN is missing or invalid; configure the local Telegram worker first.", file=sys.stderr)
+        return 2
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", worker_id):
+        print("RYZE_WORKER_ID is invalid.", file=sys.stderr)
+        return 2
+    if os.environ.get("RYZE_API_BASE_URL", API_BASE).rstrip("/") != API_BASE:
+        print("Timer runner accepts only http://127.0.0.1:3777.", file=sys.stderr)
+        return 2
+    store = TimerStore(Path(args.database))
+    lock = SingleInstanceLock(Path(args.database).with_suffix(".lock"))
+    if not lock.acquire():
+        store.close()
+        print("A Ryze timer runner is already active for this database.", file=sys.stderr)
+        return 2
+    store.recover_interrupted()
+    print(f"Ryze timer runner active; database: {args.database}", flush=True)
+    try:
+        while True:
+            if not dispatch_once(store, token):
+                time.sleep(args.poll_seconds)
+    except KeyboardInterrupt:
+        print("Ryze timer runner stopped; scheduled timers remain saved.", flush=True)
+        return 0
+    finally:
+        lock.release()
+        store.close()
+
+
+def add_common(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--database", default=str(default_db_path()))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    schedule = commands.add_parser("schedule", help="save a local timer for an authorized Telegram private chat")
+    add_common(schedule)
+    when = schedule.add_mutually_exclusive_group(required=True)
+    when.add_argument("--after", help="countdown: 10s, 5min, 1h, or 1d (maximum 30 days)")
+    when.add_argument("--at", help="local wall clock: 05:00, 5am, or 5:30pm; if passed, schedule next day")
+    schedule.add_argument("--telegram-user-id", required=True, help="numeric Telegram ID; target is restricted to the same private chat")
+    schedule.add_argument("--prompt", required=True, help="follow-up text to submit to Ryze when the timer expires")
+    schedule.add_argument("--worker-id", default=os.environ.get("RYZE_WORKER_ID", "primary"))
+    schedule.set_defaults(func=command_schedule)
+    listing = commands.add_parser("list", help="show saved timers without displaying prompt text")
+    add_common(listing)
+    listing.set_defaults(func=command_list)
+    cancel = commands.add_parser("cancel", help="cancel a timer that has not started delivery")
+    add_common(cancel)
+    cancel.add_argument("timer_id")
+    cancel.set_defaults(func=command_cancel)
+    run = commands.add_parser("run", help="start the background dispatcher")
+    add_common(run)
+    run.add_argument("--poll-seconds", type=float, default=1.0)
+    run.set_defaults(func=command_run)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if getattr(args, "poll_seconds", 1) <= 0 or getattr(args, "poll_seconds", 1) > 60:
+        parser.error("--poll-seconds must be between 0 and 60.")
+    try:
+        return int(args.func(args))
+    except (ValueError, sqlite3.Error, OSError) as exc:
+        print(f"Timer runner error: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

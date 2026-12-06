@@ -213,6 +213,7 @@ export default function Home() {
   const catalogAdapterProposals = trpc.ryze.catalogAdapterProposals.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
   const browserBridgeStatus = trpc.ryze.browserBridgeStatus.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 5000 });
   const watchdogIncidents = trpc.ryze.watchdogIncidents.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
+  const watchdogActivity = trpc.ryze.watchdogActivity.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 5000 });
   const prepareBrowserBridge = trpc.ryze.prepareBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge is prepared. You can start it from this dashboard."); }, onError: error => toast.error(error.message) });
   const startBrowserBridge = trpc.ryze.startBrowserBridge.useMutation({
     onSuccess: async result => {
@@ -816,7 +817,7 @@ export default function Home() {
           privateRestoreRunning={privateRestore.isPending}
         />
       )}
-      {activeView === "settings" && localBuild ? <WatchdogRecoveryPanel incidents={watchdogIncidents.data ?? []} /> : null}
+      {activeView === "settings" && localBuild ? <><WatchdogActivityPanel activity={watchdogActivity.data} /><WatchdogRecoveryPanel incidents={watchdogIncidents.data ?? []} /></> : null}
       </div>
     </DashboardLayout>
   );
@@ -830,6 +831,29 @@ function recoveryStateClass(state: string) {
 
 function notificationStatusLabel(status: string) {
   return status === "queued" ? "queue attempted; delivery unconfirmed" : status.replaceAll("_", " ");
+}
+
+function WatchdogActivityPanel({ activity }: { activity?: { state: string; pid: number | null; activity: string | null; currentService: string | null; updatedAt: string | null; lastCheckAt: string | null; serviceStatuses: Partial<Record<string, string>>; failureCounts: Partial<Record<string, number>>; restartCounts: Partial<Record<string, number>>; rollbackRequired: boolean } }) {
+  const labels: Record<string, string> = { running: "Running", stopped: "Stopped — review needed", stale: "Heartbeat is old", not_detected: "Not detected", unavailable: "Status unavailable" };
+  const tone = activity?.state === "running" ? "text-emerald-200" : activity?.state === "stopped" || activity?.state === "unavailable" ? "text-rose-200" : "text-amber-200";
+  const services = ["ryze", "opencode", "freellmapi", "browser_bridge"];
+  return (
+    <section className="mt-4 rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.035] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-cyan-100">Watchdog activity</h2>
+        <Badge className="border border-cyan-300/20 bg-cyan-300/10 text-cyan-100">{labels[activity?.state ?? ""] ?? "Checking…"}</Badge>
+      </div>
+      <p className="mt-2 text-xs leading-5 text-slate-400">This is read from the watchdog’s local heartbeat. If no heartbeat is found, it may mean the watchdog is not running or the installed version does not yet publish status.</p>
+      <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+        <div><span className="text-slate-500">Process / current action</span><p className={`mt-1 font-medium ${tone}`}>{activity?.pid ? `PID ${activity.pid}` : "Not confirmed"}{activity?.activity ? ` · ${activity.activity.replaceAll("_", " ")}` : ""}{activity?.currentService ? ` · ${activity.currentService.replaceAll("_", " ")}` : ""}</p></div>
+        <div><span className="text-slate-500">Last heartbeat</span><p className="mt-1 text-slate-300">{formatDate(activity?.updatedAt)}</p></div>
+        <div><span className="text-slate-500">Last health check</span><p className="mt-1 text-slate-300">{formatDate(activity?.lastCheckAt)}</p></div>
+        <div><span className="text-slate-500">Restart activity</span><p className="mt-1 text-slate-300">{services.map(service => `${service.replaceAll("_", " ")}: ${activity?.restartCounts?.[service] ?? 0}`).join(" · ")}</p></div>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">{services.map(service => <Badge key={service} className="border border-white/10 bg-white/[0.04] text-slate-300">{service.replaceAll("_", " ")}: {activity?.serviceStatuses?.[service]?.replaceAll("_", " ") ?? "No check yet"}{typeof activity?.failureCounts?.[service] === "number" ? ` · ${activity.failureCounts[service]} failures` : ""}</Badge>)}</div>
+      {activity?.rollbackRequired ? <p className="mt-3 text-xs font-medium text-rose-200">The watchdog reached its retry limit and stopped automatic recovery.</p> : null}
+    </section>
+  );
 }
 
 function WatchdogRecoveryPanel({ incidents }: { incidents: Array<{ incidentId: string; serviceKey: string; state: string; attempt: number; probeStatus: string; installedRevision: string; notificationStatus: string; createdAt: Date | string }> }) {

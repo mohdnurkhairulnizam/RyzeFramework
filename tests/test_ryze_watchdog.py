@@ -61,6 +61,20 @@ class TestWatchdog(unittest.TestCase):
         self.assertEqual(load_freellmapi_target(ROOT / "vendor/freellmapi/runtime-manifest.json"),
                          ("127.0.0.1", 31415, "/v1/models"))
 
+    def test_run_once_writes_bounded_secret_free_activity_snapshot(self):
+        self.wd.run_once()
+        activity = json.loads((self.data / "activity.json").read_text(encoding="utf-8"))
+        self.assertEqual(activity["schemaVersion"], 1)
+        self.assertGreater(activity["pid"], 0)
+        self.assertEqual(activity["activity"], "monitoring")
+        self.assertEqual(activity["serviceStatuses"]["ryze"], "healthy")
+        self.assertEqual(activity["serviceStatuses"]["browser_bridge"], "not_owner_enabled")
+        self.assertEqual(set(activity), {
+            "schemaVersion", "pid", "activity", "currentService", "updatedAt", "lastCheckAt",
+            "serviceStatuses", "failureCounts", "restartCounts", "rollbackRequired", "lastRecovery",
+        })
+        self.assertNotIn("b" * 64, json.dumps(activity))
+
     def test_dotenv_password_is_read_without_being_logged(self):
         env = self.install / ".env"
         env.write_text('RYZE_OPENCODE_SERVER_PASSWORD="' + "a" * 64 + '"\n', encoding="utf-8")
