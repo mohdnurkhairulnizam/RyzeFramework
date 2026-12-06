@@ -135,4 +135,19 @@ describe("durable governed catalog-adapter proposals", () => {
     expect(removed?.status).toBe("blocked");
     expect(await persistence.getCatalogAdapterProposal(owner!.id, saved.id)).toMatchObject({ status: "blocked" });
   });
+
+  it("retries a blocked proposal as a new hash and preserves the blocked row", async () => {
+    const owner = await db.getUserByOpenId("catalog-persistence-owner");
+    const pending = candidate(owner!.id);
+    pending.boundary = { ...pending.boundary, providerKey: "synthetic-weather-retry" };
+    pending.proposalHash = catalogAdapterProposalHash({ proposal: pending.proposal, catalog: pending.catalog, boundary: pending.boundary });
+    const original = await persistence.saveCatalogAdapterProposal(owner!.id, { ...pending, status: "proposed", validationEvidence: null });
+    await persistence.removeCatalogAdapterProposal(owner!.id, original.id);
+    const retried = await persistence.retryBlockedCatalogAdapterProposal(owner!.id, original.id);
+    expect(retried).toMatchObject({ status: "proposed", boundary: { providerKey: "synthetic-weather-retry" } });
+    expect(retried?.id).not.toBe(original.id);
+    expect(retried?.proposalHash).not.toBe(original.proposalHash);
+    expect((await persistence.getCatalogAdapterProposal(owner!.id, original.id))?.status).toBe("blocked");
+    await expect(persistence.retryBlockedCatalogAdapterProposal(owner!.id, retried!.id)).rejects.toThrow(/Only blocked/);
+  });
 });

@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb } from "./db";
 import { ryzeCatalogAdapterProposals } from "../drizzle/schema";
 import {
+  catalogAdapterProposalHash,
   validateCatalogAdapterInIsolation,
   validateCatalogAdapterProposal,
   type CatalogAdapterProposal,
@@ -177,6 +179,36 @@ export async function approveCatalogAdapterProposal(userId: number, id: string) 
   }
   const ownerApprovalId = `adapter_approval_${nanoid(16)}`;
   return transitionCatalogAdapterProposal(userId, id, { status: "approved", ownerApprovalId });
+}
+
+/** Recreate only a blocked proposal; the original row remains immutable audit history. */
+export async function retryBlockedCatalogAdapterProposal(userId: number, id: string) {
+  const current = await getCatalogAdapterProposal(userId, id);
+  if (!current) return null;
+  if (current.status !== "blocked") throw new Error("Only blocked catalog adapter proposals can be retried.");
+  const retryRevision = createHash("sha256")
+    .update(`${current.proposalHash}:${Date.now()}:${nanoid(16)}`, "utf8")
+    .digest("hex")
+    .slice(0, 16);
+  const replacement: CatalogAdapterProposal = {
+    ...current,
+    proposal: {
+      ...current.proposal,
+      revision: retryRevision,
+      rollbackRevision: current.proposal.revision,
+    },
+    proposalHash: "",
+    status: "proposed",
+    validationEvidence: null,
+    ownerApprovalId: null,
+    rollbackCheckpointId: null,
+  };
+  replacement.proposalHash = catalogAdapterProposalHash({
+    proposal: replacement.proposal,
+    catalog: replacement.catalog,
+    boundary: replacement.boundary,
+  });
+  return saveCatalogAdapterProposal(userId, replacement);
 }
 
 /** Replace only a pre-approval proposal; the old row remains as blocked audit history. */
