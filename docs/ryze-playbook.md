@@ -2,7 +2,7 @@
 
 A simple user manual for installing, starting, using, verifying, and troubleshooting RyzeFramework. This is a living document and will be updated progressively as new features are completed.
 
-**Current revision:** `Stage 1 acceptance reconciliation and Stage 2 hardening checkpoint — 5 December 2026`
+**Current revision:** `FreeLLMAPI dashboard packaging and VirtualBox chat verification — 6 December 2026`
 **Current stage:** Stage 1 is **PENDING INTENDED-ENVIRONMENT ACCEPTANCE — not complete**. Stage 2 is **CLOSED WITH OWNER APPROVAL for the documented memory/identity signoff scope**. The repository baseline passes 44 Vitest files/213 tests, 9 worker tests, type checking, standalone build, and whitespace validation. The owner reports the fresh VirtualBox package `ryze-windows-source-20261205-58abf22.zip` passes the responsive chat-layout check; this is UI/deployment evidence, not full Stage 1 acceptance. The nine-criterion matrix and exact Windows run sheet are [`stage-1-acceptance-reconciliation-2026-12-05.md`](./evidence/stage-1-acceptance-reconciliation-2026-12-05.md). The FreeLLMAPI dashboard merge remains additive and does not change the origin blueprint or claim Stage 3 completion. Stage 3 is incomplete: WP-1 is a bounded metadata/validation slice only, with no autonomous skill mutation, dynamic code loading, watchdog, or production deployment. MemPalace remains rebuildable/non-authoritative and SQLite remains authoritative. Historical failures and earlier stale descriptions are retained below as chronology, not current status. Deletion affects active storage only, not prior backups, task logs, or Telegram copies.
 
 Use these project documents this way:
@@ -21,6 +21,7 @@ The playbook describes only the capabilities that are available or explicitly ma
 RyzeFramework is currently a local Windows application with:
 
 - A localhost dashboard at `http://127.0.0.1:3777/`.
+- A separate managed FreeLLMAPI dashboard/API sidecar at `http://127.0.0.1:31415/`; Ryze uses its OpenAI-compatible API at `http://127.0.0.1:31415/v1`.
 - Single-owner password authentication.
 - Embedded SQLite persistence.
 - Local file storage under the application-data directory.
@@ -155,6 +156,8 @@ Only perform this if a valid FreeLLMAPI gateway is available:
 
 Record the model ID and gateway/provider metadata separately if available. Never record the API key.
 
+**Owner-verified VirtualBox result — 6 December 2026:** On the fresh Windows 11 VM, the managed FreeLLMAPI sidecar reported `running: true`, `healthy-auth-required`, and port `31415`. The protected Ryze configuration used `http://127.0.0.1:31415/v1` with model `auto`; the authenticated `/v1/models` request returned 231 models, including `auto` and `gemini-3.6-flash`. A direct authenticated `gemini-3.6-flash` chat-completion request succeeded. After a clean process/PID recovery and restart, the owner confirmed that Ryze Dashboard and Telegram chat worked. This is owner-reported target-Windows evidence for the FreeLLMAPI/OpenCode chat path, not a claim that every Stage 1 acceptance criterion is complete.
+
 ### 3.6.1 FreeLLMAPI profiles and protected portability
 
 On a local Ryze build, open **Settings → OpenCode + FreeLLMAPI**. The profile panel supports multiple gateway connections. Enter a profile name, the FreeLLMAPI-compatible base URL, an optional model ID, and the API key, then select **Save and use profile**. Hosted gateways must use HTTPS. HTTP is accepted only for a loopback gateway such as `http://127.0.0.1:31415/v1`.
@@ -164,6 +167,8 @@ Ryze lists saved profiles with the key masked. Select **Use** to make a saved pr
 To move Ryze gateway profiles to another installation, enter an owner-supplied passphrase of at least 12 characters and select **Export**. The downloaded JSON is an encrypted envelope, not a plaintext key file. On the destination installation, enter the same passphrase, select **Import**, and choose that JSON file. A wrong passphrase or modified file must be rejected. Never send the export file or passphrase in chat.
 
 This feature manages Ryze's gateway connections. It does not copy FreeLLMAPI's upstream provider keys into Ryze memory or ordinary Ryze portable exports. The bundled FreeLLMAPI application and its encrypted provider-key database remain a separate authority boundary; target-Windows acceptance is still required before treating the package as operationally accepted.
+
+The command-line `Configure-FreeLLMAPI.cmd` helper writes the protected `.env` fallback values but does not create a visible named profile row. To create a visible profile, use this panel and select **Save and use profile**. The FreeLLMAPI provider keys and unified gateway key are managed in the separate FreeLLMAPI dashboard, not in Ryze Memory or SQLite.
 
 ### 3.6.2 Memory Vault and identity review
 
