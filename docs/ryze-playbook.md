@@ -236,13 +236,19 @@ The worker session and `worker.env` are stored below `%LOCALAPPDATA%\RyzeFramewo
 
 Open **Settings → Telegram account bridge** on the local dashboard. The panel supports one active account record at a time. **Add account** creates the record; **Replace / save account** updates it; and **Remove account** marks it removed from Ryze control. The account record is separate from the protected Telethon session and does not by itself claim that Telegram login has completed.
 
-Set the permanent admin Telegram user ID in the same panel. Ryze accepts messages from that ID by default and ignores other sender IDs. Save a permanent recovery code for remote recovery, or use **Generate one-time code** when another specific sender needs temporary access. The sender must send only the exact code as the Telegram message; no `RYZE-AUTH` prefix is required. The one-time code is shown only on the local dashboard and expires after 15 minutes. When that sender sends it to the connected account, that sender is accepted for one hour, then the permanent admin-only rule returns. Incoming, ignored, authorization, queued, sent, and failed events appear in the local Telegram channel log. Authorized safe-analysis prompts can receive autonomous replies in the same originating chat; no manual approval is required.
+Set the permanent admin Telegram user ID in the same panel. Ryze accepts messages from that ID by default and ignores other sender IDs unless you explicitly add a sub-admin or grant one-time access. Sub-admins are added by numeric Telegram ID with a saved display name and one of three roles: **Chat only** (text chat only), **Assistant** (chat, same-chat files, and timers), or **Operations** (Assistant plus read-only `/status` and `/health`). They use separate Ryze/OpenCode sessions; they cannot manage settings, workers, other users, or owner memory. Chat only cannot use files or timers. Role/name changes, removal, and re-addition rotate the membership version so prior sessions and timers cannot regain access.
+
+Save a permanent recovery code for owner recovery, or use **Generate one-time code** when another specific sender needs temporary access. The sender must send only the exact code as the Telegram message; no `RYZE-AUTH` prefix is required. The one-time code is shown only on the local dashboard and expires after 15 minutes. When an unrecognized sender uses a valid code, that sender is accepted for one hour, then the permanent admin-only rule returns. A sub-admin's message matching a current recovery code is redacted and not sent to the assistant; it never grants owner privileges. Incoming, ignored, authorization, queued, sent, and failed events appear in the local Telegram channel log. Authorized safe-analysis prompts can receive autonomous replies in the same originating chat; no manual approval is required.
 
 The Connection wizard in this revision performs the local Telethon environment setup, login-code entry, optional two-step-password entry, worker start, pause, resume, stop, and protected session removal from the dashboard. Telegram API credentials and login values remain local and are not displayed in the audit log. The wizard enables inbound handling and bounded same-chat replies. If a reply fails, the Telegram channel log records a sanitized failure reason for diagnosis; do not paste credentials, session files, or backup contents into support chat.
 
 ### Telegram private-chat file workflow
 
 Only send files to the connected Ryze account in an authorized **private chat**. Receipt is limited to 5 MiB and these types: TXT, Markdown, CSV, JSON, PDF, DOCX, PNG, and JPEG. If the message has a caption such as `Summarize this attached Markdown file`, Ryze can handle the request with that file. Otherwise, after Ryze confirms receipt, send a follow-up such as `Summarize the attached file` in the same owner conversation. For content analysis, only UTF-8 TXT/Markdown/CSV/JSON files up to 64 KiB are supported. Other allowed files may be stored and returned but are not parsed for meaning.
+
+### Telegram timer commands
+
+Timers are available to the owner and sub-admins with **Assistant** or **Operations** roles. Use an explicit command in the same private chat: `/timer in 10s | Times up! Reveal the answer`, `/timer at 5:30pm | Follow up`, `/timer list`, or `/timer cancel TIMER_ID` (use the ID shown by `/timer list`). Countdown and clock times use the computer's local time; the runner stores timers in local SQLite and submits the follow-up to Ryze when due. The runner reports Ryze acceptance, not confirmed Telegram delivery, and there is no audible alarm. Ordinary wording such as “send me a random message in 10 seconds” is **not** parsed as a timer; it is handled as a normal chat request, which explains why the earlier natural-language test did not schedule anything.
 
 When you request analysis, the file content is passed to the configured model provider for that request. Ryze treats it as untrusted data and does not enable OpenCode tools. File content itself is excluded from task logs, but the Telegram prompt and the model's answer may be retained in local activity/task records.
 
@@ -259,6 +265,16 @@ Gmail is planned as a separate OAuth setup panel. The Gmail account will be auth
 3. Run `Start-Ryze.cmd`.
 4. Confirm the dashboard and sign-in work again.
 5. Confirm the latest task history remains intact.
+
+`Stop-Ryze.cmd` deliberately stops the watchdog before stopping Ryze; it is for a full intentional shutdown. The message `Watchdog is not running.` is informational when the watchdog process is already absent (for example, it was not started, was previously stopped, or exited). It does not by itself mean that Ryze failed to stop.
+
+For an owner-approved watchdog restart test on a disposable/test profile only, leave the watchdog running and stop the Ryze stack with this command from the installed Ryze folder:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\Stop-Ryze.ps1 -WatchdogRestart
+```
+
+This switch skips stopping the watchdog so it can detect the outage and restart Ryze. The stop routine also stops the Telegram worker, timer runner, and Ryze-managed OpenCode/FreeLLMAPI services; startup restores the configured services according to their saved preferences. Do not use this switch for an ordinary shutdown. Do not run `Test-RyzeWatchdogRestart.ps1` except when its guarded disposable-profile procedure is explicitly requested.
 
 Record the result and any error text from:
 

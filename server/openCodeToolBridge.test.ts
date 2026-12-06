@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { hasOpenCodeCredential, isLoopbackAddress } from "./openCodeToolBridge";
+import { hasOpenCodeCredential, isActiveOwnerToolSession, isLoopbackAddress } from "./openCodeToolBridge";
 
 const credentials = { username: "opencode", password: "test-password" };
 const request = (authorization?: string) => ({ headers: authorization ? { authorization } : {} });
 
 describe("live OpenCode tool bridge boundaries", () => {
+  it("allows only an active owner dashboard session to execute tools", () => {
+    expect(isActiveOwnerToolSession({ status: "active", telegramSubadminId: null })).toBe(true);
+    expect(isActiveOwnerToolSession(null)).toBe(false);
+    expect(isActiveOwnerToolSession({ status: "archived", telegramSubadminId: null })).toBe(false);
+    expect(isActiveOwnerToolSession({ status: "active", telegramSubadminId: 42 })).toBe(false);
+  });
+
   it("accepts only the configured Basic credential", () => {
     const encoded = Buffer.from(`${credentials.username}:${credentials.password}`, "utf8").toString("base64");
     expect(hasOpenCodeCredential(request(`Basic ${encoded}`), credentials)).toBe(true);

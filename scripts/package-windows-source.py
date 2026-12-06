@@ -56,6 +56,9 @@ REQUIRED_FILES = [
     "server/restoreRuntimeServices.ts",
     "server/watchdogApi.ts",
     "drizzle/sqlite/0015_watchdog_recovery_incidents.sql",
+    "drizzle/sqlite/0016_fearless_storm.sql",
+    "drizzle/sqlite/0017_flashy_lizard.sql",
+    "drizzle/sqlite/0018_slim_wasp.sql",
 ]
 FORBIDDEN = [
     (r"(^|/)\.env(\.|$)", "environment file"),

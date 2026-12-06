@@ -149,6 +149,14 @@ if (-not $ready) {
   $tail = if (Test-Path $stderr) { (Get-Content $stderr -Tail 30) -join "`n" } else { '' }
   throw "Ryze did not become ready. Review $stderr. $tail"
 }
+$timerManager = Join-Path $PSScriptRoot 'Invoke-RyzeTimer.ps1'
+$timerWorkerRoot = Join-Path $DataRoot 'telegram-worker'
+if ((Test-Path -LiteralPath $timerManager -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $timerWorkerRoot 'worker.env') -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $timerWorkerRoot '.venv\Scripts\python.exe') -PathType Leaf)) {
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $timerManager -Action Start -WorkerRoot $timerWorkerRoot
+  if ($LASTEXITCODE -ne 0) { Write-Warning 'Ryze is running, but the optional timer dispatcher did not start. Check timer-runner-error.log.' }
+}
 if (-not $WatchdogRestart) { Start-Process 'http://127.0.0.1:3777/' }
 Write-Host "Ryze dashboard: http://127.0.0.1:$Port/"
 Write-Host "OpenCode API: http://127.0.0.1:$OpenCodePort/ (loopback only; authenticated)."

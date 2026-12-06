@@ -113,6 +113,27 @@
       "when": 1796568928000,
       "tag": "0015_watchdog_recovery_incidents",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796575760264,
+      "tag": "0016_fearless_storm",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796576086226,
+      "tag": "0017_flashy_lizard",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796576553484,
+      "tag": "0018_slim_wasp",
+      "breakpoints": true
     }
   ]
 }

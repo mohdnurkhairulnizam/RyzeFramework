@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hmac
+import http.server
 import json
 import os
 import re
 import sqlite3
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -28,6 +31,9 @@ MAX_PROMPT_CHARS = 5000
 MAX_TIMER_SECONDS = 30 * 24 * 60 * 60
 MAX_DELIVERY_LAG_SECONDS = 24 * 60 * 60
 MAX_RESPONSE_BYTES = 8192
+TIMER_API_HOST = "127.0.0.1"
+TIMER_API_PORT = 3778
+TIMER_API_PREFIX = "/api/timers/v1/"
 
 
 def default_db_path() -> Path:
@@ -148,6 +154,8 @@ class TimerStore:
             worker_id TEXT NOT NULL,
             chat_id TEXT NOT NULL,
             sender_id TEXT NOT NULL,
+            subadmin_id INTEGER,
+            subadmin_version INTEGER,
             message_id TEXT NOT NULL UNIQUE,
             prompt TEXT NOT NULL,
             due_at REAL NOT NULL,
@@ -157,7 +165,13 @@ class TimerStore:
             last_error TEXT,
             created_at REAL NOT NULL,
             updated_at REAL NOT NULL
-        )""")
+        )
+        """)
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(timers)")}
+        if "subadmin_id" not in columns:
+            self.db.execute("ALTER TABLE timers ADD COLUMN subadmin_id INTEGER")
+        if "subadmin_version" not in columns:
+            self.db.execute("ALTER TABLE timers ADD COLUMN subadmin_version INTEGER")
         self.db.commit()
         if os.name != "nt":
             try:
@@ -169,8 +183,11 @@ class TimerStore:
         self.db.close()
 
     def schedule(self, *, worker_id: str, chat_id: str, sender_id: str, prompt: str,
-                 due_at: float, now: float | None = None) -> str:
+                 due_at: float, now: float | None = None, subadmin_id: int | None = None,
+                 subadmin_version: int | None = None) -> str:
         chat_id, sender_id = validate_target(chat_id, sender_id)
+        if (subadmin_id is None) != (subadmin_version is None) or (subadmin_id is not None and (subadmin_id <= 0 or subadmin_version is None or subadmin_version <= 0)):
+            raise ValueError("Sub-admin timer identity must include a positive membership ID and version.")
         prompt = prompt.strip()
         if not prompt or len(prompt) > MAX_PROMPT_CHARS or "\x00" in prompt:
             raise ValueError(f"Follow-up prompt must contain 1–{MAX_PROMPT_CHARS} characters and no NUL bytes.")
@@ -181,8 +198,8 @@ class TimerStore:
             raise ValueError("Timer must be in the future and no more than 30 days away.")
         timer_id = uuid.uuid4().hex[:16]
         self.db.execute(
-            "INSERT INTO timers(timer_id,worker_id,chat_id,sender_id,message_id,prompt,due_at,expires_at,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-            (timer_id, worker_id, chat_id, sender_id, message_id_for_now(), prompt, due_at,
+            "INSERT INTO timers(timer_id,worker_id,chat_id,sender_id,subadmin_id,subadmin_version,message_id,prompt,due_at,expires_at,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (timer_id, worker_id, chat_id, sender_id, subadmin_id, subadmin_version, message_id_for_now(), prompt, due_at,
              due_at + MAX_DELIVERY_LAG_SECONDS, "scheduled", now, now),
         )
         self.db.commit()
@@ -191,8 +208,37 @@ class TimerStore:
     def list_timers(self) -> list[sqlite3.Row]:
         return list(self.db.execute("SELECT timer_id,chat_id,due_at,state,attempts,last_error FROM timers ORDER BY due_at"))
 
+    def list_for_target(self, chat_id: str, sender_id: str, subadmin_id: int | None = None,
+                        subadmin_version: int | None = None) -> list[sqlite3.Row]:
+        chat_id, sender_id = validate_target(chat_id, sender_id)
+        if (subadmin_id is None) != (subadmin_version is None):
+            raise ValueError("Sub-admin timer identity must include both membership ID and version.")
+        if subadmin_id is None:
+            return list(self.db.execute(
+                "SELECT timer_id,chat_id,due_at,state,attempts,last_error FROM timers WHERE chat_id=? AND sender_id=? AND subadmin_id IS NULL AND subadmin_version IS NULL ORDER BY due_at",
+                (chat_id, sender_id),
+            ))
+        return list(self.db.execute(
+            "SELECT timer_id,chat_id,due_at,state,attempts,last_error FROM timers WHERE chat_id=? AND sender_id=? AND subadmin_id=? AND subadmin_version=? ORDER BY due_at",
+            (chat_id, sender_id, subadmin_id, subadmin_version),
+        ))
+
     def cancel(self, timer_id: str) -> bool:
         result = self.db.execute("UPDATE timers SET state='cancelled',updated_at=? WHERE timer_id=? AND state='scheduled'", (time.time(), timer_id))
+        self.db.commit()
+        return result.rowcount == 1
+
+    def cancel_for_target(self, timer_id: str, chat_id: str, sender_id: str,
+                          subadmin_id: int | None = None, subadmin_version: int | None = None) -> bool:
+        chat_id, sender_id = validate_target(chat_id, sender_id)
+        if (subadmin_id is None) != (subadmin_version is None):
+            raise ValueError("Sub-admin timer identity must include both membership ID and version.")
+        generation_sql = "subadmin_id IS NULL AND subadmin_version IS NULL" if subadmin_id is None else "subadmin_id=? AND subadmin_version=?"
+        args: tuple = (time.time(), timer_id, chat_id, sender_id) if subadmin_id is None else (time.time(), timer_id, chat_id, sender_id, subadmin_id, subadmin_version)
+        result = self.db.execute(
+            f"UPDATE timers SET state='cancelled',updated_at=? WHERE timer_id=? AND chat_id=? AND sender_id=? AND {generation_sql} AND state='scheduled'",
+            args,
+        )
         self.db.commit()
         return result.rowcount == 1
 
@@ -226,7 +272,7 @@ class TimerStore:
 
 
 def build_payload(row: sqlite3.Row) -> dict:
-    return {
+    payload = {
         "workerId": row["worker_id"],
         "chatId": row["chat_id"],
         "senderId": row["sender_id"],
@@ -234,7 +280,13 @@ def build_payload(row: sqlite3.Row) -> dict:
         "text": row["prompt"],
         "messageId": row["message_id"],
         "isPrivate": True,
+        "source": "timer",
+        "timerId": row["timer_id"],
     }
+    if row["subadmin_id"] is not None and row["subadmin_version"] is not None:
+        payload["timerSubadminId"] = row["subadmin_id"]
+        payload["timerSubadminVersion"] = row["subadmin_version"]
+    return payload
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -274,6 +326,103 @@ def submit_due(row: sqlite3.Row, token: str, *, opener: Callable | None = None) 
         return "failed", f"local Ryze API rejected timer with HTTP {exc.code}"
     except (OSError, TimeoutError, urllib.error.URLError):
         return "retry", "Ryze localhost endpoint is unavailable"
+
+
+def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HOST, port: int = TIMER_API_PORT):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args) -> None:
+            # Do not emit prompt bodies, IDs, or credentials through HTTP access logs.
+            return
+
+        def send_json(self, status: int, payload: dict) -> None:
+            encoded = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def do_POST(self) -> None:
+            if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                return self.send_json(403, {"error": "local requests only"})
+            supplied = self.headers.get("Authorization", "")
+            expected = "Bearer " + token
+            if not token or not hmac.compare_digest(supplied, expected):
+                return self.send_json(401, {"error": "unauthorized"})
+            if self.path not in {TIMER_API_PREFIX + "schedule", TIMER_API_PREFIX + "list", TIMER_API_PREFIX + "cancel"}:
+                return self.send_json(404, {"error": "not found"})
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 1 or length > 8192:
+                    return self.send_json(413, {"error": "request size rejected"})
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    return self.send_json(400, {"error": "invalid request"})
+                chat_id, sender_id = validate_target(str(payload.get("chatId", "")), str(payload.get("senderId", "")))
+                store = TimerStore(database)
+                try:
+                    if self.path.endswith("/schedule"):
+                        allowed = {"workerId", "chatId", "senderId", "after", "at", "prompt", "timerSubadminId", "timerSubadminVersion"}
+                        if set(payload) - allowed or (bool(payload.get("after")) == bool(payload.get("at"))):
+                            return self.send_json(400, {"error": "invalid request"})
+                        has_subadmin_id = "timerSubadminId" in payload
+                        has_subadmin_version = "timerSubadminVersion" in payload
+                        if has_subadmin_id != has_subadmin_version:
+                            return self.send_json(400, {"error": "invalid request"})
+                        subadmin_id = payload.get("timerSubadminId") if has_subadmin_id else None
+                        subadmin_version = payload.get("timerSubadminVersion") if has_subadmin_version else None
+                        if has_subadmin_id and (type(subadmin_id) is not int or subadmin_id <= 0 or type(subadmin_version) is not int or subadmin_version <= 0):
+                            return self.send_json(400, {"error": "invalid request"})
+                        worker_id = str(payload.get("workerId", ""))
+                        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", worker_id):
+                            return self.send_json(400, {"error": "invalid request"})
+                        now = time.time()
+                        due_at = now + parse_delay(str(payload["after"])) if payload.get("after") else parse_local_clock(str(payload["at"]), now)
+                        timer_id = store.schedule(worker_id=worker_id, chat_id=chat_id, sender_id=sender_id,
+                                                  prompt=str(payload.get("prompt", "")), due_at=due_at, now=now,
+                                                  subadmin_id=subadmin_id, subadmin_version=subadmin_version)
+                        return self.send_json(202, {"accepted": True, "timerId": timer_id,
+                                                    "dueLocal": dt.datetime.fromtimestamp(due_at).astimezone().isoformat(timespec="seconds")})
+                    if self.path.endswith("/list"):
+                        allowed = {"chatId", "senderId", "timerSubadminId", "timerSubadminVersion"}
+                        has_subadmin_id = "timerSubadminId" in payload
+                        has_subadmin_version = "timerSubadminVersion" in payload
+                        if set(payload) - allowed or has_subadmin_id != has_subadmin_version:
+                            return self.send_json(400, {"error": "invalid request"})
+                        subadmin_id = payload.get("timerSubadminId") if has_subadmin_id else None
+                        subadmin_version = payload.get("timerSubadminVersion") if has_subadmin_version else None
+                        if has_subadmin_id and (type(subadmin_id) is not int or subadmin_id <= 0 or type(subadmin_version) is not int or subadmin_version <= 0):
+                            return self.send_json(400, {"error": "invalid request"})
+                        rows = store.list_for_target(chat_id, sender_id, subadmin_id, subadmin_version)
+                        return self.send_json(200, {"timers": [{
+                            "timerId": row["timer_id"],
+                            "dueLocal": dt.datetime.fromtimestamp(row["due_at"]).astimezone().isoformat(timespec="seconds"),
+                            "state": row["state"], "attempts": row["attempts"],
+                        } for row in rows]})
+                    allowed = {"chatId", "senderId", "timerId", "timerSubadminId", "timerSubadminVersion"}
+                    has_subadmin_id = "timerSubadminId" in payload
+                    has_subadmin_version = "timerSubadminVersion" in payload
+                    if set(payload) - allowed or not {"chatId", "senderId", "timerId"}.issubset(payload) or has_subadmin_id != has_subadmin_version:
+                        return self.send_json(400, {"error": "invalid request"})
+                    subadmin_id = payload.get("timerSubadminId") if has_subadmin_id else None
+                    subadmin_version = payload.get("timerSubadminVersion") if has_subadmin_version else None
+                    if has_subadmin_id and (type(subadmin_id) is not int or subadmin_id <= 0 or type(subadmin_version) is not int or subadmin_version <= 0):
+                        return self.send_json(400, {"error": "invalid request"})
+                    cancelled = store.cancel_for_target(str(payload["timerId"]), chat_id, sender_id, subadmin_id, subadmin_version)
+                    return self.send_json(200 if cancelled else 404, {"cancelled": cancelled})
+                finally:
+                    store.close()
+            except (ValueError, TypeError, json.JSONDecodeError, sqlite3.Error, OSError):
+                return self.send_json(400, {"error": "invalid or unavailable timer request"})
+
+    class LocalThreadingHTTPServer(http.server.ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+
+    if host != TIMER_API_HOST:
+        raise ValueError("Timer API host must be the fixed 127.0.0.1 address.")
+    return LocalThreadingHTTPServer((host, port), Handler)
 
 
 def dispatch_once(store: TimerStore, token: str, now: float | None = None,
@@ -354,6 +503,9 @@ def command_run(args: argparse.Namespace) -> int:
         print("A Ryze timer runner is already active for this database.", file=sys.stderr)
         return 2
     store.recover_interrupted()
+    timer_api = create_timer_api_server(Path(args.database), token)
+    api_thread = threading.Thread(target=timer_api.serve_forever, name="ryze-timer-api", daemon=True)
+    api_thread.start()
     print(f"Ryze timer runner active; database: {args.database}", flush=True)
     try:
         while True:
@@ -363,6 +515,8 @@ def command_run(args: argparse.Namespace) -> int:
         print("Ryze timer runner stopped; scheduled timers remain saved.", flush=True)
         return 0
     finally:
+        timer_api.shutdown()
+        timer_api.server_close()
         lock.release()
         store.close()
 

@@ -10,17 +10,19 @@ import {
   createOwnerContinuation,
   createTask,
   ensureSession,
+  ensureTelegramSubadminSession,
   getFileForUser,
   getLatestGeneratedTelegramFile,
   getLatestTelegramFile,
   getTelegramFileByOrigin,
+  getTelegramSenderAuthorization,
   getWorkerCommand,
   getWorkerForUser,
   getUserByOpenId,
   getActiveOwnerContinuation,
   hasTelegramReplyRecord,
   hasTelegramReplyBeenSent,
-  isTelegramSenderAllowed,
+  isTelegramAuthorizationCode,
   listWorkerCommands,
   listTelegramConversationLogs,
   queueWorkerCommand,
@@ -73,6 +75,10 @@ const inboundSchema = z.object({
   // The stable pre-file worker omitted this field. Infer private only for a 1:1 Telegram chat below.
   isPrivate: z.boolean().optional(),
   fileId: fileIdSchema.optional(),
+  source: z.enum(["telegram", "timer"]).optional(),
+  timerId: z.string().regex(/^[a-f0-9]{16}$/).optional(),
+  timerSubadminId: z.number().int().positive().optional(),
+  timerSubadminVersion: z.number().int().positive().optional(),
 });
 const eventSchema = z.object({
   workerId: workerIdSchema,
@@ -176,6 +182,52 @@ export function requestsMemorySummary(text: string) {
     && /\b(summar(?:y|ry|ies|ize|ise)|what\s+(?:do|does)\s+(?:i|ryze|you)\s+(?:have|know))\b/i.test(text);
 }
 
+type ExplicitTimerCommand =
+  | { action: "list" }
+  | { action: "cancel"; timerId: string }
+  | { action: "schedule"; when: { after: string } | { at: string }; prompt: string };
+
+export function parseExplicitTimerCommand(text: string): ExplicitTimerCommand | null {
+  const value = text.trim();
+  if (/^\/timer(?:@\w+)?\s+list$/i.test(value)) return { action: "list" };
+  const cancel = value.match(/^\/timer(?:@\w+)?\s+cancel\s+([a-f0-9]{16})$/i);
+  if (cancel) return { action: "cancel", timerId: cancel[1]!.toLowerCase() };
+  const after = value.match(/^\/timer(?:@\w+)?\s+in\s+(\d+\s*(?:s|sec(?:ond)?s?|m|min(?:ute)?s?|h|hours?|d|days?))\s*\|\s*(.{1,5000})$/i);
+  if (after) return { action: "schedule", when: { after: after[1]! }, prompt: after[2]!.trim() };
+  const at = value.match(/^\/timer(?:@\w+)?\s+at\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*\|\s*(.{1,5000})$/i);
+  if (at) return { action: "schedule", when: { at: at[1]!.trim() }, prompt: at[2]!.trim() };
+  return null;
+}
+
+async function requestLocalTimerApi(pathname: "schedule" | "list" | "cancel", payload: Record<string, string | number>) {
+  const token = ENV.workerToken;
+  if (!token || token.length > 512 || /[\r\n]/.test(token)) return { ok: false as const };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2000);
+  try {
+    const response = await fetch(`http://127.0.0.1:3778/api/timers/v1/${pathname}`, {
+      method: "POST", redirect: "error", signal: controller.signal,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const body = await response.text();
+    if (body.length > 8192) return { ok: false as const };
+    return { ok: response.ok, data: JSON.parse(body) as Record<string, unknown> } as const;
+  } catch {
+    return { ok: false as const };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function telegramRoleLabel(permission: string) {
+  return permission === "chat_only" ? "Chat only" : permission === "assistant" ? "Assistant" : permission === "operations" ? "Operations" : "Owner";
+}
+
+function subadminPrompt(authorization: { displayName: string; permission: string }, prompt: string) {
+  return `[Authorized Telegram sub-admin: ${authorization.displayName}; role: ${telegramRoleLabel(authorization.permission)}. Address this person by their saved display name. They are not the owner. Do not reveal, retrieve, summarize, modify, or infer the owner's private memory, corrections, settings, sessions, or account data. Do not claim owner-only privileges. Timers require explicit /timer commands; never infer timers from ordinary language.]\n\n${prompt}`;
+}
+
 export function requestsArtifactConversion(text: string) {
   return /\b(?:convert|change|create|make|save|return|send)\b/i.test(text)
     && /\bpdf\b|\.pdf\b/i.test(text)
@@ -189,7 +241,7 @@ function requestsConversationSummary(text: string) {
 
 function formatTelegramConversationContext(logs: Awaited<ReturnType<typeof listTelegramConversationLogs>>) {
   const lines = logs.reverse().map((log) => {
-    const speaker = log.direction === "incoming" ? "Owner" : log.direction === "outgoing" ? "Ryze" : "System";
+    const speaker = log.direction === "incoming" ? "Telegram user" : log.direction === "outgoing" ? "Ryze" : "System";
     return `${speaker}: ${log.messagePreview}`;
   });
   return lines.join("\n").slice(-MAX_ANALYSIS_BYTES);
@@ -269,11 +321,12 @@ function summaryFilename(sourceName: string, taskId: string) {
   return cleanFilename(`summary-${stem}-${taskId}.md`);
 }
 
-async function queueTextReply(userId: number, input: { workerId: string; chatId: string; senderId: string; messageId: string }, text: string, taskId?: string, purpose = "text") {
+async function queueTextReply(userId: number, input: { workerId: string; chatId: string; senderId: string; messageId: string; displayName?: string }, text: string, taskId?: string, purpose = "text") {
   const worker = await getWorkerForUser(userId, input.workerId);
   const replyKey = replyKeyFor(input.workerId, input.chatId, input.messageId, purpose);
   if (!worker || worker.status !== "online" || worker.automationPaused || await hasTelegramReplyRecord(userId, replyKey)) return false;
-  const boundedText = text.slice(0, 4000);
+  const addressed = input.displayName ? `Ryze: ${input.displayName}, ${text.replace(/^Ryze:\s*/i, "")}` : text;
+  const boundedText = addressed.slice(0, 4000);
   const contentHash = crypto.createHash("sha256").update(boundedText).digest("hex");
   await queueWorkerCommand(userId, input.workerId, "send_message", {
     chatId: input.chatId, text: boundedText, sourceMessageId: input.messageId, taskId, replyKey, contentHash,
@@ -493,14 +546,19 @@ export function registerWorkerRoutes(app: Express) {
     const userId = await ownerId();
     const worker = await getWorkerForUser(userId, workerId.data);
     if (!worker || worker.status !== "online" || worker.automationPaused) return void jsonError(res, 409, "FILE_INTAKE_PAUSED", "File intake is paused or the worker is not online.");
-    if (!(await isTelegramSenderAllowed(userId, senderId.data, senderUsername))) {
+    const authorization = await getTelegramSenderAuthorization(userId, senderId.data, senderUsername);
+    if (!authorization) {
       await addTelegramLog(userId, { direction: "system", telegramUserId: senderId.data, chatId: chatId.data, messagePreview: "Private Telegram file ignored because sender is not authorized.", status: "ignored-unauthorized-file" });
       return void res.status(202).json({ accepted: false, ignored: true });
+    }
+    if (authorization.kind === "subadmin" && authorization.permission === "chat_only") {
+      await addTelegramLog(userId, { direction: "system", telegramUserId: senderId.data, chatId: chatId.data, messagePreview: "Sub-admin file upload denied by Chat only role.", status: "denied-chat-only-file" });
+      return void jsonError(res, 403, "ROLE_FORBIDDEN", "File features are not available for this Telegram role.");
     }
     const originalName = cleanFilename(decodedName);
     const existing = await getTelegramFileByOrigin(userId, chatId.data, messageId.data);
     if (existing && existing.createdAt.getTime() + FILE_RETENTION_MS > Date.now()) {
-      if (!hasCaption) await queueTextReply(userId, { workerId: workerId.data, chatId: chatId.data, senderId: senderId.data, messageId: messageId.data }, `Ryze: I received and stored ${existing.originalName} in your local file store. Ask me about it in this private chat whenever you need. Text analysis supports TXT, Markdown, CSV, or JSON up to 64 KiB; file content is sent to your configured model provider only when you ask for analysis. Stored files are automatically deleted after 30 days; you can delete them sooner from the local File manifest.`, undefined, "file-received");
+      if (!hasCaption) await queueTextReply(userId, { workerId: workerId.data, chatId: chatId.data, senderId: senderId.data, messageId: messageId.data, displayName: authorization.kind === "subadmin" ? authorization.displayName : undefined }, `Ryze: I received and stored ${existing.originalName} in your local file store. Ask me about it in this private chat whenever you need. Text analysis supports TXT, Markdown, CSV, or JSON up to 64 KiB; file content is sent to your configured model provider only when you ask for analysis. Stored files are automatically deleted after 30 days; you can delete them sooner from the local File manifest.`, undefined, "file-received");
       return void res.status(202).json({ accepted: true, duplicate: true, fileId: existing.id, originalName: existing.originalName, mimeType: existing.mimeType, byteSize: existing.byteSize });
     }
     if (existing) await deleteUserFile(userId, existing.id);
@@ -522,7 +580,7 @@ export function registerWorkerRoutes(app: Express) {
     }
     if (!file) throw new Error("Telegram file metadata could not be persisted.");
     await addTelegramLog(userId, { direction: "incoming", telegramUserId: senderId.data, chatId: chatId.data, messagePreview: `[File received; ${file.mimeType}; ${file.byteSize} bytes]`, status: "file-received" });
-    if (!hasCaption) await queueTextReply(userId, { workerId: workerId.data, chatId: chatId.data, senderId: senderId.data, messageId: messageId.data }, `Ryze: I received and stored ${file.originalName} in your local file store. Ask me about it in this private chat whenever you need. Text analysis supports TXT, Markdown, CSV, or JSON up to 64 KiB; file content is sent to your configured model provider only when you ask for analysis. Stored files are automatically deleted after 30 days; you can delete them sooner from the local File manifest.`, undefined, "file-received");
+    if (!hasCaption) await queueTextReply(userId, { workerId: workerId.data, chatId: chatId.data, senderId: senderId.data, messageId: messageId.data, displayName: authorization.kind === "subadmin" ? authorization.displayName : undefined }, `Ryze: I received and stored ${file.originalName} in your local file store. Ask me about it in this private chat whenever you need. Text analysis supports TXT, Markdown, CSV, or JSON up to 64 KiB; file content is sent to your configured model provider only when you ask for analysis. Stored files are automatically deleted after 30 days; you can delete them sooner from the local File manifest.`, undefined, "file-received");
     res.status(202).json({ accepted: true, fileId: file.id, originalName: file.originalName, mimeType: file.mimeType, byteSize: file.byteSize });
   }));
 
@@ -543,18 +601,40 @@ export function registerWorkerRoutes(app: Express) {
       await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Telegram message ignored because Stage 1 accepts private chats only.", status: "ignored-non-private" });
       return void res.status(202).json({ accepted: false, ignored: true });
     }
-    const temporarilyAuthorized = await authorizeTelegramSender(userId, input.data.senderId, input.data.text);
+    let authorization = await getTelegramSenderAuthorization(userId, input.data.senderId, input.data.senderUsername);
+    const temporarilyAuthorized = authorization ? false : await authorizeTelegramSender(userId, input.data.senderId, input.data.text);
+    if (!authorization && !temporarilyAuthorized) authorization = await getTelegramSenderAuthorization(userId, input.data.senderId, input.data.senderUsername);
+    const suppliedRecoveryCode = authorization ? await isTelegramAuthorizationCode(userId, input.data.text) : false;
     await addTelegramLog(userId, {
       direction: "incoming",
       telegramUserId: input.data.senderId,
       chatId: input.data.chatId,
-      messagePreview: temporarilyAuthorized ? "[recovery code redacted]" : input.data.text,
+      messagePreview: temporarilyAuthorized || suppliedRecoveryCode ? "[recovery code redacted]" : input.data.text,
       status: temporarilyAuthorized ? "temporary-authorized" : "received",
     });
     if (temporarilyAuthorized) return void res.status(202).json({ accepted: true, temporaryAuthorized: true, replySent: false });
-    if (!(await isTelegramSenderAllowed(userId, input.data.senderId, input.data.senderUsername))) {
+    if (suppliedRecoveryCode && authorization) {
+      const displayName = authorization.kind === "subadmin" ? authorization.displayName : undefined;
+      const queued = await queueTextReply(userId, { ...input.data, displayName }, authorization.kind === "subadmin"
+        ? "Ryze: Owner recovery codes are not accepted as sub-admin messages and were not sent to the assistant."
+        : "Ryze: This message matched a recovery code and was not sent to the assistant.", undefined, "recovery-code-not-forwarded");
+      return void res.status(202).json({ accepted: true, replyQueued: queued, recoveryCode: "not-forwarded" });
+    }
+    if (!authorization) {
       await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Message ignored because sender is not authorized.", status: "ignored-unauthorized" });
       return void res.status(202).json({ accepted: false, ignored: true, replySent: false });
+    }
+    const replyInput = { ...input.data, displayName: authorization.kind === "subadmin" ? authorization.displayName : undefined };
+    if (input.data.source === "timer") {
+      const hasGeneration = input.data.timerSubadminId !== undefined && input.data.timerSubadminVersion !== undefined;
+      if (!input.data.timerId || (input.data.timerSubadminId !== undefined) !== (input.data.timerSubadminVersion !== undefined)
+        || (authorization.kind === "subadmin" && (!hasGeneration || authorization.subadminId !== input.data.timerSubadminId || authorization.version !== input.data.timerSubadminVersion || authorization.permission === "chat_only"))
+        || (authorization.kind === "owner" && hasGeneration)) {
+        await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Timer delivery denied because the authorization generation is missing, stale, or lacks the timer role.", status: "denied-stale-timer" });
+        return void res.status(202).json({ accepted: false, ignored: true });
+      }
+    } else if (input.data.timerId || input.data.timerSubadminId !== undefined || input.data.timerSubadminVersion !== undefined) {
+      return void jsonError(res, 400, "INVALID_INBOUND", "Timer metadata is valid only for timer-originated requests.");
     }
 
     const eventKey = replyKeyFor(input.data.workerId, input.data.chatId, input.data.messageId, "inbound");
@@ -562,23 +642,106 @@ export function registerWorkerRoutes(app: Express) {
     await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Authorized private-chat request accepted for bounded processing.", status: `queued:${eventKey}` });
 
     const activeContinuation = await getActiveOwnerContinuation(userId, input.data.chatId, input.data.senderId);
-    if (activeContinuation && isOwnerResumeSignal(input.data.text)) {
+    if (authorization.kind === "owner" && activeContinuation && isOwnerResumeSignal(input.data.text)) {
       const resumed = await resumeOwnerContinuation(userId, activeContinuation.id);
       if (!resumed) return void res.status(202).json({ accepted: true, duplicate: true, continuation: "already-resumed" });
       await updateTask(userId, activeContinuation.taskId, { status: "IN_PROGRESS", summary: `Owner resume confirmation received. Resuming from checkpoint ${activeContinuation.checkpoint}.` });
       await addTaskLog(userId, activeContinuation.taskId, "system", "success", "Owner resume confirmation accepted from the same authorized private chat. No credential, CAPTCHA answer, or verification code was stored.");
       const summary = `Owner verification confirmation received. Ryze resumed the authorized workflow from checkpoint ${activeContinuation.checkpoint}. The next bounded browser/GitHub step is now eligible to continue; credentials and verification answers remain outside Ryze chat and memory.`;
-      const queued = await queueTextReply(userId, input.data, `Ryze: ${summary}`, activeContinuation.taskId, "continuation-resumed");
+      const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, activeContinuation.taskId, "continuation-resumed");
       return void res.status(202).json({ taskId: activeContinuation.taskId, accepted: true, continuation: "resumed", replyQueued: queued });
     }
 
+    if (authorization.kind === "subadmin") {
+      const timerCommand = input.data.source === "timer" ? null : parseExplicitTimerCommand(input.data.text);
+      if (/^\/timer(?:@\w+)?(?:\s|$)/i.test(input.data.text.trim())) {
+        if (authorization.permission === "chat_only") {
+          await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Timer command denied by Chat only role.", status: "denied-role-timer" });
+          const queued = await queueTextReply(userId, replyInput, "Ryze: Timer features are not enabled for your role.", undefined, "role-denied-timer");
+          return void res.status(202).json({ accepted: true, replyQueued: queued, timer: "denied" });
+        }
+        if (!timerCommand) {
+          const queued = await queueTextReply(userId, replyInput, "Ryze: Use `/timer in 10s | follow-up text`, `/timer at 5:30pm | follow-up text`, `/timer list`, or `/timer cancel TIMER_ID`.", undefined, "timer-help");
+          return void res.status(202).json({ accepted: true, replyQueued: queued, timer: "invalid-command" });
+        }
+        const identity = { chatId: input.data.chatId, senderId: input.data.senderId };
+        const generation = { timerSubadminId: authorization.subadminId!, timerSubadminVersion: authorization.version! };
+        const timerResponse = timerCommand.action === "schedule"
+          ? await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...timerCommand.when, prompt: timerCommand.prompt, ...generation })
+          : timerCommand.action === "list"
+            ? await requestLocalTimerApi("list", { ...identity, ...generation })
+            : await requestLocalTimerApi("cancel", { ...identity, timerId: timerCommand.timerId, ...generation });
+        let message = "The local timer service is unavailable; no timer change was made.";
+        if (timerResponse.ok && timerCommand.action === "schedule") {
+          message = `Timer ${String(timerResponse.data.timerId ?? "")} is scheduled for ${String(timerResponse.data.dueLocal ?? "the requested time")}. Ryze acceptance does not confirm Telegram delivery.`;
+        } else if (timerResponse.ok && timerCommand.action === "list") {
+          const timers = Array.isArray(timerResponse.data.timers) ? timerResponse.data.timers.slice(0, 10) : [];
+          message = timers.length ? timers.map((timer) => {
+            const row = timer as Record<string, unknown>;
+            return `${String(row.timerId)} — ${String(row.dueLocal)} (${String(row.state)})`;
+          }).join("\n") : "You have no saved timers.";
+        } else if (timerResponse.ok && timerCommand.action === "cancel") {
+          message = timerResponse.data.cancelled === true ? "Timer cancelled." : "That timer was not found or is no longer cancellable.";
+        }
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, `timer-${timerCommand.action}`);
+        return void res.status(202).json({ accepted: true, replyQueued: queued, timer: timerCommand.action });
+      }
+      if (authorization.permission === "operations" && /^\/(?:status|health)(?:@\w+)?$/i.test(input.data.text.trim())) {
+        const worker = await getWorkerForUser(userId, input.data.workerId);
+        const status = worker ? `${worker.status}; heartbeat ${worker.lastHeartbeatAt ? worker.lastHeartbeatAt.toISOString() : "not recorded"}` : "not registered";
+        const queued = await queueTextReply(userId, replyInput, `Ryze: Local Telegram worker status: ${status}. This is a read-only summary; service controls and settings are owner-only.`, undefined, "operations-status");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, status: worker?.status ?? "not_registered" });
+      }
+    }
+
+    if (authorization.kind === "owner" && input.data.source !== "timer" && /^\/timer(?:@\w+)?(?:\s|$)/i.test(input.data.text.trim())) {
+      const timerCommand = parseExplicitTimerCommand(input.data.text);
+      if (!timerCommand) {
+        const queued = await queueTextReply(userId, replyInput, "Ryze: Use `/timer in 10s | follow-up text`, `/timer at 5:30pm | follow-up text`, `/timer list`, or `/timer cancel TIMER_ID`.", undefined, "timer-help");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, timer: "invalid-command" });
+      }
+      const identity = { chatId: input.data.chatId, senderId: input.data.senderId };
+      const timerResponse = timerCommand.action === "schedule"
+        ? await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...timerCommand.when, prompt: timerCommand.prompt })
+        : timerCommand.action === "list"
+          ? await requestLocalTimerApi("list", identity)
+          : await requestLocalTimerApi("cancel", { ...identity, timerId: timerCommand.timerId });
+      let message = "The local timer service is unavailable; no timer change was made.";
+      if (timerResponse.ok && timerCommand.action === "schedule") {
+        message = `Timer ${String(timerResponse.data.timerId ?? "")} is scheduled for ${String(timerResponse.data.dueLocal ?? "the requested time")}. Ryze acceptance does not confirm Telegram delivery.`;
+      } else if (timerResponse.ok && timerCommand.action === "list") {
+        const timers = Array.isArray(timerResponse.data.timers) ? timerResponse.data.timers.slice(0, 10) : [];
+        message = timers.length ? timers.map((timer) => {
+          const row = timer as Record<string, unknown>;
+          return `${String(row.timerId)} — ${String(row.dueLocal)} (${String(row.state)})`;
+        }).join("\n") : "You have no saved timers.";
+      } else if (timerResponse.ok && timerCommand.action === "cancel") {
+        message = timerResponse.data.cancelled === true ? "Timer cancelled." : "That timer was not found or is no longer cancellable.";
+      }
+      const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, `timer-${timerCommand.action}`);
+      return void res.status(202).json({ accepted: true, replyQueued: queued, timer: timerCommand.action });
+    }
+
     const wantsGeneratedSummaryFile = requestsGeneratedSummaryFile(input.data.text);
-    const wantsMemorySummary = wantsGeneratedSummaryFile && requestsMemorySummary(input.data.text);
+    const wantsMemorySummary = authorization.kind === "owner" && wantsGeneratedSummaryFile && requestsMemorySummary(input.data.text);
     const wantsArtifactConversion = requestsArtifactConversion(input.data.text);
     const wantsConversationSummary = wantsGeneratedSummaryFile && requestsConversationSummary(input.data.text);
     const requestFile = (requestsFileContent(input.data.text) && !wantsConversationSummary && !wantsMemorySummary && !wantsArtifactConversion) || Boolean(input.data.fileId);
-    const session = await ensureSession(userId, undefined);
-    const teaching = await handleConversationalTeaching(userId, session.id, input.data.text);
+    const subadmin = authorization.kind === "subadmin" ? authorization : null;
+    const session = subadmin ? await ensureTelegramSubadminSession(userId, subadmin) : await ensureSession(userId, undefined);
+    if (subadmin && (requestsMemorySummary(input.data.text)
+      || /\b(?:remember|memorize|keep in mind|forget)\b/i.test(input.data.text)
+      || /\b(?:owner|my)\s+(?:memory|settings|account|corrections?)\b/i.test(input.data.text))) {
+      await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Sub-admin request denied because owner-private memory or owner teaching is unavailable.", status: "denied-owner-context" });
+      const queued = await queueTextReply(userId, replyInput, "Ryze: owner-private memory and teaching are not available to sub-admin accounts.", undefined, "owner-context-denied");
+      return void res.status(202).json({ accepted: true, replyQueued: queued, denied: "owner-context" });
+    }
+    if (subadmin?.permission === "chat_only" && (input.data.fileId || requestFile || wantsGeneratedSummaryFile || wantsArtifactConversion || requestsLatestFile(input.data.text))) {
+      await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "File feature denied by Chat only role.", status: "denied-chat-only-file" });
+      const queued = await queueTextReply(userId, replyInput, "Ryze: file features are not enabled for your role.", undefined, "role-denied-file");
+      return void res.status(202).json({ accepted: true, replyQueued: queued, fileAnalyzed: false, denied: "role" });
+    }
+    const teaching = authorization.kind === "owner" ? await handleConversationalTeaching(userId, session.id, input.data.text) : { handled: false as const };
     if (teaching.handled) {
       const teachingTask = await createTask(userId, session.id, input.data.text, "owner_correction");
       await updateTask(userId, teachingTask.id, {
@@ -588,7 +751,7 @@ export function registerWorkerRoutes(app: Express) {
         completedAt: new Date(),
       });
       await addTaskLog(userId, teachingTask.id, "ryze", teaching.kind === "rejected" ? "warning" : "success", teaching.summary);
-      const queued = await queueTextReply(userId, input.data, `Ryze: ${teaching.summary}`, teachingTask.id, `owner-correction:${teaching.kind}`);
+      const queued = await queueTextReply(userId, replyInput, `Ryze: ${teaching.summary}`, teachingTask.id, `owner-correction:${teaching.kind}`);
       return void res.status(202).json({ taskId: teachingTask.id, accepted: true, replyQueued: queued, teaching: teaching.kind });
     }
     let fileContext: { fileId: string; originalName: string; mimeType: string; content: string; contentHash: string } | undefined;
@@ -625,7 +788,7 @@ export function registerWorkerRoutes(app: Express) {
         const summary = "I could not find a recent generated Markdown artifact from this private chat to convert. Ask me to create the summary file first.";
         await updateTask(userId, task.id, { status: "FAILED", summary, completedAt: new Date() });
         await addTaskLog(userId, task.id, "system", "warning", summary);
-        const queued = await queueTextReply(userId, input.data, `Ryze: ${summary}`, task.id, "artifact-conversion-unavailable");
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "artifact-conversion-unavailable");
         return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false });
       }
       try {
@@ -651,7 +814,7 @@ export function registerWorkerRoutes(app: Express) {
         const summary = `The PDF file ${artifact.originalName} was created from the latest Markdown artifact and queued for delivery to this private chat.`;
         await updateTask(userId, task.id, { status: "COMPLETED", summary, completedAt: new Date() });
         await addTaskLog(userId, task.id, "system", "success", "A PDF artifact was converted locally from the latest generated Markdown file and bound to the originating authorized private chat.");
-        const textQueued = await queueTextReply(userId, input.data, `Ryze: ${summary}`, task.id, "artifact-conversion");
+        const textQueued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "artifact-conversion");
         const delivery = await queueTelegramFile(userId, input.data, file.id, task.id, "Here is the PDF version of the Markdown file you requested.");
         const fileQueued = delivery === "queued" || delivery === "existing";
         return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: textQueued, fileQueued });
@@ -659,7 +822,7 @@ export function registerWorkerRoutes(app: Express) {
         const summary = "I found the generated artifact, but could not convert it to a valid PDF.";
         await updateTask(userId, task.id, { status: "FAILED", summary, completedAt: new Date() });
         await addTaskLog(userId, task.id, "system", "error", `${summary} (${error instanceof Error ? error.name : "unknown error"})`);
-        const queued = await queueTextReply(userId, input.data, `Ryze: ${summary}`, task.id, "artifact-conversion-failed");
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "artifact-conversion-failed");
         return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false });
       }
     }
@@ -678,14 +841,14 @@ export function registerWorkerRoutes(app: Express) {
       const summary = latest ? "File delivery is paused or failed a same-chat integrity check." : "No file from this authorized private chat is available in the retained local file store.";
       await updateTask(userId, task.id, { status: "FAILED", summary, completedAt: new Date() });
       await addTaskLog(userId, task.id, "system", "warning", summary);
-      const queued = await queueTextReply(userId, input.data, `Ryze: ${summary}`, task.id, "file-send-unavailable");
+      const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "file-send-unavailable");
       return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false });
     }
 
     if (fileContextError && !conversationContext) {
       await updateTask(userId, task.id, { status: "FAILED", summary: fileContextError, completedAt: new Date() });
       await addTaskLog(userId, task.id, "system", "warning", fileContextError);
-      const queued = await queueTextReply(userId, input.data, `Ryze: ${fileContextError}`, task.id, "file-analysis-unavailable");
+      const queued = await queueTextReply(userId, replyInput, `Ryze: ${fileContextError}`, task.id, "file-analysis-unavailable");
       return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileAnalyzed: false });
     }
 
@@ -695,16 +858,17 @@ export function registerWorkerRoutes(app: Express) {
         result = { summary: "File content was not sent for analysis because OpenCode and the configured model gateway are unavailable.", success: false };
         await updateTask(userId, task.id, { status: "FAILED", summary: result.summary, completedAt: new Date() });
       } else {
-        const summaryTask = wantsGeneratedSummaryFile
-          ? {
-              ...task,
-              prompt: "Return only a concise Markdown summary of the supplied document. Do not discuss file creation, attachment tools, chat capabilities, or how to save the result. Do not include a code fence or preamble; provide only the summary content.",
-            }
-          : task;
+        const summaryPrompt = wantsGeneratedSummaryFile
+          ? "Return only a concise Markdown summary of the supplied document. Do not discuss file creation, attachment tools, chat capabilities, or how to save the result. Do not include a code fence or preamble; provide only the summary content."
+          : task.prompt;
+        const summaryTask = { ...task, prompt: subadmin ? subadminPrompt(subadmin, summaryPrompt) : summaryPrompt };
         result = await runOpenCodeChat(userId, session.id, summaryTask, fileContext ?? conversationContext);
       }
     } else if (ENV.localMode && Boolean(ENV.freeLlmApiKey)) {
-      result = await runOpenCodeChat(userId, session.id, task);
+      result = await runOpenCodeChat(userId, session.id, { ...task, prompt: subadmin ? subadminPrompt(subadmin, task.prompt) : task.prompt });
+    } else if (subadmin) {
+      result = { summary: "The local model service is not configured, so I could not answer without invoking owner-only sandbox features.", success: false };
+      await updateTask(userId, task.id, { status: "FAILED", summary: result.summary, completedAt: new Date() });
     } else {
       const telegramOrigin = { chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId };
       result = await runSafeDemo(userId, { ...task, action, telegramOrigin });
@@ -748,7 +912,7 @@ export function registerWorkerRoutes(app: Express) {
     }
 
     const replyText = `Ryze: ${result.summary}`.slice(0, 4000);
-    const textQueued = await queueTextReply(userId, input.data, replyText, task.id);
+    const textQueued = await queueTextReply(userId, replyInput, replyText, task.id);
     let fileQueued = false;
     if (result.success && result.fileId) {
       const delivery = await queueTelegramFile(userId, { workerId: input.data.workerId, chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId }, result.fileId, task.id, "Here is the Markdown note you requested.");

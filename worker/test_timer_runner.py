@@ -3,14 +3,16 @@ from __future__ import annotations
 import datetime as dt
 import json
 import tempfile
+import threading
 import unittest
 import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest.mock import Mock
 
 from ryze_timer_runner import (
     API_BASE, INBOUND_PATH, TimerStore, build_payload, dispatch_once,
-    parse_delay, parse_local_clock, submit_due,
+    create_timer_api_server, parse_delay, parse_local_clock, submit_due,
 )
 
 
@@ -98,6 +100,60 @@ class TimerRunnerTests(unittest.TestCase):
         row = self.store.db.execute("SELECT * FROM timers WHERE timer_id=?", (timer_id,)).fetchone()
         self.assertEqual(row["state"], "scheduled")
         self.assertEqual(row["message_id"], first_id)
+
+    def test_subadmin_generation_is_carried_to_timer_delivery(self):
+        timer_id = self.store.schedule(worker_id="primary", chat_id="123456", sender_id="123456",
+                                       prompt="Follow up", due_at=1010, now=1000,
+                                       subadmin_id=7, subadmin_version=4)
+        row = self.store.db.execute("SELECT * FROM timers WHERE timer_id=?", (timer_id,)).fetchone()
+        payload = build_payload(row)
+        self.assertEqual(payload["source"], "timer")
+        self.assertEqual(payload["timerId"], timer_id)
+        self.assertEqual(payload["timerSubadminId"], 7)
+        self.assertEqual(payload["timerSubadminVersion"], 4)
+        with self.assertRaisesRegex(ValueError, "membership ID and version"):
+            self.store.schedule(worker_id="primary", chat_id="123456", sender_id="123456",
+                                prompt="Follow up", due_at=1010, now=1000, subadmin_id=7)
+
+    def test_local_timer_api_requires_bearer_and_scopes_list_and_cancel_to_sender_and_membership_generation(self):
+        token = "local-api-test-token"
+        api = create_timer_api_server(self.db_path, token, port=0)
+        thread = threading.Thread(target=api.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{api.server_address[1]}/api/timers/v1"
+        try:
+            def post(path, payload, with_auth=True):
+                headers = {"Content-Type": "application/json"}
+                if with_auth:
+                    headers["Authorization"] = f"Bearer {token}"
+                request = urllib.request.Request(base + "/" + path, data=json.dumps(payload).encode(), headers=headers, method="POST")
+                return urllib.request.urlopen(request, timeout=2)
+
+            with self.assertRaises(urllib.error.HTTPError) as unauthorized:
+                post("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "after": "10s", "prompt": "secret prompt"}, False)
+            self.assertEqual(unauthorized.exception.code, 401)
+            with post("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "after": "10s", "prompt": "secret prompt", "timerSubadminId": 7, "timerSubadminVersion": 4}) as response:
+                scheduled = json.loads(response.read())
+            timer_id = scheduled["timerId"]
+            with post("list", {"chatId": "123456", "senderId": "123456"}) as response:
+                listed = json.loads(response.read())
+            self.assertEqual(listed["timers"], [])
+            generation = {"timerSubadminId": 7, "timerSubadminVersion": 4}
+            with post("list", {"chatId": "123456", "senderId": "123456", **generation}) as response:
+                listed = json.loads(response.read())
+            self.assertEqual(listed["timers"][0]["timerId"], timer_id)
+            with self.assertRaises(urllib.error.HTTPError) as foreign:
+                post("cancel", {"chatId": "654321", "senderId": "654321", "timerId": timer_id})
+            self.assertEqual(foreign.exception.code, 404)
+            with self.assertRaises(urllib.error.HTTPError) as stale_generation:
+                post("cancel", {"chatId": "123456", "senderId": "123456", "timerId": timer_id, "timerSubadminId": 7, "timerSubadminVersion": 5})
+            self.assertEqual(stale_generation.exception.code, 404)
+            with post("cancel", {"chatId": "123456", "senderId": "123456", "timerId": timer_id, **generation}) as response:
+                self.assertTrue(json.loads(response.read())["cancelled"])
+        finally:
+            api.shutdown()
+            api.server_close()
+            thread.join(timeout=2)
 
     def test_dispatch_marks_success_and_uses_exact_local_worker_api(self):
         timer_id = self.schedule()
