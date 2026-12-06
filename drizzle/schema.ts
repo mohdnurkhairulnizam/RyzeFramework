@@ -60,6 +60,31 @@ export const ryzeTasks = sqliteTable("ryze_tasks", {
   completedAt: integer("completedAt", { mode: "timestamp_ms" }),
 });
 
+export const ryzeOwnerContinuations = sqliteTable("ryze_owner_continuations", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  taskId: text("taskId").notNull().references(() => ryzeTasks.id, { onDelete: "cascade" }),
+  sessionId: text("sessionId").notNull(),
+  workerId: text("workerId").notNull(),
+  chatId: text("chatId").notNull(),
+  senderId: text("senderId").notNull(),
+  kind: text("kind", { enum: ["browser_verification"] }).notNull(),
+  status: text("status", { enum: ["waiting_for_owner", "resuming", "completed", "failed", "cancelled", "expired"] }).notNull().default("waiting_for_owner"),
+  checkpoint: text("checkpoint").notNull(),
+  ownerPrompt: text("ownerPrompt").notNull(),
+  resumeSignalDigest: text("resumeSignalDigest").notNull(),
+  expiresAt: integer("expiresAt", { mode: "timestamp_ms" }).notNull(),
+  lastNotifiedAt: integer("lastNotifiedAt", { mode: "timestamp_ms" }),
+  resumedAt: integer("resumedAt", { mode: "timestamp_ms" }),
+  completedAt: integer("completedAt", { mode: "timestamp_ms" }),
+  failureReason: text("failureReason"),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  index("ryze_owner_continuations_owner_status_idx").on(table.userId, table.status, table.updatedAt),
+  index("ryze_owner_continuations_chat_idx").on(table.userId, table.chatId, table.senderId, table.status),
+]);
+
 export const ryzeTaskLogs = sqliteTable("ryze_task_logs", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),

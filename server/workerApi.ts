@@ -7,6 +7,7 @@ import {
   addWorkerEvent,
   addTelegramLog,
   authorizeTelegramSender,
+  createOwnerContinuation,
   createTask,
   ensureSession,
   getFileForUser,
@@ -16,12 +17,14 @@ import {
   getWorkerCommand,
   getWorkerForUser,
   getUserByOpenId,
+  getActiveOwnerContinuation,
   hasTelegramReplyRecord,
   hasTelegramReplyBeenSent,
   isTelegramSenderAllowed,
   listWorkerCommands,
   listTelegramConversationLogs,
   queueWorkerCommand,
+  resumeOwnerContinuation,
   saveFileMetadata,
   saveTelegramFileMetadata,
   updateTask,
@@ -38,6 +41,7 @@ import { ENV } from "./_core/env";
 import { telegramAcknowledgementSchema, validateFileMetadata, validateGeneratedArtifact } from "./resultValidators";
 import { deleteUserFile } from "./fileRetention";
 import { FILE_RETENTION_MS } from "../shared/fileRetention";
+import { browserVerificationHandoff, isOwnerResumeSignal } from "./ownerContinuation";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ANALYSIS_BYTES = 64 * 1024;
@@ -274,6 +278,38 @@ async function queueTextReply(userId: number, input: { workerId: string; chatId:
   });
   await addTelegramLog(userId, { direction: "system", telegramUserId: input.senderId, chatId: input.chatId, messagePreview: "Authorized same-chat text reply queued.", status: `queued:${replyKey}` });
   return true;
+}
+
+export async function requestBrowserVerificationHandoff(input: {
+  userId: number;
+  taskId: string;
+  sessionId: string;
+  workerId: string;
+  chatId: string;
+  senderId: string;
+  sourceMessageId: string;
+  checkpoint: string;
+  ownerPrompt: string;
+  expiresAt?: Date;
+}) {
+  const handoff = browserVerificationHandoff(input);
+  const continuation = await createOwnerContinuation({
+    userId: input.userId,
+    taskId: input.taskId,
+    sessionId: input.sessionId,
+    workerId: input.workerId,
+    chatId: input.chatId,
+    senderId: input.senderId,
+    kind: handoff.kind,
+    checkpoint: handoff.checkpoint,
+    ownerPrompt: handoff.ownerPrompt,
+    expiresAt: handoff.expiresAt,
+  });
+  await updateTask(input.userId, input.taskId, { status: "IN_PROGRESS", summary: `Waiting for owner verification at checkpoint ${handoff.checkpoint}.` });
+  await addTaskLog(input.userId, input.taskId, "system", "warning", "Workflow paused for owner browser verification. The continuation stores only a bounded checkpoint and same-chat routing metadata; credentials and verification answers are excluded.");
+  const prompt = `${handoff.ownerPrompt} After you finish in the browser, reply exactly: verification complete.`;
+  const replyQueued = await queueTextReply(input.userId, { workerId: input.workerId, chatId: input.chatId, senderId: input.senderId, messageId: input.sourceMessageId }, `Ryze: ${prompt}`, input.taskId, "continuation-owner-handoff");
+  return { continuation, replyQueued };
 }
 
 async function queueTelegramFile(userId: number, input: { workerId: string; chatId: string; senderId: string; messageId: string }, fileId: string, taskId?: string, caption = "Here is the file you requested.") {
@@ -517,6 +553,17 @@ export function registerWorkerRoutes(app: Express) {
     const eventKey = replyKeyFor(input.data.workerId, input.data.chatId, input.data.messageId, "inbound");
     if (await hasTelegramReplyRecord(userId, eventKey)) return void res.status(202).json({ accepted: true, duplicate: true, replyQueued: false });
     await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Authorized private-chat request accepted for bounded processing.", status: `queued:${eventKey}` });
+
+    const activeContinuation = await getActiveOwnerContinuation(userId, input.data.chatId, input.data.senderId);
+    if (activeContinuation && isOwnerResumeSignal(input.data.text)) {
+      const resumed = await resumeOwnerContinuation(userId, activeContinuation.id);
+      if (!resumed) return void res.status(202).json({ accepted: true, duplicate: true, continuation: "already-resumed" });
+      await updateTask(userId, activeContinuation.taskId, { status: "IN_PROGRESS", summary: `Owner resume confirmation received. Resuming from checkpoint ${activeContinuation.checkpoint}.` });
+      await addTaskLog(userId, activeContinuation.taskId, "system", "success", "Owner resume confirmation accepted from the same authorized private chat. No credential, CAPTCHA answer, or verification code was stored.");
+      const summary = `Owner verification confirmation received. Ryze resumed the authorized workflow from checkpoint ${activeContinuation.checkpoint}. The next bounded browser/GitHub step is now eligible to continue; credentials and verification answers remain outside Ryze chat and memory.`;
+      const queued = await queueTextReply(userId, input.data, `Ryze: ${summary}`, activeContinuation.taskId, "continuation-resumed");
+      return void res.status(202).json({ taskId: activeContinuation.taskId, accepted: true, continuation: "resumed", replyQueued: queued });
+    }
 
     const wantsGeneratedSummaryFile = requestsGeneratedSummaryFile(input.data.text);
     const wantsMemorySummary = wantsGeneratedSummaryFile && requestsMemorySummary(input.data.text);

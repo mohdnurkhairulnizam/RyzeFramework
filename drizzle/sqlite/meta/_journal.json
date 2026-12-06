@@ -92,6 +92,13 @@
       "when": 1796390945276,
       "tag": "0012_catalog_adapter_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796394545276,
+      "tag": "0013_owner_continuations",
+      "breakpoints": true
     }
   ]
 }

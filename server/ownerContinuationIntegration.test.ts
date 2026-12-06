@@ -1,0 +1,104 @@
+import express from "express";
+import { createServer, type Server } from "node:http";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { and, eq } from "drizzle-orm";
+import { ryzeOwnerContinuations, ryzeTasks } from "../drizzle/schema";
+
+const dataRoot = mkdtempSync(path.join(os.tmpdir(), "ryze-owner-continuation-"));
+vi.stubEnv("RYZE_DATA_DIR", dataRoot);
+vi.stubEnv("RYZE_LOCAL_OWNER_OPEN_ID", "ryze-owner-continuation-test");
+vi.stubEnv("RYZE_WORKER_OWNER_OPEN_ID", "ryze-owner-continuation-test");
+vi.stubEnv("RYZE_WORKER_TOKEN", "test-worker-token");
+vi.stubEnv("RYZE_LOCAL_MODE", "true");
+vi.stubEnv("RYZE_FREELLMAPI_API_KEY", "test-only-dummy-key");
+
+vi.mock("./routers/ryze", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./routers/ryze")>();
+  return { ...actual, runOpenCodeChat: vi.fn(async () => ({ success: true, summary: "synthetic result" })) };
+});
+
+const db = await import("./db");
+const { registerWorkerRoutes, requestBrowserVerificationHandoff } = await import("./workerApi");
+
+let server: Server;
+let baseUrl = "";
+let ownerId = 0;
+const auth = { Authorization: "Bearer test-worker-token", "Content-Type": "application/json" };
+
+beforeAll(async () => {
+  const owner = await db.ensureLocalOwner();
+  ownerId = owner.id;
+  await db.setTelegramAdminIdentity(ownerId, "12345");
+  await db.upsertWorkerHeartbeat(ownerId, { workerId: "primary", hostname: "test", version: "test", status: "online", automationPaused: false });
+  const app = express();
+  app.use(express.json());
+  registerWorkerRoutes(app);
+  server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Test server did not bind a port.");
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  await db.closeDb();
+  vi.unstubAllEnvs();
+  rmSync(dataRoot, { recursive: true, force: true });
+});
+
+describe("durable browser-verification continuation", () => {
+  it("persists the handoff, rejects a foreign sender, and resumes once for the owner", async () => {
+    const session = await db.ensureSession(ownerId);
+    const task = await db.createTask(ownerId, session.id, "Manage the authorized GitHub repository", "safe_analysis");
+    const handoff = await requestBrowserVerificationHandoff({
+      userId: ownerId,
+      taskId: task.id,
+      sessionId: session.id,
+      workerId: "primary",
+      chatId: "12345",
+      senderId: "12345",
+      sourceMessageId: "7000",
+      checkpoint: "github-browser-consent",
+      ownerPrompt: "Open the authorized GitHub browser flow and complete the owner verification.",
+    });
+    expect(handoff.continuation.status).toBe("waiting_for_owner");
+    expect(handoff.replyQueued).toBe(true);
+
+    const database = await db.getDb();
+    const [stored] = await database.select().from(ryzeOwnerContinuations).where(eq(ryzeOwnerContinuations.id, handoff.continuation.id));
+    expect(stored).toMatchObject({ status: "waiting_for_owner", chatId: "12345", senderId: "12345", checkpoint: "github-browser-consent" });
+    expect(stored!.ownerPrompt).not.toMatch(/password|token|captcha|secret/i);
+
+    const foreign = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: auth,
+      body: JSON.stringify({ workerId: "primary", chatId: "98765", senderId: "98765", senderUsername: "other", senderName: "Other", text: "verification complete", messageId: "7001", isPrivate: true }),
+    });
+    expect(foreign.status).toBe(202);
+    expect(await foreign.json()).toMatchObject({ accepted: false, ignored: true });
+
+    const resumed = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: auth,
+      body: JSON.stringify({ workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner", senderName: "Owner", text: "verification complete", messageId: "7002", isPrivate: true }),
+    });
+    expect(resumed.status).toBe(202);
+    expect(await resumed.json()).toMatchObject({ taskId: task.id, continuation: "resumed", replyQueued: true });
+
+    const [afterResume] = await database.select().from(ryzeOwnerContinuations).where(eq(ryzeOwnerContinuations.id, handoff.continuation.id));
+    expect(afterResume?.status).toBe("resuming");
+    const [updatedTask] = await database.select().from(ryzeTasks).where(and(eq(ryzeTasks.id, task.id), eq(ryzeTasks.userId, ownerId)));
+    expect(updatedTask?.status).toBe("IN_PROGRESS");
+
+    const duplicate = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: auth,
+      body: JSON.stringify({ workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner", senderName: "Owner", text: "done", messageId: "7003", isPrivate: true }),
+    });
+    expect(duplicate.status).toBe(202);
+    const duplicateBody = await duplicate.json();
+    expect(duplicateBody.accepted).toBe(true);
+    expect(duplicateBody.continuation).toBeUndefined();
+  });
+});

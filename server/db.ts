@@ -15,6 +15,7 @@ import {
   ryzeSkills,
   ryzeTaskLogs,
   ryzeTasks,
+  ryzeOwnerContinuations,
   ryzeApprovalRequests,
   ryzeWorkerCommands,
   ryzeWorkerEvents,
@@ -41,6 +42,7 @@ import { ensureStage2SchemaCompatibility } from "./stage2SchemaCompatibility";
 import { redactSkillRegistryRevision, type SkillRegistryRevision } from "./skillRegistry";
 import { encryptProfileExport, decryptProfileExport, encryptStoredApiKey, maskApiKey, profileView, decryptProfileSecret, validateProfileInput } from "./freeLlmApiProfiles";
 import { approvalArgumentKeys } from "./approvalRequests";
+import { continuationInputDigest, isContinuationExpired, validateContinuationText, type OwnerContinuationKind } from "./ownerContinuation";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _sqlite: Database.Database | null = null;
@@ -461,6 +463,70 @@ export async function createTask(userId: number, sessionId: string, prompt: stri
 export async function updateTask(userId: number, taskId: string, values: Partial<typeof ryzeTasks.$inferInsert>) {
   const db = await requireDb();
   await db.update(ryzeTasks).set({ ...values, updatedAt: new Date() }).where(and(eq(ryzeTasks.id, taskId), eq(ryzeTasks.userId, userId)));
+}
+
+export async function createOwnerContinuation(input: {
+  userId: number;
+  taskId: string;
+  sessionId: string;
+  workerId: string;
+  chatId: string;
+  senderId: string;
+  kind: OwnerContinuationKind;
+  checkpoint: string;
+  ownerPrompt: string;
+  expiresAt: Date;
+}) {
+  const db = await requireDb();
+  const checkpoint = validateContinuationText(input.checkpoint, "checkpoint", 240);
+  const ownerPrompt = validateContinuationText(input.ownerPrompt, "ownerPrompt", 1000);
+  if (input.expiresAt.getTime() <= Date.now()) throw new Error("Continuation expiry must be in the future.");
+  const id = `cont_${nanoid(16)}`;
+  const [row] = await db.insert(ryzeOwnerContinuations).values({
+    id, userId: input.userId, taskId: input.taskId, sessionId: input.sessionId,
+    workerId: input.workerId, chatId: input.chatId, senderId: input.senderId,
+    kind: input.kind, checkpoint, ownerPrompt,
+    resumeSignalDigest: continuationInputDigest("owner-resume-confirmation-v1"),
+    expiresAt: input.expiresAt, lastNotifiedAt: new Date(),
+  }).returning();
+  return row!;
+}
+
+export async function getActiveOwnerContinuation(userId: number, chatId: string, senderId: string) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeOwnerContinuations).where(and(
+    eq(ryzeOwnerContinuations.userId, userId),
+    eq(ryzeOwnerContinuations.chatId, chatId),
+    eq(ryzeOwnerContinuations.senderId, senderId),
+    eq(ryzeOwnerContinuations.status, "waiting_for_owner"),
+  )).orderBy(desc(ryzeOwnerContinuations.createdAt)).limit(1);
+  if (!row) return null;
+  if (isContinuationExpired(row.expiresAt)) {
+    await db.update(ryzeOwnerContinuations).set({ status: "expired", updatedAt: new Date(), failureReason: "Owner continuation expired before a resume signal was received." }).where(eq(ryzeOwnerContinuations.id, row.id));
+    await updateTask(userId, row.taskId, { status: "FAILED", summary: "The owner verification window expired before Ryze received a resume confirmation.", completedAt: new Date() });
+    return null;
+  }
+  return row;
+}
+
+export async function resumeOwnerContinuation(userId: number, id: string) {
+  const db = await requireDb();
+  const result = await db.update(ryzeOwnerContinuations).set({ status: "resuming", resumedAt: new Date(), updatedAt: new Date() }).where(and(
+    eq(ryzeOwnerContinuations.id, id),
+    eq(ryzeOwnerContinuations.userId, userId),
+    eq(ryzeOwnerContinuations.status, "waiting_for_owner"),
+  ));
+  return result.changes > 0;
+}
+
+export async function completeOwnerContinuation(userId: number, id: string, status: "completed" | "failed" | "cancelled", reason?: string) {
+  const db = await requireDb();
+  const result = await db.update(ryzeOwnerContinuations).set({ status, failureReason: reason ?? null, completedAt: new Date(), updatedAt: new Date() }).where(and(
+    eq(ryzeOwnerContinuations.id, id),
+    eq(ryzeOwnerContinuations.userId, userId),
+    eq(ryzeOwnerContinuations.status, "resuming"),
+  ));
+  return result.changes > 0;
 }
 
 export async function getLatestTaskForSession(userId: number, sessionId: string) {
