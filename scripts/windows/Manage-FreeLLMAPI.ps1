@@ -366,8 +366,11 @@ function Install-Sidecar($Manifest) {
       Ensure-WorkspaceLinks $versionPath
       & npm.cmd run build:server
       if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI server build failed.' }
+      & npm.cmd run build -w client
+      if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI dashboard client build failed.' }
     } finally { Pop-Location }
     if (-not (Test-Path -LiteralPath (Join-Path $versionPath 'server\dist\index.js'))) { throw 'The FreeLLMAPI server build did not produce server\dist\index.js.' }
+    if (-not (Test-Path -LiteralPath (Join-Path $versionPath 'client\dist\index.html'))) { throw 'The FreeLLMAPI dashboard client build did not produce client\dist\index.html.' }
     if (Test-Path -LiteralPath $CurrentPath) {
       Move-Item -LiteralPath $CurrentPath -Destination $retainedPreviousPath
       $currentWasMoved = $true
@@ -424,7 +427,7 @@ function Stop-Sidecar() {
 $manifest = Get-Manifest
 switch ($Action) {
   'Install' { Install-Sidecar $manifest }
-  'Verify' { Assert-NodeRuntime $manifest; Assert-Archive $manifest | Out-Null; if (-not (Test-Path -LiteralPath (Join-Path $CurrentPath 'server\dist\index.js'))) { throw 'The installed FreeLLMAPI runtime is incomplete.' }; Ensure-WorkspaceLinks $CurrentPath; Ensure-SidecarEnv; Write-Host "FreeLLMAPI $($manifest.version) package and installed runtime verified." -ForegroundColor Green }
+  'Verify' { Assert-NodeRuntime $manifest; Assert-Archive $manifest | Out-Null; if (-not (Test-Path -LiteralPath (Join-Path $CurrentPath 'server\dist\index.js')) -or -not (Test-Path -LiteralPath (Join-Path $CurrentPath 'client\dist\index.html'))) { throw 'The installed FreeLLMAPI runtime or dashboard client is incomplete.' }; Ensure-WorkspaceLinks $CurrentPath; Ensure-SidecarEnv; Write-Host "FreeLLMAPI $($manifest.version) package and installed runtime verified." -ForegroundColor Green }
   'Start' { Start-Sidecar $manifest | ConvertTo-Json -Compress }
   'Stop' { Stop-Sidecar }
   'Restart' { Stop-Sidecar; Start-Sidecar $manifest | ConvertTo-Json -Compress }
