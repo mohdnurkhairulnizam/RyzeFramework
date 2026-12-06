@@ -252,6 +252,7 @@ export const ryzeCatalogAdapterProposals = sqliteTable("ryze_catalog_adapter_pro
   ownerApprovalId: text("ownerApprovalId"),
   rollbackCheckpointId: text("rollbackCheckpointId"),
   recipeKey: text("recipeKey"),
+  archivedAt: integer("archivedAt", { mode: "timestamp_ms" }),
   createdAt: timestampMs("createdAt"),
   updatedAt: timestampMs("updatedAt"),
 }, (table) => [

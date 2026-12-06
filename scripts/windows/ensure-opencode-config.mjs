@@ -57,7 +57,10 @@ async function callRyze(toolName, input, context) {
   let body;
   try { body = await response.json(); } catch { throw new Error("Ryze returned an unreadable tool response."); }
   if (!response.ok || body.status !== "completed") {
-    throw new Error(body.status === "confirmation_required" ? "Ryze requires owner confirmation before this tool can run." : "Ryze rejected the tool request.");
+    if (body.status === "confirmation_required") throw new Error("Ryze requires owner confirmation before this tool can run.");
+    const safeStatuses = new Set(["rejected", "result_rejected", "execution_failed", "execution_timed_out"]);
+    const failureCategory = safeStatuses.has(body.status) ? body.status : "HTTP " + response.status;
+    throw new Error("Ryze tool request did not complete (" + failureCategory + ").");
   }
   return { content: JSON.stringify(body.value) };
 }

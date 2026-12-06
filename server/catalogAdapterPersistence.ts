@@ -20,7 +20,7 @@ const STATUS_TRANSITIONS: Record<CatalogAdapterProposal["status"], CatalogAdapte
   blocked: [],
 };
 
-export type StoredCatalogAdapterProposal = CatalogAdapterProposal & { id: string };
+export type StoredCatalogAdapterProposal = CatalogAdapterProposal & { id: string; archivedAt: Date | null };
 
 function parseJson<T>(value: string, field: string): T {
   try {
@@ -45,7 +45,7 @@ function toCandidate(row: typeof ryzeCatalogAdapterProposals.$inferSelect): Cata
 }
 
 function toStoredCandidate(row: typeof ryzeCatalogAdapterProposals.$inferSelect): StoredCatalogAdapterProposal {
-  return { id: row.id, ...toCandidate(row) };
+  return { id: row.id, archivedAt: row.archivedAt, ...toCandidate(row) };
 }
 
 function assertOwner(candidate: CatalogAdapterProposal, userId: number) {
@@ -264,7 +264,42 @@ export async function editCatalogAdapterProposal(userId: number, id: string, rep
   return saved;
 }
 
-/** Removal is a reversible metadata block; it never deletes audit history or code. */
-export async function removeCatalogAdapterProposal(userId: number, id: string) {
+/** Block a proposal without hiding it from the owner-visible registry. */
+export async function blockCatalogAdapterProposal(userId: number, id: string) {
   return transitionCatalogAdapterProposal(userId, id, { status: "blocked" });
+}
+
+/** Archive a proposal from the default registry view while retaining its SQLite audit row. */
+export async function removeCatalogAdapterProposal(userId: number, id: string) {
+  const current = await getCatalogAdapterProposal(userId, id);
+  if (!current) return null;
+  if (current.archivedAt) return current;
+  const next = { ...current, status: "blocked" as const };
+  assertOwner(next, userId);
+  assertPersistable(next);
+  const db = await getDb();
+  await db.update(ryzeCatalogAdapterProposals).set({
+    status: "blocked",
+    archivedAt: new Date(),
+    updatedAt: new Date(),
+  }).where(and(
+    eq(ryzeCatalogAdapterProposals.id, id),
+    eq(ryzeCatalogAdapterProposals.userId, userId),
+    eq(ryzeCatalogAdapterProposals.ownerScope, `owner:${userId}`),
+  ));
+  return getCatalogAdapterProposal(userId, id);
+}
+
+/** Restore visibility only; an archived proposal remains blocked and cannot become callable. */
+export async function restoreCatalogAdapterProposal(userId: number, id: string) {
+  const current = await getCatalogAdapterProposal(userId, id);
+  if (!current) return null;
+  if (!current.archivedAt) throw new Error("Only archived catalog adapter proposals can be restored.");
+  const db = await getDb();
+  await db.update(ryzeCatalogAdapterProposals).set({ archivedAt: null, updatedAt: new Date() }).where(and(
+    eq(ryzeCatalogAdapterProposals.id, id),
+    eq(ryzeCatalogAdapterProposals.userId, userId),
+    eq(ryzeCatalogAdapterProposals.ownerScope, `owner:${userId}`),
+  ));
+  return getCatalogAdapterProposal(userId, id);
 }

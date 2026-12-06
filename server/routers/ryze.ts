@@ -75,7 +75,7 @@ import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { ownerAuthorization } from "../ownerAuthorization";
 import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
 import { createCatalogAdapterProposal } from "../catalogAdapterEvolution";
-import { activateBrowserBridgeCatalogAdapterProposal, approveCatalogAdapterProposal, editCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, retryBlockedCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
+import { activateBrowserBridgeCatalogAdapterProposal, approveCatalogAdapterProposal, blockCatalogAdapterProposal, editCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, restoreCatalogAdapterProposal, retryBlockedCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
 import { browserBridgeAdapterReference, createBrowserBridgeAdapterProposal } from "../browserBridgeAdapter";
 import { browserBridgeStatus, prepareBrowserBridge, startBrowserBridge, stopBrowserBridge } from "../browserBridgeService";
 import {
@@ -483,6 +483,18 @@ export const ryzeRouter = router({
     .mutation(async ({ ctx, input }) => {
       try { return await removeCatalogAdapterProposal(ctx.user.id, input.id); }
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal could not be removed." }); }
+    }),
+  blockCatalogAdapterProposal: protectedProcedure
+    .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await blockCatalogAdapterProposal(ctx.user.id, input.id); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal could not be blocked." }); }
+    }),
+  restoreCatalogAdapterProposal: protectedProcedure
+    .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await restoreCatalogAdapterProposal(ctx.user.id, input.id); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Archived adapter proposal could not be restored." }); }
     }),
   configureFreeLlmApi: protectedProcedure
     .input(z.object({

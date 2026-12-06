@@ -9,7 +9,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 describe("managed Windows OpenCode configuration", () => {
   it("surfaces the fixed Browser Bridge tool and keeps it behind the named permission", async () => {
@@ -61,6 +61,7 @@ describe("managed Windows OpenCode configuration", () => {
         name: string;
         input: Record<string, unknown>;
         description: string;
+        execute: (input: unknown, context?: unknown) => Promise<unknown>;
       }> = [];
       await pluginModule.default.setup({
         tool: {
@@ -110,7 +111,25 @@ describe("managed Windows OpenCode configuration", () => {
         resource: "*",
         effect: "deny",
       });
+      const browserBridgeTool = tools.find(tool => tool.name === "ryze_browser_bridge_browse");
+      expect(browserBridgeTool).toBeDefined();
+      vi.stubEnv("OPENCODE_SERVER_PASSWORD", "synthetic-test-password");
+      vi.stubGlobal("fetch", vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ status: "execution_failed", error: "raw bridge details must stay hidden" }),
+      })));
+      let surfacedError = "";
+      try {
+        await browserBridgeTool!.execute({ url: "https://example.com" });
+      } catch (error) {
+        surfacedError = error instanceof Error ? error.message : String(error);
+      }
+      expect(surfacedError).toBe("Ryze tool request did not complete (execution_failed).");
+      expect(surfacedError).not.toContain("raw bridge details");
     } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });

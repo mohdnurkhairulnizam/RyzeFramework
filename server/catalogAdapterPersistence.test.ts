@@ -165,12 +165,35 @@ describe("durable governed catalog-adapter proposals", () => {
     expect((await persistence.getCatalogAdapterProposal(owner!.id, original.id))?.status).toBe("blocked");
   });
 
-  it("removes an adapter as a blocked audit record", async () => {
+  it("blocks an adapter while keeping it visible and unarchived", async () => {
     const owner = await db.getUserByOpenId("catalog-persistence-owner");
     const saved = await persistence.saveCatalogAdapterProposal(owner!.id, candidate(owner!.id));
-    const removed = await persistence.removeCatalogAdapterProposal(owner!.id, saved.id);
-    expect(removed?.status).toBe("blocked");
-    expect(await persistence.getCatalogAdapterProposal(owner!.id, saved.id)).toMatchObject({ status: "blocked" });
+    const blocked = await persistence.blockCatalogAdapterProposal(owner!.id, saved.id);
+    expect(blocked).toMatchObject({ status: "blocked", archivedAt: null });
+    expect(await persistence.listCatalogAdapterProposals(owner!.id)).toContainEqual(expect.objectContaining({ id: saved.id, status: "blocked", archivedAt: null }));
+  });
+
+  it("archives an active adapter without deleting it and restores it only as blocked", async () => {
+    await db.upsertUser({ openId: "catalog-persistence-archive-owner", name: "Archive owner", role: "user" });
+    const owner = await db.getUserByOpenId("catalog-persistence-archive-owner");
+    const proposal = createBrowserBridgeAdapterProposal(owner!.id);
+    proposal.proposal.revision = "2.0.1";
+    proposal.proposalHash = catalogAdapterProposalHash({ proposal: proposal.proposal, catalog: proposal.catalog, boundary: proposal.boundary });
+    const saved = await persistence.saveCatalogAdapterProposal(owner!.id, proposal);
+    await persistence.validateStoredCatalogAdapterProposal(owner!.id, saved.id);
+    await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
+    await persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id);
+    expect((await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge"))?.id).toBe(saved.id);
+
+    const archived = await persistence.removeCatalogAdapterProposal(owner!.id, saved.id);
+    expect(archived).toMatchObject({ status: "blocked", archivedAt: expect.any(Date) });
+    expect(await persistence.getCatalogAdapterProposal(owner!.id, saved.id)).toMatchObject({ id: saved.id, status: "blocked" });
+    expect(await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge")).toBeNull();
+
+    const restored = await persistence.restoreCatalogAdapterProposal(owner!.id, saved.id);
+    expect(restored).toMatchObject({ status: "blocked", archivedAt: null });
+    expect(await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge")).toBeNull();
+    await expect(persistence.restoreCatalogAdapterProposal(owner!.id, saved.id)).rejects.toThrow(/Only archived/);
   });
 
   it("retries a blocked proposal as a new hash and preserves the blocked row", async () => {
