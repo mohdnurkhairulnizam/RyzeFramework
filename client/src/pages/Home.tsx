@@ -1623,7 +1623,7 @@ function TelegramSettingsCard({
           <Input type="password" value={apiHash} onChange={event => setApiHash(event.target.value)} placeholder="Telegram API hash" className="border-white/10 bg-black/20 text-slate-100" />
           <Input value={phone} onChange={event => setPhone(event.target.value)} placeholder="Phone number, e.g. +60123456789" className="border-white/10 bg-black/20 text-slate-100" />
         </div>
-        <p className="mt-2 text-[11px] leading-5 text-slate-500">Ryze authorizes the permanent admin identity below. Other senders are ignored unless they send the exact recovery code, which grants one-hour temporary access. Sub-admins cannot use recovery codes to gain owner access. No group or chat allowlist is required.</p>
+        <p className="mt-2 text-[11px] leading-5 text-slate-500">Ryze authorizes the permanent admin identity below and owner-approved sub-admin IDs. Other private-chat senders are ignored unless they send the exact recovery code, which grants one-hour temporary access. Sub-admins cannot use recovery codes to gain owner access. Group messages are currently ignored.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button disabled={!apiId || !apiHash || !phone} onClick={() => configureBridge({ apiId, apiHash, phone })} className="bg-violet-400/15 text-violet-100 hover:bg-violet-400/25">Prepare Telegram</Button>
           <Button disabled={!bridge?.configured || bridge?.processRunning} onClick={startLogin} className="bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25">Start login</Button>
@@ -2096,8 +2096,8 @@ function SettingsView({
           ) : null}
           {localBuild ? (
             <TelegramSettingsCard
-              control={telegramControl.data}
-              bridge={telegramBridge.data}
+              control={telegramControl}
+              bridge={telegramBridge}
               saveAccount={saveTelegramAccount}
               removeAccount={removeTelegramAccount}
               setAdmin={setTelegramAdmin}
