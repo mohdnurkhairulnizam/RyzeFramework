@@ -589,3 +589,17 @@ Ryze now starts an optional bounded local watchdog after Ryze health is confirme
 Ryze remembers whether Telegram receiving and Browser Bridge should start on the next Ryze start in a local versioned preference file. Start or stop those services from the dashboard to save the choice. If an older installation has no preference file, both safely default off; start each desired service once after updating. A temporary failure during automatic Browser Bridge restoration does not erase its saved on preference, so the next Ryze start retries. OpenCode and FreeLLMAPI use the existing Ryze startup and do not need separate preference controls.
 
 The dashboard's Recovery history lists bounded append-only local incident records. A Telegram notice is attempted only to the already authorized permanent numeric private admin identity, and only through the existing worker queue. `queued` records eligibility and a queue attempt, not confirmed Telegram delivery. Windows restart/crash acceptance still requires the owner to run the packaged test and report sanitized results; repository checks alone do not establish Windows acceptance or advance a stage. Full boundaries: `stage-3-wp5-watchdog-proposal-2026-12-06.md` and `evidence/stage-3-wp5-watchdog-repository-implementation-2026-12-06.md`.
+
+### PowerShell 5.1 restore snapshot validation
+
+The installed package now includes `scripts\windows\validate-restore-db.mjs`. Use the validator file instead of an inline `node -e` command, because PowerShell 5.1 can strip JavaScript quotes during pasted inline commands.
+
+```powershell
+$install = Join-Path $env:LOCALAPPDATA 'Programs\RyzeFramework'
+$snapshot = Join-Path $env:USERPROFILE 'Documents\RyzeFramework-backups\Ryze-pre-restore-YYYYMMDD-HHmmss-fff'
+$db = Join-Path $snapshot 'data\ryze.sqlite'
+node (Join-Path $install 'scripts\windows\validate-restore-db.mjs') $db
+Test-Path -LiteralPath (Join-Path $install 'scripts\windows\validate-restore-db.mjs')
+```
+
+Expected output includes `SQLite integrity and required Ryze Stage 2 schema checks passed.` followed by `True`. Replace the placeholder snapshot folder with the exact `Ryze-pre-restore-*` folder name. The validator opens SQLite read-only and does not modify the snapshot or live Ryze data.
