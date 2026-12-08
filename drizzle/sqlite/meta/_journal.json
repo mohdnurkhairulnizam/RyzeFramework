@@ -134,6 +134,13 @@
       "when": 1796576553484,
       "tag": "0018_slim_wasp",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796721466385,
+      "tag": "0019_skill_catalog_lifecycle",
+      "breakpoints": true
     }
   ]
 }

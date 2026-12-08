@@ -2,8 +2,8 @@
 
 A simple user manual for installing, starting, using, verifying, and troubleshooting RyzeFramework. This is a living document and will be updated progressively as new features are completed.
 
-**Current revision:** `FreeLLMAPI dashboard packaging and VirtualBox chat verification — 6 December 2026`
-**Current stage:** Stage 1 is **PENDING INTENDED-ENVIRONMENT ACCEPTANCE — not complete**. Stage 2 is **CLOSED WITH OWNER APPROVAL for the documented memory/identity signoff scope**. The repository baseline passes 44 Vitest files/213 tests, 9 worker tests, type checking, standalone build, and whitespace validation. The owner reports the fresh VirtualBox package `ryze-windows-source-20261205-58abf22.zip` passes the responsive chat-layout check; this is UI/deployment evidence, not full Stage 1 acceptance. The nine-criterion matrix and exact Windows run sheet are [`stage-1-acceptance-reconciliation-2026-12-05.md`](./evidence/stage-1-acceptance-reconciliation-2026-12-05.md). The FreeLLMAPI dashboard merge remains additive and does not change the origin blueprint or claim Stage 3 completion. Stage 3 is incomplete: WP-1 is a bounded metadata/validation slice only, with no autonomous skill mutation, dynamic code loading, watchdog, or production deployment. MemPalace remains rebuildable/non-authoritative and SQLite remains authoritative. Historical failures and earlier stale descriptions are retained below as chronology, not current status. Deletion affects active storage only, not prior backups, task logs, or Telegram copies.
+**Current revision:** `Owner-controlled ECC/Public catalogs and skill tree — 8 December 2026 (feature branch; Windows package pending)`
+**Current stage:** Stage 1 remains **PENDING INTENDED-ENVIRONMENT ACCEPTANCE — not complete**. Stage 2 remains **CLOSED WITH OWNER APPROVAL for the documented memory/identity signoff scope**. The feature branch passes 62 Vitest files/294 tests, TypeScript checking, the standalone build, and whitespace validation. The ECC/Public catalog and skill-tree implementation is source-branch work and is not yet present in an installer for the owner's Windows machine. Do not treat the existing installed version as updated until a release package is delivered and installed. The owner-reported VirtualBox chat-layout result and the nine-criterion matrix remain documented in [`stage-1-acceptance-reconciliation-2026-12-05.md`](./evidence/stage-1-acceptance-reconciliation-2026-12-05.md). This feature adds owner-approved, bounded declarative guidance; it does not enable arbitrary code execution, generic network access, or autonomous skill changes. MemPalace remains rebuildable/non-authoritative and SQLite remains authoritative. Historical failures and earlier stale descriptions are retained below as chronology, not current status. Deletion affects active storage only, not prior backups, task logs, or Telegram copies.
 
 Use these project documents this way:
 
@@ -50,7 +50,7 @@ The current system provides:
 - Explicit same-chat return of a received file and a bounded generated Markdown summary delivered to the originating private chat. This is not general file creation: arbitrary generated files, broad write access, and autonomous attachment workflows remain disabled.
 - 30-day automatic expiry and earlier deletion of active local files through File Manifest.
 
-The following remain incomplete or disabled: arbitrary shell commands, broadcasts, proactive Telegram messaging, email delivery, unsupervised external actions, general-purpose tool execution, arbitrary file generation, and autonomous skill mutation. The File Manifest early-delete action has owner-reported target-Windows PASS; automatic 30-day expiry still needs Windows verification. Telegram account control, Telethon login, the dashboard-controlled worker lifecycle, bounded autonomous same-chat replies, and the narrow generated-summary path are available within their documented boundaries; persistent service supervision and broader tool execution remain future work.
+The following remain incomplete or disabled: arbitrary shell commands, broadcasts, proactive Telegram messaging, email delivery, unsupervised external actions, general-purpose tool execution, arbitrary file generation, and unreviewed skill mutation. Owner-approved catalog skills can provide only bounded read-only prompt guidance; they do not install or run ECC code. Public APIs and executable ECC components remain unavailable until a fixed adapter receives separate review. The File Manifest early-delete action has owner-reported target-Windows PASS; automatic 30-day expiry still needs Windows verification. Telegram account control, Telethon login, the dashboard-controlled worker lifecycle, bounded autonomous same-chat replies, and the narrow generated-summary path are available within their documented boundaries; persistent service supervision and broader tool execution remain future work.
 
 As the system progresses, this manual will gain new sections for each user-facing feature. Technical status belongs in the updated blueprint, not in this manual.
 
@@ -177,6 +177,33 @@ Open **Memory Vault** to inspect owner-scoped records. The three main categories
 Use **Review / add** for System Memory or identity-sensitive changes. System Memory is protected and is not writable by a model prompt. Personal Memory is owner-scoped. An exact duplicate should show the existing record for review rather than silently increasing the count. A possible conflict shows a conflict review result and is not saved or merged until the owner confirms. Updates are append-first and prior versions/history remain inspectable. Restricted records are excluded from normal contextual retrieval; use the explicit owner-controlled inclusion option only when required.
 
 The identity panel keeps Ryze identity separate from the owner's profile. Identity changes and lifecycle changes create revisions/history. These controls are tested for the synthetic acceptance scope; they are not a promise of production-corpus retrieval quality.
+
+### 3.6.3 ECC/Public catalogs and the skill tree (feature branch; package pending)
+
+The feature branch adds the **Skills & catalogs** dashboard page. The catalogs are local, read-only snapshots: `/catalog_ECC` contains descriptive metadata from the pinned ECC source, and `/catalog_Public` contains Public API discovery metadata. Browsing, filtering, and viewing an entry do not contact an outside service. Telegram catalog commands are available only through the feature branch's authorized private-chat path; group-chat catalog commands were not added in this feature.
+
+Supported listing and inspection commands:
+
+```text
+/catalog_ECC
+/catalog_ECC <category> [page]
+/catalog_ECC search <words>
+/catalog_Public
+/catalog_Public <category> [page]
+/catalog_Public search <words>
+/catalog_item <item-id>
+/skill_tree
+/skill_tree inspect <skill-id>
+/skill_tree history <skill-id>
+/skill_tree disable <skill-id>
+/skill_tree rollback <skill-id> to <revision>
+```
+
+To add an entry, open **Skills & catalogs** in the owner dashboard, select a catalog item, and choose **Prepare immutable draft for review**. Read the exact proposed guidance and content hash, run static validation, then approve that exact revision. Activation is a separate owner action after approval. The approval and activation controls are dashboard-only; Telegram can browse and manage existing skills but cannot approve or activate a new draft.
+
+Only declarative entries can be activated, and they are supplied as supplemental, bounded read-only guidance. They cannot grant tools, permissions, shell or file access, network access, external delivery, or override Ryze policy. Public API entries and ECC hooks, tools, agents, commands, plugins, integrations, and runtime components stay catalog-only or adapter-required; they are not downloaded or executed. A provider connection would require a fixed, separately reviewed adapter.
+
+SQLite is authoritative. Each proposal is an immutable revision bound to its source snapshot and exact content hash; approval, activation, disable, and rollback are recorded in lifecycle history. Disable stops that revision from being included in future prompt guidance but retains its record. Rollback selects a prior approved known-good revision and keeps both versions in history. This implementation does not autonomously promote or rewrite itself. These controls are currently validated in the Linux feature worktree; Windows installation and acceptance remain pending the release package.
 
 ### 3.7 Stage 1 acceptance self-test
 

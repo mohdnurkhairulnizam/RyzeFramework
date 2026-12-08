@@ -59,6 +59,18 @@ REQUIRED_FILES = [
     "drizzle/sqlite/0016_fearless_storm.sql",
     "drizzle/sqlite/0017_flashy_lizard.sql",
     "drizzle/sqlite/0018_slim_wasp.sql",
+    "drizzle/sqlite/0019_skill_catalog_lifecycle.sql",
+    "drizzle/sqlite/meta/_journal.json",
+    "drizzle/schema.ts",
+    "server/eccCatalogSnapshot.ts",
+    "server/skillCatalog.ts",
+    "server/skillCatalogGovernance.ts",
+    "server/skillCatalogTelegram.ts",
+    "server/skillRegistry.ts",
+    "server/routers/ryze.ts",
+    "server/workerApi.ts",
+    "client/src/components/SkillCatalogPanel.tsx",
+    "client/src/pages/Home.tsx",
 ]
 FORBIDDEN = [
     (r"(^|/)\.env(\.|$)", "environment file"),

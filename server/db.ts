@@ -30,6 +30,7 @@ import {
   ryzeSystemMemory,
   ryzeMemoryProjectionOutbox,
   ryzeSkillRegistryRevisions,
+  ryzeSkillRegistryEvents,
   type User,
   users,
 } from "../drizzle/schema";
@@ -41,7 +42,7 @@ import {
   type FileRetentionPolicy,
 } from "../shared/fileRetention";
 import { ensureStage2SchemaCompatibility } from "./stage2SchemaCompatibility";
-import { redactSkillRegistryRevision, type SkillRegistryRevision } from "./skillRegistry";
+import { assertImmutableApprovedFields, assertSkillStatusTransition, assertValidRollbackPointer, assertValidSkillRegistryRevision, redactSkillRegistryRevision, type SkillRegistryRevision, type SkillStatus } from "./skillRegistry";
 import { encryptProfileExport, decryptProfileExport, encryptStoredApiKey, maskApiKey, profileView, decryptProfileSecret, validateProfileInput } from "./freeLlmApiProfiles";
 import { approvalArgumentKeys } from "./approvalRequests";
 import { continuationInputDigest, isContinuationExpired, validateContinuationText, type OwnerContinuationKind } from "./ownerContinuation";
@@ -1087,6 +1088,206 @@ export async function getSkillRegistryRevision(userId: number, revisionId: strin
     eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
   )).limit(1);
   return row ? redactSkillRegistryRevision(toSkillRegistryRevision(row)) : null;
+}
+
+function skillRegistryEventValues(userId: number, skillId: string, revision: string, action: "proposed" | "validated" | "approved" | "activated" | "disabled" | "rollback", detail: Record<string, unknown> = {}) {
+  return {
+    id: `skill_event_${nanoid(14)}`,
+    userId,
+    ownerScope: `owner:${userId}`,
+    skillId,
+    revision,
+    action,
+    detail: JSON.stringify(detail),
+    createdAt: new Date(),
+  };
+}
+
+export async function createSkillRegistryRevision(userId: number, input: {
+  skillId: string; name: string; description: string; sourceCatalog: "ecc" | "public"; sourceItemId: string;
+  sourceVersion: string; sourceHash: string; activationMode: "declarative" | "adapter_required" | "catalog_only";
+  instructionContent: string; contentHash: string; permissions: string[]; dependencies: string[];
+  inputContract: Record<string, unknown>; outputContract: Record<string, unknown>;
+}) {
+  const db = await requireDb();
+  const ownerScope = `owner:${userId}`;
+  const existing = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.userId, userId),
+    eq(ryzeSkillRegistryRevisions.ownerScope, ownerScope),
+    eq(ryzeSkillRegistryRevisions.skillId, input.skillId),
+  ));
+  const maxRevision = existing.reduce((max, row) => Math.max(max, Number(row.revision.replace(/^v/i, "").split(".")[0]) || 0), 0);
+  const revision = `v${maxRevision + 1}`;
+  const previousRevision = existing.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.revision ?? null;
+  const now = new Date();
+  const record: SkillRegistryRevision = {
+    id: `skill_rev_${nanoid(14)}`, userId, ownerScope, skillId: input.skillId, name: input.name,
+    tier: "evolving", revision, status: "proposed", description: input.description,
+    permissions: input.permissions as SkillRegistryRevision["permissions"], dependencies: input.dependencies,
+    inputContract: input.inputContract, outputContract: input.outputContract, contentHash: input.contentHash,
+    sourceCatalog: input.sourceCatalog, sourceItemId: input.sourceItemId, sourceVersion: input.sourceVersion,
+    sourceHash: input.sourceHash, activationMode: input.activationMode, instructionContent: input.instructionContent,
+    previousRevision, validationStatus: "not-run", validationEvidence: null, ownerApprovalId: null,
+    ownerApprovalAt: null, createdAt: now, updatedAt: now,
+  };
+  assertValidSkillRegistryRevision(record);
+  db.transaction(tx => {
+    tx.insert(ryzeSkillRegistryRevisions).values({
+      ...record,
+      permissions: JSON.stringify(record.permissions), dependencies: JSON.stringify(record.dependencies),
+      inputContract: JSON.stringify(record.inputContract), outputContract: JSON.stringify(record.outputContract),
+    }).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, record.skillId, revision, "proposed", {
+      catalog: input.sourceCatalog, sourceItemId: input.sourceItemId, sourceVersion: input.sourceVersion,
+      sourceHash: input.sourceHash, contentHash: input.contentHash, activationMode: input.activationMode,
+    })).run();
+  });
+  return redactSkillRegistryRevision(record);
+}
+
+async function ownedSkillRegistryRow(userId: number, revisionId: string) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.id, revisionId),
+    eq(ryzeSkillRegistryRevisions.userId, userId),
+    eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+  )).limit(1);
+  if (!row) throw new Error("Skill revision is missing or not owned by this user.");
+  return { db, row, record: toSkillRegistryRevision(row) };
+}
+
+export async function getSkillRegistryReviewContent(userId: number, revisionId: string) {
+  const { record } = await ownedSkillRegistryRow(userId, revisionId);
+  return { ...redactSkillRegistryRevision(record), instructionContent: record.instructionContent ?? "" };
+}
+
+export async function validateStoredSkillRegistryRevision(userId: number, revisionId: string, expectedContentHash: string) {
+  const { db, row, record } = await ownedSkillRegistryRow(userId, revisionId);
+  if (row.status !== "proposed" || row.contentHash !== expectedContentHash) throw new Error("Validation must match the exact proposed revision and content hash.");
+  const digest = crypto.createHash("sha256").update(row.instructionContent ?? "", "utf8").digest("hex");
+  if (digest !== row.contentHash || !row.instructionContent || row.instructionContent.length > 4000) throw new Error("Skill content failed the bounded integrity check.");
+  if (row.activationMode === "declarative" && (JSON.parse(row.permissions) as string[]).some(permission => permission !== "L0_READ")) throw new Error("Declarative skills may request only L0_READ.");
+  assertSkillStatusTransition(record.status, "prepared");
+  assertSkillStatusTransition("prepared", "isolated");
+  assertSkillStatusTransition("isolated", "validated");
+  const evidence = `catalog-static-v1:${digest.slice(0, 24)}`;
+  const updatedAt = new Date();
+  db.transaction(tx => {
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "validated", validationStatus: "passed", validationEvidence: evidence, updatedAt })
+      .where(and(eq(ryzeSkillRegistryRevisions.id, revisionId), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`))).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, row.skillId, row.revision, "validated", { evidence, contentHash: row.contentHash })).run();
+  });
+  return redactSkillRegistryRevision({ ...record, status: "validated", validationStatus: "passed", validationEvidence: evidence, updatedAt });
+}
+
+export async function approveSkillRegistryRevision(userId: number, revisionId: string, expectedContentHash: string) {
+  const { db, row, record } = await ownedSkillRegistryRow(userId, revisionId);
+  if (row.status !== "validated" || row.validationStatus !== "passed" || row.contentHash !== expectedContentHash) throw new Error("Approval must match the exact validated revision and content hash.");
+  const approvalId = `skill_approval_${nanoid(16)}`;
+  const approvalAt = new Date();
+  const approved: SkillRegistryRevision = { ...record, status: "approved", ownerApprovalId: approvalId, ownerApprovalAt: approvalAt, updatedAt: approvalAt };
+  assertSkillStatusTransition(record.status, "approved");
+  assertValidSkillRegistryRevision(approved);
+  db.transaction(tx => {
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "approved", ownerApprovalId: approvalId, ownerApprovalAt: approvalAt, updatedAt: approvalAt })
+      .where(and(eq(ryzeSkillRegistryRevisions.id, revisionId), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`))).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, row.skillId, row.revision, "approved", { approvalId, contentHash: row.contentHash })).run();
+  });
+  return redactSkillRegistryRevision(approved);
+}
+
+export async function activateSkillRegistryRevision(userId: number, revisionId: string, expectedContentHash: string) {
+  const { db, row, record } = await ownedSkillRegistryRow(userId, revisionId);
+  if (row.status !== "approved" || row.activationMode !== "declarative" || row.contentHash !== expectedContentHash) throw new Error("Only an exactly approved declarative revision can be activated; adapter-required entries remain unavailable.");
+  const previousActive = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    eq(ryzeSkillRegistryRevisions.skillId, row.skillId), eq(ryzeSkillRegistryRevisions.status, "active"),
+  )).limit(1);
+  assertSkillStatusTransition(record.status, "active");
+  const active: SkillRegistryRevision = { ...record, status: "active", updatedAt: new Date() };
+  assertImmutableApprovedFields(record, active);
+  assertValidSkillRegistryRevision(active);
+  db.transaction(tx => {
+    if (previousActive[0]) tx.update(ryzeSkillRegistryRevisions).set({ status: "monitored", updatedAt: new Date() }).where(and(
+      eq(ryzeSkillRegistryRevisions.id, previousActive[0].id), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    )).run();
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "active", updatedAt: active.updatedAt })
+      .where(and(eq(ryzeSkillRegistryRevisions.id, revisionId), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`))).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, row.skillId, row.revision, "activated", {
+      contentHash: row.contentHash, supersedesRevision: previousActive[0]?.revision ?? null,
+    })).run();
+  });
+  return redactSkillRegistryRevision(active);
+}
+
+export async function disableSkillRegistrySkill(userId: number, skillId: string) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    eq(ryzeSkillRegistryRevisions.skillId, skillId), eq(ryzeSkillRegistryRevisions.status, "active"),
+  )).limit(1);
+  if (!row) throw new Error("No active owner-scoped skill revision was found.");
+  const record = toSkillRegistryRevision(row);
+  assertSkillStatusTransition(record.status, "disabled");
+  const updatedAt = new Date();
+  db.transaction(tx => {
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "disabled", updatedAt }).where(and(
+      eq(ryzeSkillRegistryRevisions.id, row.id), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    )).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, row.skillId, row.revision, "disabled", { contentHash: row.contentHash })).run();
+  });
+  return redactSkillRegistryRevision({ ...record, status: "disabled", updatedAt });
+}
+
+export async function rollbackSkillRegistrySkill(userId: number, skillId: string, targetRevision: string) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    eq(ryzeSkillRegistryRevisions.skillId, skillId),
+  ));
+  const currentRow = rows.find(row => row.status === "active");
+  const targetRow = rows.find(row => row.revision === targetRevision);
+  const current = currentRow ? toSkillRegistryRevision(currentRow) : null;
+  const target = targetRow ? toSkillRegistryRevision(targetRow) : null;
+  if (!current) throw new Error("No active owner-scoped revision exists to roll back.");
+  if (!target) throw new Error("Rollback target does not exist.");
+  assertValidRollbackPointer(current, target);
+  assertSkillStatusTransition(current.status, "rolled_back");
+  if (target.status === "monitored") assertSkillStatusTransition(target.status, "active");
+  assertImmutableApprovedFields(current, current);
+  assertImmutableApprovedFields(target, target);
+  const updatedAt = new Date();
+  db.transaction(tx => {
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "rolled_back", updatedAt }).where(and(
+      eq(ryzeSkillRegistryRevisions.id, currentRow!.id), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    )).run();
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "active", updatedAt }).where(and(
+      eq(ryzeSkillRegistryRevisions.id, targetRow!.id), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    )).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, skillId, current.revision, "rollback", {
+      fromRevision: current.revision, toRevision: target.revision, targetContentHash: target.contentHash,
+    })).run();
+  });
+  return { fromRevision: current.revision, activeRevision: target.revision };
+}
+
+export async function listSkillRegistryEvents(userId: number, skillId: string) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeSkillRegistryEvents).where(and(
+    eq(ryzeSkillRegistryEvents.userId, userId), eq(ryzeSkillRegistryEvents.ownerScope, `owner:${userId}`), eq(ryzeSkillRegistryEvents.skillId, skillId),
+  )).orderBy(desc(ryzeSkillRegistryEvents.createdAt)).limit(100);
+  return rows.map(row => ({ ...row, detail: parseRegistryJson(row.detail, "event detail", {} as Record<string, unknown>) }));
+}
+
+export async function listActiveSkillGuidance(userId: number) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    eq(ryzeSkillRegistryRevisions.status, "active"), eq(ryzeSkillRegistryRevisions.activationMode, "declarative"),
+    eq(ryzeSkillRegistryRevisions.validationStatus, "passed"),
+  )).orderBy(desc(ryzeSkillRegistryRevisions.updatedAt)).limit(12);
+  return rows.filter(row => row.ownerApprovalId && row.ownerApprovalAt && row.permissions === JSON.stringify(["L0_READ"]) && row.instructionContent.length <= 4000)
+    .map(row => ({ skillId: row.skillId, name: row.name, description: row.description, instructionContent: row.instructionContent, contentHash: row.contentHash }));
 }
 
 export async function saveFileMetadata(userId: number, input: { taskId?: string; storageKey: string; originalName: string; mimeType: string; byteSize: number; category: string; source: "upload" | "generated"; telegramOrigin?: { chatId: string; senderId: string; messageId: string }; sourceFileId?: string; sourceContentHash?: string; generatorLabel?: string }) {

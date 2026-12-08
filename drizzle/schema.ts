@@ -233,6 +233,12 @@ export const ryzeSkillRegistryRevisions = sqliteTable("ryze_skill_registry_revis
   inputContract: text("inputContract").notNull().default("{}"),
   outputContract: text("outputContract").notNull().default("{}"),
   contentHash: text("contentHash").notNull(),
+  sourceCatalog: text("sourceCatalog", { enum: ["ecc", "public"] }),
+  sourceItemId: text("sourceItemId"),
+  sourceVersion: text("sourceVersion"),
+  sourceHash: text("sourceHash"),
+  activationMode: text("activationMode", { enum: ["declarative", "adapter_required", "catalog_only"] }).notNull().default("declarative"),
+  instructionContent: text("instructionContent").notNull().default(""),
   previousRevision: text("previousRevision"),
   validationStatus: text("validationStatus", { enum: ["not-run", "passed", "failed", "expired"] }).notNull().default("not-run"),
   validationEvidence: text("validationEvidence"),
@@ -242,6 +248,19 @@ export const ryzeSkillRegistryRevisions = sqliteTable("ryze_skill_registry_revis
   updatedAt: timestampMs("updatedAt"),
 }, (table) => [
   uniqueIndex("ryze_skill_registry_owner_skill_revision_uq").on(table.userId, table.skillId, table.revision),
+]);
+
+export const ryzeSkillRegistryEvents = sqliteTable("ryze_skill_registry_events", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  ownerScope: text("ownerScope").notNull(),
+  skillId: text("skillId").notNull(),
+  revision: text("revision").notNull(),
+  action: text("action", { enum: ["proposed", "validated", "approved", "activated", "disabled", "rollback"] }).notNull(),
+  detail: text("detail").notNull().default("{}"),
+  createdAt: timestampMs("createdAt"),
+}, (table) => [
+  index("ryze_skill_registry_events_owner_skill_idx").on(table.userId, table.ownerScope, table.skillId, table.createdAt),
 ]);
 
 export const ryzeCatalogAdapterProposals = sqliteTable("ryze_catalog_adapter_proposals", {

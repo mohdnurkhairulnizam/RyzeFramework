@@ -46,6 +46,7 @@ import { FILE_RETENTION_MS } from "../shared/fileRetention";
 import { browserVerificationHandoff, isOwnerResumeSignal } from "./ownerContinuation";
 import { ownerAuthorization } from "./ownerAuthorization";
 import { GitHubBrowserExecutorAdapter } from "./githubBrowserExecutor";
+import { handleOwnerSkillCatalogTelegramCommand, isSkillCatalogTelegramCommand } from "./skillCatalogTelegram";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ANALYSIS_BYTES = 64 * 1024;
@@ -640,6 +641,21 @@ export function registerWorkerRoutes(app: Express) {
     const eventKey = replyKeyFor(input.data.workerId, input.data.chatId, input.data.messageId, "inbound");
     if (await hasTelegramReplyRecord(userId, eventKey)) return void res.status(202).json({ accepted: true, duplicate: true, replyQueued: false });
     await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Authorized private-chat request accepted for bounded processing.", status: `queued:${eventKey}` });
+
+    if (input.data.source !== "timer" && isSkillCatalogTelegramCommand(input.data.text)) {
+      if (authorization.kind !== "owner") {
+        const queued = await queueTextReply(userId, replyInput, "Ryze: Catalog and skill-tree management commands are restricted to the permanent owner.", undefined, "skill-catalog-denied");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, command: "denied-owner-only" });
+      }
+      try {
+        const response = await handleOwnerSkillCatalogTelegramCommand(userId, input.data.text);
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${response}`, undefined, "skill-catalog-command");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, command: "skill-catalog" });
+      } catch {
+        const queued = await queueTextReply(userId, replyInput, "Ryze: The skill command was not completed. The owner-scoped SQLite state was left unchanged where validation failed.", undefined, "skill-catalog-error");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, command: "failed-safe" });
+      }
+    }
 
     const activeContinuation = await getActiveOwnerContinuation(userId, input.data.chatId, input.data.senderId);
     if (authorization.kind === "owner" && activeContinuation && isOwnerResumeSignal(input.data.text)) {

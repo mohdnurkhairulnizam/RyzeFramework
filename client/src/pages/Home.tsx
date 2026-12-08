@@ -1,6 +1,7 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import DashboardLayout from "@/components/DashboardLayout";
 import MemoryGovernancePanel from "@/components/MemoryGovernancePanel";
+import SkillCatalogPanel from "@/components/SkillCatalogPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,12 +54,13 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-type View = "workspace" | "memory" | "files" | "settings";
+type View = "workspace" | "memory" | "files" | "catalog" | "settings";
 
 const viewItems: { id: View; label: string; icon: typeof Activity }[] = [
   { id: "workspace", label: "Workspace", icon: Activity },
   { id: "memory", label: "Memory vault", icon: BrainCircuit },
   { id: "files", label: "File manifest", icon: FolderOpen },
+  { id: "catalog", label: "Skills & catalogs", icon: Sparkles },
   { id: "settings", label: "Settings", icon: Settings2 },
 ];
 
@@ -735,6 +737,7 @@ export default function Home() {
           deletingFile={deleteFile.isPending}
         />
       )}
+      {activeView === "catalog" && <SkillCatalogPanel />}
       {activeView === "settings" && (
             <SettingsView
           settings={settings}
