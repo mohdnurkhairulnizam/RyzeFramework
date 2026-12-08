@@ -44,8 +44,9 @@ describe("Telegram group-session migration compatibility", () => {
     expect(sqlite.pragma("index_list('ryze_sessions')")).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "ryze_sessions_telegram_group_uq", unique: 1, partial: 1 }),
     ]));
-    expect(sqlite.prepare("SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1")
-      .get()).toEqual({ created_at: journal.entries.find((entry) => entry.tag === "0021_telegram_group_sessions")!.when });
+    expect(sqlite.prepare("SELECT created_at FROM __drizzle_migrations WHERE created_at = ?")
+      .get(journal.entries.find((entry) => entry.tag === "0021_telegram_group_sessions")!.when))
+      .toEqual({ created_at: journal.entries.find((entry) => entry.tag === "0021_telegram_group_sessions")!.when });
   });
 
   it("adds the group-session column on fresh databases after preceding migrations create ryze_sessions", () => {

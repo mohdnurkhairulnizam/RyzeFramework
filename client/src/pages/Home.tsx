@@ -1537,18 +1537,18 @@ function TelegramSubadminManager({
   return (
     <div className="mt-4 rounded-xl border border-white/[0.07] bg-black/10 p-3">
       <div className="flex items-center justify-between gap-3"><span className="text-xs font-semibold text-slate-200">Sub-admins</span><Badge className="border border-violet-300/20 bg-violet-300/10 text-violet-200">{subadmins.length} active</Badge></div>
-      <p className="mt-2 text-[11px] leading-5 text-slate-500">Only the permanent owner can manage this list. Each person must use their own private Telegram chat, identified by numeric user ID. Their saved name is used when Ryze addresses them; each identity has an isolated session.</p>
+      <p className="mt-2 text-[11px] leading-5 text-slate-500">Only the permanent owner can manage this list. Add a positive numeric Telegram user ID or a Telegram @username. Numeric IDs are stable if a person changes their username. Each identity has an isolated private session.</p>
       <div className="mt-3 space-y-2">
         {subadmins.map(record => <TelegramSubadminEditor key={record.telegramUserId} record={record} save={save} remove={remove} />)}
         {!subadmins.length ? <p className="text-xs text-slate-500">No sub-admins have been added.</p> : null}
       </div>
       <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1.2fr_1fr_auto] sm:items-center">
-        <Input value={telegramUserId} inputMode="numeric" maxLength={32} onChange={event => setTelegramUserId(event.target.value.replace(/\D/g, ""))} placeholder="Numeric Telegram user ID" className="border-white/10 bg-black/20 text-slate-100" />
+        <Input value={telegramUserId} inputMode="text" autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={33} onChange={event => setTelegramUserId(event.target.value.trim().startsWith("@") ? `@${event.target.value.slice(1).replace(/[^A-Za-z0-9_]/g, "")}` : event.target.value.replace(/\D/g, ""))} placeholder="Numeric Telegram ID or @username" className="border-white/10 bg-black/20 text-slate-100" />
         <Input value={displayName} maxLength={80} onChange={event => setDisplayName(event.target.value)} placeholder="Name Ryze should use" className="border-white/10 bg-black/20 text-slate-100" />
         <select value={permission} onChange={event => setPermission(event.target.value as typeof permission)} aria-label="New sub-admin permission" className="h-10 rounded-md border border-white/10 bg-slate-950 px-3 text-sm text-slate-100">
           <option value="chat_only">Chat only</option><option value="assistant">Assistant</option><option value="operations">Operations</option>
         </select>
-        <Button onClick={() => { save({ telegramUserId, displayName, permission }); setTelegramUserId(""); setDisplayName(""); setPermission("chat_only"); }} disabled={!/^[1-9]\d{0,31}$/.test(telegramUserId) || !displayName.trim()} className="bg-violet-400/15 text-violet-100 hover:bg-violet-400/25"><Plus className="mr-2 size-4" />Add sub-admin</Button>
+        <Button onClick={() => { save({ telegramUserId, displayName, permission }); setTelegramUserId(""); setDisplayName(""); setPermission("chat_only"); }} disabled={!(/^[1-9]\d{0,31}$/.test(telegramUserId) || /^@[A-Za-z0-9_]{5,32}$/.test(telegramUserId)) || !displayName.trim()} className="bg-violet-400/15 text-violet-100 hover:bg-violet-400/25"><Plus className="mr-2 size-4" />Add sub-admin</Button>
       </div>
       <div className="mt-3 grid gap-2 text-[10px] leading-4 text-slate-500 sm:grid-cols-3">
         <p><strong className="text-slate-300">Chat only:</strong> chat only; no files, timers, status, or owner controls.</p>

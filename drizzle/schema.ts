@@ -445,7 +445,10 @@ export const ryzeTelegramSubadmins = sqliteTable("ryze_telegram_subadmins", {
 }, (table) => [
   uniqueIndex("ryze_telegram_subadmins_owner_tg_active_uq").on(table.userId, table.telegramUserId).where(sql`status = 'active'`),
   index("ryze_telegram_subadmins_owner_status_idx").on(table.userId, table.status, table.updatedAt),
-  check("ryze_telegram_subadmins_tg_id_check", sql`length(${table.telegramUserId}) BETWEEN 1 AND 32 AND substr(${table.telegramUserId}, 1, 1) BETWEEN '1' AND '9' AND ${table.telegramUserId} NOT GLOB '*[^0-9]*'`),
+  check("ryze_telegram_subadmins_tg_id_check", sql`(
+    (length(${table.telegramUserId}) BETWEEN 1 AND 32 AND substr(${table.telegramUserId}, 1, 1) BETWEEN '1' AND '9' AND ${table.telegramUserId} NOT GLOB '*[^0-9]*')
+    OR (length(${table.telegramUserId}) BETWEEN 6 AND 33 AND substr(${table.telegramUserId}, 1, 1) = '@' AND substr(${table.telegramUserId}, 2) NOT GLOB '*[^A-Za-z0-9_]*')
+  )`),
   check("ryze_telegram_subadmins_name_check", sql`length(trim(${table.displayName})) BETWEEN 1 AND 80`),
   check("ryze_telegram_subadmins_permission_check", sql`${table.permission} IN ('chat_only', 'assistant', 'operations')`),
   check("ryze_telegram_subadmins_status_check", sql`${table.status} IN ('active', 'removed')`),

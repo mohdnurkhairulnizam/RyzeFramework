@@ -339,16 +339,25 @@ export async function setTelegramAdminIdentity(userId: number, identity: string)
 
 export type TelegramSubadminPermission = "chat_only" | "assistant" | "operations";
 
+function normalizeTelegramSubadminIdentity(identity: string) {
+  const value = identity.trim();
+  if (/^[1-9]\d{0,31}$/.test(value)) return value;
+  if (/^@[A-Za-z0-9_]{5,32}$/.test(value)) return `@${value.slice(1).toLowerCase()}`;
+  throw new Error("Sub-admin identity must be a positive numeric Telegram user ID or a valid @username.");
+}
+
 export async function saveTelegramSubadmin(userId: number, input: { telegramUserId: string; displayName: string; permission: TelegramSubadminPermission }) {
   const db = await requireDb();
-  const telegramUserId = input.telegramUserId.trim();
+  const telegramUserId = normalizeTelegramSubadminIdentity(input.telegramUserId);
   const displayName = input.displayName.trim();
-  if (!/^[1-9]\d{0,31}$/.test(telegramUserId)) throw new Error("Sub-admin identity must be a positive numeric Telegram user ID.");
   if (!displayName || displayName.length > 80 || /[\u0000-\u001f\u007f]/.test(displayName)) throw new Error("Sub-admin name must contain 1–80 printable characters.");
   if (!["chat_only", "assistant", "operations"].includes(input.permission)) throw new Error("Sub-admin permission level is invalid.");
 
   const [access] = await db.select().from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
-  if (access?.adminTelegramUserId === telegramUserId) throw new Error("The permanent admin identity cannot also be a sub-admin.");
+  if ((/^\d/.test(telegramUserId) && access?.adminTelegramUserId === telegramUserId)
+      || (telegramUserId.startsWith("@") && access?.adminTelegramUsername === telegramUserId.slice(1))) {
+    throw new Error("The permanent admin identity cannot also be a sub-admin.");
+  }
   const [existing] = await db.select().from(ryzeTelegramSubadmins)
     .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.telegramUserId, telegramUserId), eq(ryzeTelegramSubadmins.status, "active"))).limit(1);
 
@@ -393,9 +402,12 @@ export async function saveTelegramSubadmin(userId: number, input: { telegramUser
 
 export async function removeTelegramSubadmin(userId: number, telegramUserId: string) {
   const db = await requireDb();
-  if (!/^[1-9]\d{0,31}$/.test(telegramUserId)) throw new Error("Sub-admin identity must be a positive numeric Telegram user ID.");
+  telegramUserId = normalizeTelegramSubadminIdentity(telegramUserId);
   const [access] = await db.select().from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
-  if (access?.adminTelegramUserId === telegramUserId) throw new Error("The permanent admin identity cannot be removed as a sub-admin.");
+  if ((/^\d/.test(telegramUserId) && access?.adminTelegramUserId === telegramUserId)
+      || (telegramUserId.startsWith("@") && access?.adminTelegramUsername === telegramUserId.slice(1))) {
+    throw new Error("The permanent admin identity cannot be removed as a sub-admin.");
+  }
   const [existing] = await db.select().from(ryzeTelegramSubadmins)
     .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.telegramUserId, telegramUserId), eq(ryzeTelegramSubadmins.status, "active"))).limit(1);
   if (!existing) throw new Error("Active sub-admin was not found.");
@@ -458,6 +470,7 @@ export type TelegramSenderAuthorization = {
   displayName: string;
   permission: "owner" | TelegramSubadminPermission;
   subadminId?: number;
+  subadminIdentity?: string;
   version?: number;
 };
 
@@ -475,8 +488,21 @@ export async function getTelegramSenderAuthorization(userId: number, telegramUse
   )).limit(1);
   if (subadmin) return {
     kind: "subadmin", telegramUserId, displayName: subadmin.displayName,
-    permission: subadmin.permission, subadminId: subadmin.id, version: subadmin.version,
+    permission: subadmin.permission, subadminId: subadmin.id, subadminIdentity: subadmin.telegramUserId, version: subadmin.version,
   };
+  const usernameIdentity = telegramUsername && /^[A-Za-z0-9_]{5,32}$/.test(telegramUsername.replace(/^@/, ""))
+    ? `@${telegramUsername.replace(/^@/, "").toLowerCase()}` : null;
+  if (usernameIdentity) {
+    const [usernameSubadmin] = await db.select().from(ryzeTelegramSubadmins).where(and(
+      eq(ryzeTelegramSubadmins.userId, userId),
+      eq(ryzeTelegramSubadmins.telegramUserId, usernameIdentity),
+      eq(ryzeTelegramSubadmins.status, "active"),
+    )).limit(1);
+    if (usernameSubadmin) return {
+      kind: "subadmin", telegramUserId, displayName: usernameSubadmin.displayName,
+      permission: usernameSubadmin.permission, subadminId: usernameSubadmin.id, subadminIdentity: usernameSubadmin.telegramUserId, version: usernameSubadmin.version,
+    };
+  }
   if (access?.temporaryTelegramUserId === telegramUserId && isTemporaryAuthorizationActive(access.temporaryExpiresAt)) {
     return { kind: "owner", telegramUserId, displayName: "Temporary owner-authorized sender", permission: "owner" };
   }
@@ -489,7 +515,7 @@ export async function ensureTelegramSubadminSession(userId: number, authorizatio
   const [membership] = await db.select().from(ryzeTelegramSubadmins).where(and(
     eq(ryzeTelegramSubadmins.id, authorization.subadminId),
     eq(ryzeTelegramSubadmins.userId, userId),
-    eq(ryzeTelegramSubadmins.telegramUserId, authorization.telegramUserId),
+    eq(ryzeTelegramSubadmins.telegramUserId, authorization.subadminIdentity ?? authorization.telegramUserId),
     eq(ryzeTelegramSubadmins.status, "active"),
     eq(ryzeTelegramSubadmins.version, authorization.version),
   )).limit(1);

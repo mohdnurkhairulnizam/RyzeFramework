@@ -57,7 +57,7 @@ The Telegram account must already be a member of any group where you want Ryze t
 
 ### Set the owner and sub-admin identities
 
-Set the permanent admin identity to the owner's numeric Telegram user ID or exact `@username`. Add sub-admins by numeric Telegram user ID and choose one role:
+Set the permanent admin identity to the owner's numeric Telegram user ID or exact `@username`. Add sub-admins by numeric Telegram user ID (recommended) or exact `@username`, then choose one role. Numeric IDs remain stable if a Telegram username changes.
 
 - **Chat only:** text chat; no file features, timers, or operations status.
 - **Assistant:** chat, same-chat private file features, and explicit timer commands.

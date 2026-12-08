@@ -832,13 +832,13 @@ export const ryzeRouter = router({
     .mutation(({ ctx, input }) => setTelegramAdminIdentity(ctx.user.id, input.identity)),
   saveTelegramSubadmin: protectedProcedure
     .input(z.object({
-      telegramUserId: z.string().trim().regex(/^[1-9]\d{0,31}$/),
+      telegramUserId: z.string().trim().regex(/^(?:[1-9]\d{0,31}|@[A-Za-z0-9_]{5,32})$/),
       displayName: z.string().trim().min(1).max(80).refine(value => !/[\u0000-\u001f\u007f]/.test(value)),
       permission: z.enum(["chat_only", "assistant", "operations"]),
     }))
     .mutation(({ ctx, input }) => saveTelegramSubadmin(ownerAuthorization(ctx.user.id, "dashboard").userId, input)),
   removeTelegramSubadmin: protectedProcedure
-    .input(z.object({ telegramUserId: z.string().trim().regex(/^\d{1,32}$/) }))
+    .input(z.object({ telegramUserId: z.string().trim().regex(/^(?:[1-9]\d{0,31}|@[A-Za-z0-9_]{5,32})$/) }))
     .mutation(({ ctx, input }) => removeTelegramSubadmin(ownerAuthorization(ctx.user.id, "dashboard").userId, input.telegramUserId)),
   setTelegramPermanentCode: protectedProcedure
     .input(z.object({ code: z.string().trim().min(6).max(128) }))

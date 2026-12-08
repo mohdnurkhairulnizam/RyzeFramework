@@ -94,6 +94,7 @@ describe("Telegram file transfer boundary", () => {
     await db.saveTelegramSubadmin(ownerId, { telegramUserId: "77777", displayName: "Chat Helper", permission: "chat_only" });
     await db.saveTelegramSubadmin(ownerId, { telegramUserId: "88888", displayName: "Assistant Ava", permission: "assistant" });
     await db.saveTelegramSubadmin(ownerId, { telegramUserId: "99999", displayName: "Ops Lee", permission: "operations" });
+    await db.saveTelegramSubadmin(ownerId, { telegramUserId: "@legacyhelper", displayName: "Legacy Helper", permission: "assistant" });
 
     const fileCount = (await db.listFiles(ownerId)).length;
     const deniedFile = await uploadFile({
@@ -102,9 +103,9 @@ describe("Telegram file transfer boundary", () => {
     expect(deniedFile.status).toBe(403);
     expect((await db.listFiles(ownerId)).length).toBe(fileCount);
 
-    const sendInbound = (senderId: string, text: string, messageId: string) => fetch(`${baseUrl}/api/worker/v1/inbound`, {
+    const sendInbound = (senderId: string, text: string, messageId: string, senderUsername?: string) => fetch(`${baseUrl}/api/worker/v1/inbound`, {
       method: "POST", headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ workerId: "primary", chatId: senderId, senderId, senderName: "Telegram name", text, messageId, isPrivate: true }),
+      body: JSON.stringify({ workerId: "primary", chatId: senderId, senderId, senderUsername, senderName: "Telegram name", text, messageId, isPrivate: true }),
     });
     const deniedMemory = await sendInbound("77777", "Please summarize my memory.", "9201");
     expect(await deniedMemory.json()).toMatchObject({ accepted: true, denied: "owner-context" });
@@ -126,6 +127,19 @@ describe("Telegram file transfer boundary", () => {
     const replyTexts = queuedReplies.filter(command => command.command === "send_message")
       .map(command => JSON.parse(command.payload ?? "{}") as { chatId?: string; text?: string });
     expect(replyTexts.some(command => command.chatId === "88888" && command.text?.startsWith("Ryze: Assistant Ava,"))).toBe(true);
+
+    const legacyPrivate = await sendInbound("61616", "Hello from the legacy username account", "9211", "LEGACYHELPER");
+    expect(await legacyPrivate.json()).toMatchObject({ accepted: true, replyQueued: true });
+    const legacyGroup = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", chatId: "-1006161616161", senderId: "61616", senderUsername: "legacyhelper", senderName: "Legacy Helper", text: "@Ryze Hello from the group", messageId: "9212", isPrivate: false, isGroup: true, isAddressed: true }),
+    });
+    expect(await legacyGroup.json()).toMatchObject({ accepted: true, replyQueued: true });
+    const legacyReplies = (await db.listWorkerCommands(ownerId, "primary", 0))
+      .filter(command => command.command === "send_message")
+      .map(command => JSON.parse(command.payload ?? "{}") as { chatId?: string; text?: string });
+    expect(legacyReplies.some(command => command.chatId === "61616" && command.text?.startsWith("Ryze: Legacy Helper,"))).toBe(true);
+    expect(legacyReplies.some(command => command.chatId === "-1006161616161" && command.text?.startsWith("Ryze: Legacy Helper,"))).toBe(true);
 
     const statusReply = await sendInbound("99999", "/status", "9204");
     expect(await statusReply.json()).toMatchObject({ accepted: true, status: "online" });
