@@ -55,7 +55,7 @@ class WorkerSafetyTests(unittest.TestCase):
         self.assertIn('PRIVATE_CHAT_REQUIRED', source)
         self.assertIn('FILE_ORIGIN_VALIDATION_FAILED', source)
         self.assertIn('automationPaused', source)
-        self.assertIn('ignored-unapproved-group', source)
+        self.assertNotIn('ignored-unapproved-group', source)
         self.assertIn('ignored-not-addressed', source)
         self.assertIn('group-file-private-only', source)
 

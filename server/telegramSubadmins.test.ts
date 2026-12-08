@@ -77,37 +77,14 @@ describe("owner-managed Telegram sub-admins", () => {
   });
 });
 
-describe("owner-managed Telegram groups", () => {
-  it("accepts signed non-zero group IDs and keeps policies owner-scoped", async () => {
-    await expect(db.saveTelegramGroup(ownerId, { chatId: "0", title: "Invalid", enabled: true })).rejects.toThrow(/signed negative/);
-    await expect(db.saveTelegramGroup(ownerId, { chatId: "100123", title: "Unsigned", enabled: true })).rejects.toThrow(/signed negative/);
-    await expect(db.saveTelegramGroup(ownerId, { chatId: "-", title: "Invalid", enabled: true })).rejects.toThrow(/signed negative/);
-    await expect(db.saveTelegramGroup(ownerId, { chatId: "-1001234567890", title: "Approved group", enabled: true })).resolves.toBeTruthy();
-    await db.saveTelegramGroup(otherOwnerId, { chatId: "-1001234567890", title: "Other owner group", enabled: true });
-    expect((await db.getEnabledTelegramGroup(ownerId, "-1001234567890"))?.title).toBe("Approved group");
-    expect((await db.getEnabledTelegramGroup(otherOwnerId, "-1001234567890"))?.title).toBe("Other owner group");
-    expect(await db.getEnabledTelegramGroup(ownerId, "-1001234567891")).toBeNull();
-  });
-
-  it("fails closed when a group is disabled or removed", async () => {
-    await db.saveTelegramGroup(ownerId, { chatId: "-1001234567892", title: "Toggle group", enabled: false });
-    expect(await db.getEnabledTelegramGroup(ownerId, "-1001234567892")).toBeNull();
-    await db.saveTelegramGroup(ownerId, { chatId: "-1001234567892", title: "Toggle group", enabled: true, requireMention: false });
-    expect((await db.getEnabledTelegramGroup(ownerId, "-1001234567892"))?.requireMention).toBe(false);
-    await db.removeTelegramGroup(ownerId, "-1001234567892");
-    expect(await db.getEnabledTelegramGroup(ownerId, "-1001234567892")).toBeNull();
-  });
-
-  it("reuses one shared session per approved group without selecting it as private owner context", async () => {
-    await db.saveTelegramGroup(ownerId, { chatId: "-1001234567893", title: "Shared session A", enabled: true });
-    await db.saveTelegramGroup(ownerId, { chatId: "-1001234567894", title: "Shared session B", enabled: true });
+describe("Telegram group sessions", () => {
+  it("reuses one isolated session per valid group without requiring an allowlist entry", async () => {
     const first = await db.ensureTelegramGroupSession(ownerId, "-1001234567893");
     const reused = await db.ensureTelegramGroupSession(ownerId, "-1001234567893");
     const separate = await db.ensureTelegramGroupSession(ownerId, "-1001234567894");
     expect(reused.id).toBe(first.id);
     expect(separate.id).not.toBe(first.id);
-    await db.saveTelegramGroup(ownerId, { chatId: "-1001234567895", title: "Disabled session", enabled: false });
-    await expect(db.ensureTelegramGroupSession(ownerId, "-1001234567895")).rejects.toThrow(/owner-approved/);
+    await expect(db.ensureTelegramGroupSession(ownerId, "1001234567895")).rejects.toThrow(/negative Telegram group/);
     const privateSession = await db.ensureSession(ownerId, first.id);
     expect(privateSession.id).not.toBe(first.id);
     expect(privateSession.telegramGroupChatId).toBeFalsy();

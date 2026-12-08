@@ -254,10 +254,9 @@ describe("Telegram file transfer boundary", () => {
     expect(await explicitlyNonPrivate.json()).toMatchObject({ accepted: false, ignored: true });
   });
 
-  it("accepts only addressed messages from an owner-approved group and keeps private capabilities isolated", async () => {
+  it("accepts mentioned admin and sub-admin messages from any group while keeping private capabilities isolated", async () => {
     const endpoint = `${baseUrl}/api/worker/v1/inbound`;
     const groupId = "-1001234567890";
-    await db.saveTelegramGroup(ownerId, { chatId: groupId, title: "Ryze Test Group", enabled: true, requireMention: true });
     const sendGroup = (text: string, messageId: string, overrides: Record<string, unknown> = {}) => fetch(endpoint, {
       method: "POST", headers: { ...auth, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -265,12 +264,6 @@ describe("Telegram file transfer boundary", () => {
         isPrivate: false, isGroup: true, chatTitle: "Ryze Test Group", isAddressed: false, ...overrides,
       }),
     });
-
-    const unapproved = await fetch(endpoint, {
-      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ workerId: "primary", chatId: "-1009999999999", senderId: "12345", text: "@Ryze hello", messageId: "9300", isPrivate: false, isGroup: true, isAddressed: true }),
-    });
-    expect(await unapproved.json()).toMatchObject({ accepted: false, ignored: true });
 
     const unaddressed = await sendGroup("hello everyone", "9301");
     expect(await unaddressed.json()).toMatchObject({ accepted: false, ignored: true });
@@ -289,6 +282,16 @@ describe("Telegram file transfer boundary", () => {
       .filter(command => command.command === "send_message")
       .map(command => JSON.parse(command.payload ?? "{}") as { chatId?: string });
     expect(groupReplies.some(reply => reply.chatId === groupId)).toBe(true);
+
+    await db.saveTelegramSubadmin(ownerId, { telegramUserId: "77777", displayName: "Group Assistant", permission: "assistant" });
+    const subadminMention = await sendGroup("@Ryze check this group", "9307", {
+      chatId: "-1009999999999", senderId: "77777", isAddressed: true,
+    });
+    expect(await subadminMention.json()).toMatchObject({ accepted: true, replyQueued: true });
+    const unauthorizedMention = await sendGroup("@Ryze hello", "9308", {
+      chatId: "-1008888888888", senderId: "33333", isAddressed: true,
+    });
+    expect(await unauthorizedMention.json()).toMatchObject({ accepted: false, ignored: true });
 
     await db.setTelegramPermanentCode(ownerId, "GROUP-RECOVERY-TEST");
     const recovery = await sendGroup("GROUP-RECOVERY-TEST", "9303", { isAddressed: true });
@@ -313,7 +316,7 @@ describe("Telegram file transfer boundary", () => {
     } finally {
       vi.stubGlobal("fetch", realFetch);
     }
-    const timerDelivery = await sendGroup("Timer follow-up from the approved group", "9306", {
+    const timerDelivery = await sendGroup("Timer follow-up from the addressed group", "9306", {
       isAddressed: false, source: "timer", timerId: "abcdef0123456789",
     });
     expect(await timerDelivery.json()).toMatchObject({ accepted: true, replyQueued: true });
