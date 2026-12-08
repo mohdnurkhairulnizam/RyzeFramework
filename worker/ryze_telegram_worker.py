@@ -220,7 +220,7 @@ class RuntimeApi:
             "automationPaused": paused,
         })
 
-    def inbound(self, *, chat_id: str, sender_id: str, sender_username: str, sender_name: str, text: str, message_id: str, is_private: bool, file_id: str | None = None) -> dict[str, Any]:
+    def inbound(self, *, chat_id: str, sender_id: str, sender_username: str, sender_name: str, text: str, message_id: str, is_private: bool, is_group: bool = False, chat_title: str = "", is_addressed: bool = False, file_id: str | None = None) -> dict[str, Any]:
         payload = {
             "workerId": self.config.worker_id,
             "chatId": chat_id[:120],
@@ -230,6 +230,9 @@ class RuntimeApi:
             "text": text[:5000],
             "messageId": message_id[:120],
             "isPrivate": is_private,
+            "isGroup": is_group,
+            "chatTitle": chat_title[:160],
+            "isAddressed": is_addressed,
         }
         if file_id is not None:
             payload["fileId"] = file_id
@@ -391,11 +394,14 @@ class Worker:
             await client.connect()
             if not await client.is_user_authorized():
                 raise RuntimeError("Telegram session is not authorized; run worker.py login")
+            me = await client.get_me()
 
             @client.on(events.NewMessage(incoming=True))
             async def incoming(event: Any) -> None:
                 chat_id = str(event.chat_id)
-                if self.paused or not bool(getattr(event, "is_private", False)):
+                is_private = bool(getattr(event, "is_private", False))
+                is_group = bool(getattr(event, "is_group", False))
+                if self.paused or not (is_private or is_group):
                     return
                 sender = await event.get_sender()
                 sender_id = str(getattr(sender, "id", "unknown"))
@@ -403,9 +409,27 @@ class Worker:
                 sender_name = str(getattr(sender, "first_name", "") or "")[:160]
                 message_id = str(event.id)
                 text = str(getattr(event, "raw_text", "") or "").strip()
+                chat = await event.get_chat()
+                chat_title = str(getattr(chat, "title", "") or getattr(chat, "username", "") or "Telegram group")[:160]
+                is_addressed = is_private
+                if is_group:
+                    mentioned = bool(getattr(event.message, "mentioned", False))
+                    replied_to_me = False
+                    if getattr(event.message, "reply_to_msg_id", None):
+                        try:
+                            replied = await event.get_reply_message()
+                            replied_to_me = str(getattr(replied, "sender_id", "")) == str(getattr(me, "id", ""))
+                        except Exception:
+                            replied_to_me = False
+                    is_addressed = mentioned or replied_to_me
+                    if not is_addressed:
+                        return
                 try:
                     telegram_file = getattr(event.message, "file", None)
                     if telegram_file:
+                        if is_group:
+                            LOGGER.info("group Telegram file ignored; group file intake is private-chat-only")
+                            return
                         original_name = str(getattr(telegram_file, "name", "") or "")
                         mime_type = infer_file_mime(original_name, getattr(telegram_file, "mime_type", None))
                         size = int(getattr(telegram_file, "size", 0) or 0)
@@ -455,10 +479,13 @@ class Worker:
                         sender_name=sender_name,
                         text=text,
                         message_id=message_id,
-                        is_private=True,
+                        is_private=is_private,
+                        is_group=is_group,
+                        chat_title=chat_title,
+                        is_addressed=is_addressed,
                     )
                 except Exception as exc:
-                    LOGGER.warning("private Telegram inbound forwarding failed: %s", str(exc).replace("\r", " ").replace("\n", " ")[:200])
+                    LOGGER.warning("Telegram inbound forwarding failed: %s", str(exc).replace("\r", " ").replace("\n", " ")[:200])
 
             await asyncio.gather(self.heartbeat_loop(), self.command_loop(client), client.run_until_disconnected())
 

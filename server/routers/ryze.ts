@@ -15,8 +15,10 @@ import {
   issueTelegramSecretCode,
   queueWorkerCommand,
   removeTelegramAccount,
+  removeTelegramGroup,
   removeTelegramSubadmin,
   saveTelegramAccount,
+  saveTelegramGroup,
   saveTelegramSubadmin,
   setTelegramAdminIdentity,
   setTelegramPermanentCode,
@@ -840,6 +842,12 @@ export const ryzeRouter = router({
   removeTelegramSubadmin: protectedProcedure
     .input(z.object({ telegramUserId: z.string().trim().regex(/^\d{1,32}$/) }))
     .mutation(({ ctx, input }) => removeTelegramSubadmin(ownerAuthorization(ctx.user.id, "dashboard").userId, input.telegramUserId)),
+  saveTelegramGroup: protectedProcedure
+    .input(z.object({ chatId: z.string().trim().regex(/^-?\d{1,32}$/), title: z.string().trim().min(1).max(160), enabled: z.boolean(), requireMention: z.boolean().default(true) }))
+    .mutation(({ ctx, input }) => saveTelegramGroup(ownerAuthorization(ctx.user.id, "dashboard").userId, input)),
+  removeTelegramGroup: protectedProcedure
+    .input(z.object({ chatId: z.string().trim().regex(/^-?\d{1,32}$/) }))
+    .mutation(({ ctx, input }) => removeTelegramGroup(ownerAuthorization(ctx.user.id, "dashboard").userId, input.chatId)),
   setTelegramPermanentCode: protectedProcedure
     .input(z.object({ code: z.string().trim().min(6).max(128) }))
     .mutation(({ ctx, input }) => setTelegramPermanentCode(ctx.user.id, input.code)),

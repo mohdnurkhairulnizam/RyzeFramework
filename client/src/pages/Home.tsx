@@ -315,6 +315,14 @@ export default function Home() {
     onSuccess: async () => { await telegramControl.refetch(); toast.success("Sub-admin removed. Access is revoked immediately; the audit history is retained."); },
     onError: error => toast.error(error.message),
   });
+  const saveTelegramGroup = trpc.ryze.saveTelegramGroup.useMutation({
+    onSuccess: async () => { await telegramControl.refetch(); toast.success("Telegram group policy saved. Only addressed messages from this approved group can reach Ryze."); },
+    onError: error => toast.error(error.message),
+  });
+  const removeTelegramGroup = trpc.ryze.removeTelegramGroup.useMutation({
+    onSuccess: async () => { await telegramControl.refetch(); toast.success("Telegram group policy removed; future group messages will be ignored."); },
+    onError: error => toast.error(error.message),
+  });
   const setTelegramPermanentCode = trpc.ryze.setTelegramPermanentCode.useMutation({
     onSuccess: () => { void telegramControl.refetch(); toast.success("Permanent Telegram recovery code saved as a hash."); },
     onError: error => toast.error(error.message),
@@ -795,6 +803,8 @@ export default function Home() {
           setTelegramAdmin={identity => setTelegramAdmin.mutate({ identity })}
           saveTelegramSubadmin={input => saveTelegramSubadmin.mutate(input)}
           removeTelegramSubadmin={input => removeTelegramSubadmin.mutate(input)}
+          saveTelegramGroup={input => saveTelegramGroup.mutate(input)}
+          removeTelegramGroup={input => removeTelegramGroup.mutate(input)}
           setTelegramPermanentCode={code => setTelegramPermanentCode.mutate({ code })}
           issueTelegramCode={() => issueTelegramCode.mutate()}
           telegramCode={telegramCode}
@@ -1567,6 +1577,8 @@ function TelegramSettingsCard({
   setAdmin,
   saveSubadmin,
   removeSubadmin,
+  saveGroup,
+  removeGroup,
   setPermanentCode,
   issueCode,
   telegramCode,
@@ -1586,6 +1598,8 @@ function TelegramSettingsCard({
   setAdmin: (telegramUserId: string) => void;
   saveSubadmin: (input: { telegramUserId: string; displayName: string; permission: "chat_only" | "assistant" | "operations" }) => void;
   removeSubadmin: (input: { telegramUserId: string }) => void;
+  saveGroup: (input: { chatId: string; title: string; enabled: boolean; requireMention: boolean }) => void;
+  removeGroup: (input: { chatId: string }) => void;
   setPermanentCode: (code: string) => void;
   issueCode: () => void;
   telegramCode: { code: string; expiresAt: string } | null;
@@ -1607,6 +1621,9 @@ function TelegramSettingsCard({
   const [apiHash, setApiHash] = useState("");
   const [phone, setPhone] = useState("");
   const [loginValue, setLoginValue] = useState("");
+  const [groupChatId, setGroupChatId] = useState("");
+  const [groupTitle, setGroupTitle] = useState("");
+  const [groupRequireMention, setGroupRequireMention] = useState(true);
   useEffect(() => {
     setLabel(control?.account?.label ?? "");
     setPhoneMasked(control?.account?.phoneMasked ?? "");
@@ -1626,7 +1643,7 @@ function TelegramSettingsCard({
           <Input type="password" value={apiHash} onChange={event => setApiHash(event.target.value)} placeholder="Telegram API hash" className="border-white/10 bg-black/20 text-slate-100" />
           <Input value={phone} onChange={event => setPhone(event.target.value)} placeholder="Phone number, e.g. +60123456789" className="border-white/10 bg-black/20 text-slate-100" />
         </div>
-        <p className="mt-2 text-[11px] leading-5 text-slate-500">Ryze authorizes the permanent admin identity below and owner-approved sub-admin IDs. Other private-chat senders are ignored unless they send the exact recovery code, which grants one-hour temporary access. Sub-admins cannot use recovery codes to gain owner access. Group messages are currently ignored.</p>
+        <p className="mt-2 text-[11px] leading-5 text-slate-500">Ryze authorizes the permanent admin identity below and owner-approved sub-admin IDs. Other private-chat senders are ignored unless they send the exact recovery code, which grants one-hour temporary access. Sub-admins cannot use recovery codes to gain owner access. Groups are opt-in, allowlisted, and mention/reply-gated.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button disabled={!apiId || !apiHash || !phone} onClick={() => configureBridge({ apiId, apiHash, phone })} className="bg-violet-400/15 text-violet-100 hover:bg-violet-400/25">Prepare Telegram</Button>
           <Button disabled={!bridge?.configured || bridge?.processRunning} onClick={startLogin} className="bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25">Start login</Button>
@@ -1651,6 +1668,17 @@ function TelegramSettingsCard({
         <TelegramSubadminManager subadmins={control?.subadmins ?? []} save={saveSubadmin} remove={removeSubadmin} />
         <div className="mt-3 flex gap-2"><Input type="password" value={permanentCode} onChange={event => setPermanentCodeValue(event.target.value)} placeholder="Permanent recovery code (6+ characters)" className="border-white/10 bg-black/20 text-slate-100" /><Button disabled={permanentCode.length < 6} onClick={() => { setPermanentCode(permanentCode); setPermanentCodeValue(""); }} className="bg-amber-400/15 text-amber-100 hover:bg-amber-400/25">Save recovery code</Button></div>
         <p className="mt-2 text-[11px] leading-5 text-slate-500">Store this code privately. To use it from Telegram, send only the exact code. Ryze stores only a hash and never writes the code to logs.</p>
+      </div>
+      <div className="mt-4 rounded-xl border border-emerald-300/15 bg-emerald-300/[0.035] p-3">
+        <div className="flex items-center justify-between gap-3"><span className="text-xs font-semibold text-slate-200">Approved Telegram groups</span><Badge className="border border-emerald-300/20 bg-emerald-300/10 text-emerald-200">opt-in only</Badge></div>
+        <p className="mt-2 text-[11px] leading-5 text-slate-500">Add the signed Telegram chat ID (usually a negative `-100…` supergroup ID). Group members still need an authorized sender identity. Files, recovery codes, timers, owner memory, continuation, and catalog administration remain private-chat-only.</p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+          <Input value={groupChatId} onChange={event => setGroupChatId(event.target.value.replace(/[^\d-]/g, ""))} placeholder="Group chat ID, e.g. -1001234567890" className="border-white/10 bg-black/20 text-slate-100" />
+          <Input value={groupTitle} maxLength={160} onChange={event => setGroupTitle(event.target.value)} placeholder="Group title" className="border-white/10 bg-black/20 text-slate-100" />
+          <Button disabled={!/^-?\d{1,32}$/.test(groupChatId) || groupChatId === "0" || !groupTitle.trim()} onClick={() => { saveGroup({ chatId: groupChatId, title: groupTitle, enabled: true, requireMention: groupRequireMention }); setGroupChatId(""); setGroupTitle(""); }} className="bg-emerald-400/15 text-emerald-100 hover:bg-emerald-400/25"><Plus className="mr-2 size-4" />Enable group</Button>
+        </div>
+        <label className="mt-3 flex items-center gap-2 text-[11px] text-slate-300"><input type="checkbox" checked={groupRequireMention} onChange={event => setGroupRequireMention(event.target.checked)} /> Require `@Ryze` mention or a reply to Ryze (recommended)</label>
+        <div className="mt-3 space-y-2">{(control?.groups ?? []).map((group: any) => <div key={group.chatId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/15 px-3 py-2 text-[11px] text-slate-300"><span><strong className="text-slate-100">{group.title}</strong> · <span className="font-mono">{group.chatId}</span> · {group.enabled ? "enabled" : "disabled"} · {group.requireMention ? "addressed only" : "all authorized text"}</span><div className="flex gap-2"><Button variant="outline" onClick={() => saveGroup({ chatId: group.chatId, title: group.title, enabled: !group.enabled, requireMention: group.requireMention })} className="h-8 border-white/10 px-2 text-[10px]">{group.enabled ? "Disable" : "Enable"}</Button><Button variant="outline" onClick={() => removeGroup({ chatId: group.chatId })} className="h-8 border-rose-300/20 px-2 text-[10px] text-rose-200">Remove</Button></div></div>)}</div>
       </div>
       <div className="mt-4 flex flex-wrap gap-2"><Button onClick={issueCode} className="bg-violet-400/15 text-violet-100 hover:bg-violet-400/25">Generate one-time code</Button><Button variant="outline" disabled={!control?.account} onClick={removeAccount} className="border-rose-300/20 text-rose-200 hover:bg-rose-300/10"><Trash2 className="mr-2 size-4" />Remove account</Button></div>
       {telegramCode ? <div className="mt-3 rounded-xl border border-violet-300/20 bg-violet-300/[0.07] p-3"><p className="text-[11px] text-violet-100">Use this code only from the specific Telegram sender you want to authorize:</p><p className="mt-2 select-all font-mono text-lg font-bold tracking-wider text-white">{telegramCode.code}</p><p className="mt-1 text-[11px] text-violet-200">Expires {formatDate(telegramCode.expiresAt)}. It is shown only in this local dashboard.</p></div> : null}
@@ -1797,6 +1825,8 @@ function SettingsView({
   setTelegramAdmin,
   saveTelegramSubadmin,
   removeTelegramSubadmin,
+  saveTelegramGroup,
+  removeTelegramGroup,
   setTelegramPermanentCode,
   issueTelegramCode,
   telegramCode,
@@ -1877,6 +1907,8 @@ function SettingsView({
   setTelegramAdmin: (telegramUserId: string) => void;
   saveTelegramSubadmin: (input: { telegramUserId: string; displayName: string; permission: "chat_only" | "assistant" | "operations" }) => void;
   removeTelegramSubadmin: (input: { telegramUserId: string }) => void;
+  saveTelegramGroup: (input: { chatId: string; title: string; enabled: boolean; requireMention: boolean }) => void;
+  removeTelegramGroup: (input: { chatId: string }) => void;
   setTelegramPermanentCode: (code: string) => void;
   issueTelegramCode: () => void;
   telegramCode: { code: string; expiresAt: string } | null;
@@ -2106,6 +2138,8 @@ function SettingsView({
               setAdmin={setTelegramAdmin}
               saveSubadmin={saveTelegramSubadmin}
               removeSubadmin={removeTelegramSubadmin}
+              saveGroup={saveTelegramGroup}
+              removeGroup={removeTelegramGroup}
               setPermanentCode={setTelegramPermanentCode}
               issueCode={issueTelegramCode}
               telegramCode={telegramCode}

@@ -76,3 +76,25 @@ describe("owner-managed Telegram sub-admins", () => {
     expect(control.subadmins.filter(item => item.telegramUserId === "55555")).toHaveLength(1);
   });
 });
+
+describe("owner-managed Telegram groups", () => {
+  it("accepts signed non-zero group IDs and keeps policies owner-scoped", async () => {
+    await expect(db.saveTelegramGroup(ownerId, { chatId: "0", title: "Invalid", enabled: true })).rejects.toThrow(/signed negative/);
+    await expect(db.saveTelegramGroup(ownerId, { chatId: "100123", title: "Unsigned", enabled: true })).rejects.toThrow(/signed negative/);
+    await expect(db.saveTelegramGroup(ownerId, { chatId: "-", title: "Invalid", enabled: true })).rejects.toThrow(/signed negative/);
+    await expect(db.saveTelegramGroup(ownerId, { chatId: "-1001234567890", title: "Approved group", enabled: true })).resolves.toBeTruthy();
+    await db.saveTelegramGroup(otherOwnerId, { chatId: "-1001234567890", title: "Other owner group", enabled: true });
+    expect((await db.getEnabledTelegramGroup(ownerId, "-1001234567890"))?.title).toBe("Approved group");
+    expect((await db.getEnabledTelegramGroup(otherOwnerId, "-1001234567890"))?.title).toBe("Other owner group");
+    expect(await db.getEnabledTelegramGroup(ownerId, "-1001234567891")).toBeNull();
+  });
+
+  it("fails closed when a group is disabled or removed", async () => {
+    await db.saveTelegramGroup(ownerId, { chatId: "-1001234567892", title: "Toggle group", enabled: false });
+    expect(await db.getEnabledTelegramGroup(ownerId, "-1001234567892")).toBeNull();
+    await db.saveTelegramGroup(ownerId, { chatId: "-1001234567892", title: "Toggle group", enabled: true, requireMention: false });
+    expect((await db.getEnabledTelegramGroup(ownerId, "-1001234567892"))?.requireMention).toBe(false);
+    await db.removeTelegramGroup(ownerId, "-1001234567892");
+    expect(await db.getEnabledTelegramGroup(ownerId, "-1001234567892")).toBeNull();
+  });
+});

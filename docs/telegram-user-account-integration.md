@@ -16,9 +16,9 @@ RyzeFramework dashboard / execution engine
 
 The local worker is the only component that may access Telegram API credentials and Telethon `.session` files. The hosted dashboard receives sanitized health and activity data, not Telegram secrets or raw Telegram objects.
 
-The worker forwards private-chat text and file metadata for sender authorization by Ryze. Groups are not supported: the worker ignores non-private chats and the server independently requires `chatId === senderId`. In a private chat, the permanent admin is allowed, a sender that supplies the exact recovery code is allowed for one hour, and every other sender is ignored. The recovery flow accepts the exact permanent or temporary code as the entire Telegram message; it does not require a command prefix. Raw recovery codes are never written to logs or forwarded into task prompts.
+The worker forwards private-chat text and file metadata for sender authorization by Ryze. It can also forward text from a group only after the owner adds that exact signed Telegram group chat ID in the local dashboard and enables its policy. Group messages are mention/reply-gated by default: the connected Ryze Telegram account must be mentioned or the message must reply to a message sent by that account. Sender authorization still applies inside the group; an approved group does not authorize every member. In a private chat, the permanent admin is allowed, a sender that supplies the exact recovery code is allowed for one hour, and every other sender is ignored. Recovery codes are never accepted in groups.
 
-There is no group support or group-member allowlist. Only authorized private chats are processed, with chat identity bound to the sender identity.
+Group context is isolated to the originating approved group. Files, recovery codes, owner-private memory and teaching, continuation/resume, timers, catalog administration, and sensitive operations remain private-chat-only. Replies are bound to the exact originating approved chat; broadcasts and proactive group messages are not enabled.
 
 ## Login flow
 
@@ -76,4 +76,4 @@ The dashboard private backup and Windows ZIP backup now include the Telegram wor
 
 ## Autonomous same-chat replies
 
-The current implementation removes manual per-message approval for the already-authorized bounded scope. After an authorized private-chat message creates a Ryze task, the server may queue text only to its exact originating chat. An explicitly requested file send must be bound to the file's originating authorized private chat. The worker and server validate identifiers, content hashes and Telegram acknowledgement fields, check pause/online state, and avoid replaying completed or uncertain sends. Unauthorized senders, groups, different chats, broadcasts, proactive messages, and unrelated automation remain outside this capability.
+The current implementation removes manual per-message approval for the already-authorized bounded scope. After an authorized private-chat or approved addressed-group message creates a Ryze task, the server may queue text only to its exact originating chat. An explicitly requested file send remains bound to the originating authorized private chat. The worker and server validate identifiers, content hashes and Telegram acknowledgement fields, check pause/online state, and avoid replaying completed or uncertain sends. Unauthorized senders, unapproved groups, unaddressed group messages, broadcasts, proactive messages, and unrelated automation remain outside this capability.

@@ -141,6 +141,13 @@
       "when": 1796721466385,
       "tag": "0019_skill_catalog_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796725066385,
+      "tag": "0020_governed_telegram_groups",
+      "breakpoints": true
     }
   ]
 }

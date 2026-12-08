@@ -254,6 +254,49 @@ describe("Telegram file transfer boundary", () => {
     expect(await explicitlyNonPrivate.json()).toMatchObject({ accepted: false, ignored: true });
   });
 
+  it("accepts only addressed messages from an owner-approved group and keeps private capabilities isolated", async () => {
+    const endpoint = `${baseUrl}/api/worker/v1/inbound`;
+    const groupId = "-1001234567890";
+    await db.saveTelegramGroup(ownerId, { chatId: groupId, title: "Ryze Test Group", enabled: true, requireMention: true });
+    const sendGroup = (text: string, messageId: string, overrides: Record<string, unknown> = {}) => fetch(endpoint, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: groupId, senderId: "12345", senderName: "Owner", text, messageId,
+        isPrivate: false, isGroup: true, chatTitle: "Ryze Test Group", isAddressed: false, ...overrides,
+      }),
+    });
+
+    const unapproved = await fetch(endpoint, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", chatId: "-1009999999999", senderId: "12345", text: "@Ryze hello", messageId: "9300", isPrivate: false, isGroup: true, isAddressed: true }),
+    });
+    expect(await unapproved.json()).toMatchObject({ accepted: false, ignored: true });
+
+    const unaddressed = await sendGroup("hello everyone", "9301");
+    expect(await unaddressed.json()).toMatchObject({ accepted: false, ignored: true });
+
+    vi.mocked(ryzeRouter.runOpenCodeChat).mockClear();
+    const addressed = await sendGroup("@Ryze give me a bounded status update", "9302", { isAddressed: true });
+    expect(addressed.status).toBe(202);
+    expect(await addressed.json()).toMatchObject({ accepted: true, replyQueued: true });
+    const groupTask = (await db.getDashboard(ownerId)).tasks.find(task => task.prompt.includes("bounded status update"));
+    expect(groupTask).toBeTruthy();
+    const groupReplies = (await db.listWorkerCommands(ownerId, "primary", 0))
+      .filter(command => command.command === "send_message")
+      .map(command => JSON.parse(command.payload ?? "{}") as { chatId?: string });
+    expect(groupReplies.some(reply => reply.chatId === groupId)).toBe(true);
+
+    await db.setTelegramPermanentCode(ownerId, "GROUP-RECOVERY-TEST");
+    const recovery = await sendGroup("GROUP-RECOVERY-TEST", "9303", { isAddressed: true });
+    expect(await recovery.json()).toMatchObject({ accepted: true, denied: "group-recovery-code" });
+    expect(vi.mocked(ryzeRouter.runOpenCodeChat).mock.calls.some(call => call[2].prompt.includes("GROUP-RECOVERY-TEST"))).toBe(false);
+
+    const groupFile = await sendGroup("@Ryze summarize this file", "9304", { isAddressed: true, fileId: "file_12345678901234" });
+    expect(await groupFile.json()).toMatchObject({ accepted: true, denied: "group-file-private-only" });
+    const groupTimer = await sendGroup("@Ryze /timer list", "9305", { isAddressed: true });
+    expect(await groupTimer.json()).toMatchObject({ accepted: true, denied: "group-private-only" });
+  });
+
   it("stores only authorized private-chat file bytes with immutable source binding", async () => {
     const unauthorized = await uploadFile({ "X-Ryze-Sender-Id": "98765", "X-Ryze-Chat-Id": "98765", "X-Ryze-Message-Id": "9000" });
     expect(unauthorized.status).toBe(202);

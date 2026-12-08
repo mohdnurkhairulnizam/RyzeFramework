@@ -55,6 +55,9 @@ class WorkerSafetyTests(unittest.TestCase):
         self.assertIn('PRIVATE_CHAT_REQUIRED', source)
         self.assertIn('FILE_ORIGIN_VALIDATION_FAILED', source)
         self.assertIn('automationPaused', source)
+        self.assertIn('ignored-unapproved-group', source)
+        self.assertIn('ignored-not-addressed', source)
+        self.assertIn('group-file-private-only', source)
 
     def test_inbound_payload_omits_absent_file_id_but_preserves_caption_file_id(self):
         inbound = load_method("RuntimeApi", "inbound")
@@ -77,9 +80,17 @@ class WorkerSafetyTests(unittest.TestCase):
         self.assertEqual((method, path), ("POST", "/inbound"))
         self.assertNotIn("fileId", text_payload)
         self.assertTrue(text_payload["isPrivate"])
+        self.assertFalse(text_payload["isGroup"])
+        self.assertFalse(text_payload["isAddressed"])
 
         inbound(api, **common, file_id="file_12345678901234")
         self.assertEqual(api.call[2]["fileId"], "file_12345678901234")
+
+        inbound(api, **{**common, "chat_id": "-1001234567890", "sender_id": "22222", "is_private": False, "is_group": True, "chat_title": "Approved group", "is_addressed": True})
+        self.assertEqual(api.call[2]["chatId"], "-1001234567890")
+        self.assertTrue(api.call[2]["isGroup"])
+        self.assertEqual(api.call[2]["chatTitle"], "Approved group")
+        self.assertTrue(api.call[2]["isAddressed"])
 
     def test_filename_sanitization_blocks_path_components(self):
         safe_name = load_function("safe_telegram_filename", {"Path": Path})

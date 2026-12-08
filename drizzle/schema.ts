@@ -449,6 +449,23 @@ export const ryzeTelegramSubadmins = sqliteTable("ryze_telegram_subadmins", {
   check("ryze_telegram_subadmins_status_check", sql`${table.status} IN ('active', 'removed')`),
 ]);
 
+export const ryzeTelegramGroups = sqliteTable("ryze_telegram_groups", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  chatId: text("chatId").notNull(),
+  title: text("title").notNull(),
+  enabled: integer("enabled", { mode: "boolean" }).default(false).notNull(),
+  requireMention: integer("requireMention", { mode: "boolean" }).default(true).notNull(),
+  version: integer("version").default(1).notNull(),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_telegram_groups_owner_chat_uq").on(table.userId, table.chatId),
+  index("ryze_telegram_groups_owner_enabled_idx").on(table.userId, table.enabled),
+  check("ryze_telegram_groups_chat_id_check", sql`length(${table.chatId}) BETWEEN 2 AND 32 AND substr(${table.chatId}, 1, 1) = '-' AND substr(${table.chatId}, 2, 1) BETWEEN '1' AND '9' AND substr(${table.chatId}, 2) NOT GLOB '*[^0-9]*'`),
+  check("ryze_telegram_groups_title_check", sql`length(trim(${table.title})) BETWEEN 1 AND 160`),
+]);
+
 export const ryzeTelegramLogs = sqliteTable("ryze_telegram_logs", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),

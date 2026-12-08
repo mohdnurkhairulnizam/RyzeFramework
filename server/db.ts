@@ -24,6 +24,7 @@ import {
   ryzeTelegramAccounts,
   ryzeTelegramAccess,
   ryzeTelegramSubadmins,
+  ryzeTelegramGroups,
   ryzeTelegramLogs,
   ryzeIdentityProfiles,
   ryzeIdentityRevisions,
@@ -255,8 +256,60 @@ export async function getTelegramControl(userId: number) {
   const subadmins = await db.select().from(ryzeTelegramSubadmins)
     .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.status, "active")))
     .orderBy(asc(ryzeTelegramSubadmins.createdAt));
+  const groups = await db.select().from(ryzeTelegramGroups)
+    .where(eq(ryzeTelegramGroups.userId, userId))
+    .orderBy(asc(ryzeTelegramGroups.createdAt));
   const logs = await db.select().from(ryzeTelegramLogs).where(eq(ryzeTelegramLogs.userId, userId)).orderBy(desc(ryzeTelegramLogs.createdAt)).limit(100);
-  return { account: account ?? null, access: access ?? null, subadmins, logs };
+  return { account: account ?? null, access: access ?? null, subadmins, groups, logs };
+}
+
+function validateTelegramGroupChatId(chatId: string) {
+  const normalized = chatId.trim();
+  if (!/^-\d{1,32}$/.test(normalized) || !/^[1-9]\d*$/.test(normalized.slice(1))) {
+    throw new Error("Telegram group chat ID must be a signed negative numeric ID, including Telegram's leading minus sign.");
+  }
+  return normalized;
+}
+
+function validateTelegramGroupTitle(title: string) {
+  const normalized = title.trim();
+  if (!normalized || normalized.length > 160 || /[\u0000-\u001f\u007f]/.test(normalized)) throw new Error("Telegram group title must contain 1–160 printable characters.");
+  return normalized;
+}
+
+export async function saveTelegramGroup(userId: number, input: { chatId: string; title: string; enabled: boolean; requireMention?: boolean }) {
+  const db = await requireDb();
+  const chatId = validateTelegramGroupChatId(input.chatId);
+  const title = validateTelegramGroupTitle(input.title);
+  const [existing] = await db.select().from(ryzeTelegramGroups).where(and(eq(ryzeTelegramGroups.userId, userId), eq(ryzeTelegramGroups.chatId, chatId))).limit(1);
+  if (existing) {
+    const changed = existing.title !== title || existing.enabled !== input.enabled || existing.requireMention !== (input.requireMention ?? true);
+    const version = existing.version + (changed ? 1 : 0);
+    await db.update(ryzeTelegramGroups).set({ title, enabled: input.enabled, requireMention: input.requireMention ?? true, version, updatedAt: new Date() }).where(and(eq(ryzeTelegramGroups.id, existing.id), eq(ryzeTelegramGroups.userId, userId), eq(ryzeTelegramGroups.version, existing.version)));
+    await addTelegramLog(userId, { direction: "system", chatId, messagePreview: `Telegram group policy ${input.enabled ? "enabled" : "disabled"}: ${title}.`, status: `group-policy-v${version}` });
+  } else {
+    const active = await db.select({ id: ryzeTelegramGroups.id }).from(ryzeTelegramGroups).where(and(eq(ryzeTelegramGroups.userId, userId), eq(ryzeTelegramGroups.enabled, true))).limit(20);
+    if (input.enabled && active.length >= 20) throw new Error("A maximum of 20 enabled Telegram groups is allowed.");
+    await db.insert(ryzeTelegramGroups).values({ userId, chatId, title, enabled: input.enabled, requireMention: input.requireMention ?? true, version: 1 });
+    await addTelegramLog(userId, { direction: "system", chatId, messagePreview: `Telegram group policy added: ${title}.`, status: "group-policy-v1" });
+  }
+  return getTelegramControl(userId);
+}
+
+export async function removeTelegramGroup(userId: number, chatId: string) {
+  const db = await requireDb();
+  const normalized = validateTelegramGroupChatId(chatId);
+  const result = await db.delete(ryzeTelegramGroups).where(and(eq(ryzeTelegramGroups.userId, userId), eq(ryzeTelegramGroups.chatId, normalized)));
+  if (result.changes) await addTelegramLog(userId, { direction: "system", chatId: normalized, messagePreview: "Telegram group policy removed; future group messages are ignored.", status: "group-policy-removed" });
+  return getTelegramControl(userId);
+}
+
+export async function getEnabledTelegramGroup(userId: number, chatId: string) {
+  const db = await requireDb();
+  const normalized = chatId.trim();
+  if (!/^-\d{1,32}$/.test(normalized) || !/^[1-9]\d*$/.test(normalized.slice(1))) return null;
+  const [group] = await db.select().from(ryzeTelegramGroups).where(and(eq(ryzeTelegramGroups.userId, userId), eq(ryzeTelegramGroups.chatId, normalized), eq(ryzeTelegramGroups.enabled, true))).limit(1);
+  return group ?? null;
 }
 
 export async function saveTelegramAccount(userId: number, input: { label: string; phoneMasked: string; telegramUserId?: string; status?: "configured" | "authorized" | "paused" | "removed" }) {

@@ -31,7 +31,7 @@ RyzeFramework is currently a local Windows application with:
 - Optional Telegram worker with protected local configuration, preflight check, sender authorization, and autonomous same-chat replies.
 - Bounded private-chat file receipt (5 MiB maximum), requested analysis of small text files, separate same-chat return of an existing file, and owner-reported delivery of a distinct generated Markdown summary. The generated-summary path is intentionally narrow: it resolves only the latest same-chat inbound source, excludes generated artifacts from implicit lookup, records source/hash/generator provenance, and returns a concise delivery confirmation.
 - Automatic deletion of active uploaded/generated file storage after 30 days, plus an earlier-delete control in File Manifest.
-- Telegram replies remain restricted to an authorized sender's original chat; broadcasts, proactive messaging, sales funnels, arbitrary shell execution, and email delivery remain disabled.
+- Telegram replies remain restricted to an authorized sender's original private chat or an owner-approved addressed group; broadcasts, proactive messaging, sales funnels, arbitrary shell execution, and email delivery remain disabled.
 
 A successful chat response is evidence of the text-chat path only. It is not evidence that Ryze can safely plan and execute arbitrary real-world operations.
 
@@ -46,7 +46,7 @@ The current system provides:
 - Local SQLite data and local file storage.
 - A one-click operational baseline check with a copyable diagnostic console.
 - Optional OpenCode + FreeLLMAPI text chat when configured.
-- Authorized private-chat file upload up to 5 MiB; analysis is limited to UTF-8 TXT, Markdown, CSV, and JSON up to 64 KiB.
+- Authorized private-chat file upload up to 5 MiB; analysis is limited to UTF-8 TXT, Markdown, CSV, and JSON up to 64 KiB. Group file intake and delivery remain disabled.
 - Explicit same-chat return of a received file and a bounded generated Markdown summary delivered to the originating private chat. This is not general file creation: arbitrary generated files, broad write access, and autonomous attachment workflows remain disabled.
 - 30-day automatic expiry and earlier deletion of active local files through File Manifest.
 
@@ -180,7 +180,7 @@ The identity panel keeps Ryze identity separate from the owner's profile. Identi
 
 ### 3.6.3 ECC/Public catalogs and the skill tree (Windows live-test package ready)
 
-The feature branch adds the **Skills & catalogs** dashboard page. The catalogs are local, read-only snapshots: `/catalog_ECC` contains descriptive metadata from the pinned ECC source, and `/catalog_Public` contains Public API discovery metadata. Browsing, filtering, and viewing an entry do not contact an outside service. Telegram catalog commands are available only through the feature branch's authorized private-chat path; group-chat catalog commands were not added in this feature.
+The feature branch adds the **Skills & catalogs** dashboard page. The catalogs are local, read-only snapshots: `/catalog_ECC` contains descriptive metadata from the pinned ECC source, and `/catalog_Public` contains Public API discovery metadata. Browsing, filtering, and viewing an entry do not contact an outside service. Telegram catalog administration remains private-chat-only; approved groups are for bounded conversational requests, not catalog administration.
 
 Supported listing and inspection commands:
 
@@ -237,7 +237,7 @@ This stage uses the private RyzeTel bridge pattern for local secret handling and
 
 If the dashboard wizard is unavailable in an older package, use the policy-safe `Configure-TelegramWorker.cmd` and `Start-TelegramWorker.cmd` launchers described above. The dashboard wizard is the intended setup path for this revision.
 
-There is no approved-chat or group allowlist in this design. Authorization is based only on the sender: the permanent admin identity is accepted by default, and another sender is accepted for one hour after sending the exact recovery code. All other senders are ignored.
+Approved groups are configured in **Settings → Telegram account bridge → Approved Telegram groups**. Add the exact signed Telegram group chat ID (usually a `-100…` supergroup ID), a title, and keep **Require @Ryze mention or reply** enabled unless there is a documented reason to disable it. The group must be explicitly enabled, and every sender inside it must still be the permanent admin or an active sub-admin. Unapproved groups, unaddressed messages, and unauthorized senders are ignored. Recovery codes are never accepted in groups. Use a harmless mention such as `@Ryze what is the current worker status?` for the first test; the reply is bound to that same group.
 
 ### 3.9.1 Stage 1 partial-close record and parked evidence
 
@@ -271,7 +271,7 @@ The Connection wizard in this revision performs the local Telethon environment s
 
 ### Telegram private-chat file workflow
 
-Only send files to the connected Ryze account in an authorized **private chat**. Receipt is limited to 5 MiB and these types: TXT, Markdown, CSV, JSON, PDF, DOCX, PNG, and JPEG. If the message has a caption such as `Summarize this attached Markdown file`, Ryze can handle the request with that file. Otherwise, after Ryze confirms receipt, send a follow-up such as `Summarize the attached file` in the same owner conversation. For content analysis, only UTF-8 TXT/Markdown/CSV/JSON files up to 64 KiB are supported. Other allowed files may be stored and returned but are not parsed for meaning.
+Only send files to the connected Ryze account in an authorized **private chat**. Receipt is limited to 5 MiB and these types: TXT, Markdown, CSV, JSON, PDF, DOCX, PNG, and JPEG. If the message has a caption such as `Summarize this attached Markdown file`, Ryze can handle the request with that file. Otherwise, after Ryze confirms receipt, send a follow-up such as `Summarize the attached file` in the same owner conversation. For content analysis, only UTF-8 TXT/Markdown/CSV/JSON files up to 64 KiB are supported. Other allowed files may be stored and returned but are not parsed for meaning. Group file intake, analysis, and delivery are deliberately disabled; move file work to the authorized private chat.
 
 ### Telegram timer commands
 
