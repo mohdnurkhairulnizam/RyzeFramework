@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, like, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
 import { mkdirSync, readFileSync } from "node:fs";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import path from "node:path";
 import crypto from "node:crypto";
 import { nanoid } from "nanoid";
@@ -59,54 +60,52 @@ export async function getDb() {
     _sqlite.pragma("journal_mode = WAL");
     _sqlite.pragma("busy_timeout = 5000");
     _db = drizzle(_sqlite);
-    const { migrate } = await import("drizzle-orm/better-sqlite3/migrator");
     const migrationsFolder = path.resolve(process.cwd(), "drizzle/sqlite");
-    reconcileTelegramGroupSessionMigration(_sqlite, migrationsFolder);
-    migrate(_db, { migrationsFolder });
+    migrateRyzeDatabase(_db, _sqlite, migrationsFolder);
     ensureStage2SchemaCompatibility(_sqlite);
   }
   return _db;
 }
 
-export function reconcileTelegramGroupSessionMigration(sqlite: Database.Database, migrationsFolder: string) {
-  const sessionsTable = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ryze_sessions'").get();
-  if (!sessionsTable) return false;
-  const columns = sqlite.pragma("table_info('ryze_sessions')") as Array<{ name: string }>;
-  if (!columns.some((column) => column.name === "telegramGroupChatId")) return false;
-
+export function migrateRyzeDatabase(db: ReturnType<typeof drizzle>, sqlite: Database.Database, migrationsFolder: string) {
+  const migrations = readMigrationFiles({ migrationsFolder });
   const journal = JSON.parse(readFileSync(path.join(migrationsFolder, "meta", "_journal.json"), "utf8")) as {
     entries: Array<{ tag: string; when: number }>;
   };
   const index = journal.entries.findIndex((entry) => entry.tag === "0021_telegram_group_sessions");
   const migration = journal.entries[index];
-  const previous = journal.entries[index - 1];
-  if (!migration || !previous) throw new Error("Telegram group-session migration metadata is incomplete.");
-  const migrationTable = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'").get();
-  if (!migrationTable) return false;
-  const [last] = sqlite.prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1").all() as Array<{ hash: string; created_at: number }>;
-  if (!last) return false;
+  if (!migration) throw new Error("Telegram group-session migration metadata is incomplete.");
+  const migrationIndex = migrations.findIndex((entry) => entry.folderMillis === migration.when);
+  if (migrationIndex < 0) throw new Error("Telegram group-session migration SQL is missing from the migration sequence.");
 
-  const migrationSql = readFileSync(path.join(migrationsFolder, `${migration.tag}.sql`));
-  const migrationHash = crypto.createHash("sha256").update(migrationSql).digest("hex");
+  runRyzeMigrations(db, migrations.slice(0, migrationIndex), migrationsFolder);
+  ensureTelegramGroupSessionSchema(sqlite);
+  runRyzeMigrations(db, migrations.slice(migrationIndex), migrationsFolder);
+}
+
+export function runRyzeMigrations(db: ReturnType<typeof drizzle>, migrations: ReturnType<typeof readMigrationFiles>, migrationsFolder: string) {
+  const runner = db as unknown as {
+    dialect: { migrate: (items: ReturnType<typeof readMigrationFiles>, session: unknown, config: { migrationsFolder: string }) => void };
+    session: unknown;
+  };
+  runner.dialect.migrate(migrations, runner.session, { migrationsFolder });
+}
+
+export function ensureTelegramGroupSessionSchema(sqlite: Database.Database) {
+  const sessionsTable = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ryze_sessions'").get();
+  if (!sessionsTable) throw new Error("The ryze_sessions table is missing after prior migrations.");
+  const columns = sqlite.pragma("table_info('ryze_sessions')") as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "telegramGroupChatId")) {
+    sqlite.exec("ALTER TABLE `ryze_sessions` ADD COLUMN `telegramGroupChatId` text");
+  }
   const createIndex = "CREATE UNIQUE INDEX IF NOT EXISTS `ryze_sessions_telegram_group_uq` ON `ryze_sessions` (`userId`,`telegramGroupChatId`) WHERE `telegramGroupChatId` IS NOT NULL";
   const normalizeSql = (value: string) => value.toLowerCase().replace(/[\s`\"\[\]]/g, "");
   const expectedIndexSql = normalizeSql(createIndex.replace(" IF NOT EXISTS", ""));
-
-  if (Number(last.created_at) < migration.when && Number(last.created_at) !== previous.when) {
-    throw new Error("The Telegram group-session column already exists, but the migration ledger is not at the expected predecessor. Preserve the database and contact support before retrying startup.");
+  sqlite.exec(createIndex);
+  const indexRow = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'ryze_sessions_telegram_group_uq'").get() as { sql: string } | undefined;
+  if (!indexRow?.sql || normalizeSql(indexRow.sql) !== expectedIndexSql) {
+    throw new Error("The existing Telegram group-session index does not match the required owner/group scope.");
   }
-
-  sqlite.transaction(() => {
-    sqlite.exec(createIndex);
-    const indexRow = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'ryze_sessions_telegram_group_uq'").get() as { sql: string } | undefined;
-    if (!indexRow?.sql || normalizeSql(indexRow.sql) !== expectedIndexSql) {
-      throw new Error("The existing Telegram group-session index does not match the required owner/group scope.");
-    }
-    if (Number(last.created_at) < migration.when) {
-      sqlite.prepare("INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)").run(migrationHash, migration.when);
-    }
-  })();
-  return true;
 }
 
 export async function closeDb() {
