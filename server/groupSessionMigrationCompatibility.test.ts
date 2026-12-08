@@ -57,4 +57,24 @@ describe("Telegram group-session migration compatibility", () => {
     expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ryze_telegram_groups'")
       .get()).toEqual({ name: "ryze_telegram_groups" });
   });
+
+  it("repairs a legacy partial unique index with the wrong owner/group scope without changing session data", () => {
+    const { sqlite, db } = makeDatabase();
+    runRyzeMigrations(db, migrations.slice(0, governedGroupsIndex), migrationsFolder);
+    sqlite.exec("ALTER TABLE `ryze_sessions` ADD COLUMN `telegramGroupChatId` text");
+    sqlite.prepare("INSERT INTO users(id, openId) VALUES (?, ?)").run(1, "legacy-owner");
+    sqlite.prepare("INSERT INTO ryze_sessions(id, userId, name, telegramGroupChatId) VALUES (?, ?, ?, ?)")
+      .run("legacy-group-session", 1, "Legacy group", "-1001234567890");
+    sqlite.exec("CREATE UNIQUE INDEX `ryze_sessions_telegram_group_uq` ON `ryze_sessions` (`telegramGroupChatId`) WHERE `telegramGroupChatId` IS NOT NULL");
+
+    migrateRyzeDatabase(db, sqlite, migrationsFolder);
+
+    expect(sqlite.prepare("SELECT telegramGroupChatId FROM ryze_sessions WHERE id = ?")
+      .get("legacy-group-session")).toEqual({ telegramGroupChatId: "-1001234567890" });
+    expect(sqlite.pragma("index_info('ryze_sessions_telegram_group_uq')").map((column: { name: string }) => column.name))
+      .toEqual(["userId", "telegramGroupChatId"]);
+    expect(sqlite.pragma("index_list('ryze_sessions')")).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "ryze_sessions_telegram_group_uq", unique: 1, partial: 1 }),
+    ]));
+  });
 });

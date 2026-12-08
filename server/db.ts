@@ -104,7 +104,14 @@ export function ensureTelegramGroupSessionSchema(sqlite: Database.Database) {
   sqlite.exec(createIndex);
   const indexRow = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'ryze_sessions_telegram_group_uq'").get() as { sql: string } | undefined;
   if (!indexRow?.sql || normalizeSql(indexRow.sql) !== expectedIndexSql) {
-    throw new Error("The existing Telegram group-session index does not match the required owner/group scope.");
+    sqlite.transaction(() => {
+      sqlite.exec("DROP INDEX IF EXISTS `ryze_sessions_telegram_group_uq`");
+      sqlite.exec(createIndex);
+    })();
+  }
+  const repairedIndex = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'ryze_sessions_telegram_group_uq'").get() as { sql: string } | undefined;
+  if (!repairedIndex?.sql || normalizeSql(repairedIndex.sql) !== expectedIndexSql) {
+    throw new Error("The Telegram group-session index could not be repaired to the required owner/group scope.");
   }
 }
 
