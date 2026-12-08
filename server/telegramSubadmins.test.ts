@@ -97,4 +97,19 @@ describe("owner-managed Telegram groups", () => {
     await db.removeTelegramGroup(ownerId, "-1001234567892");
     expect(await db.getEnabledTelegramGroup(ownerId, "-1001234567892")).toBeNull();
   });
+
+  it("reuses one shared session per approved group without selecting it as private owner context", async () => {
+    await db.saveTelegramGroup(ownerId, { chatId: "-1001234567893", title: "Shared session A", enabled: true });
+    await db.saveTelegramGroup(ownerId, { chatId: "-1001234567894", title: "Shared session B", enabled: true });
+    const first = await db.ensureTelegramGroupSession(ownerId, "-1001234567893");
+    const reused = await db.ensureTelegramGroupSession(ownerId, "-1001234567893");
+    const separate = await db.ensureTelegramGroupSession(ownerId, "-1001234567894");
+    expect(reused.id).toBe(first.id);
+    expect(separate.id).not.toBe(first.id);
+    await db.saveTelegramGroup(ownerId, { chatId: "-1001234567895", title: "Disabled session", enabled: false });
+    await expect(db.ensureTelegramGroupSession(ownerId, "-1001234567895")).rejects.toThrow(/owner-approved/);
+    const privateSession = await db.ensureSession(ownerId, first.id);
+    expect(privateSession.id).not.toBe(first.id);
+    expect(privateSession.telegramGroupChatId).toBeFalsy();
+  });
 });

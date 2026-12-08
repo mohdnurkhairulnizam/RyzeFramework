@@ -31,12 +31,14 @@ export const ryzeSessions = sqliteTable("ryze_sessions", {
   name: text("name").notNull(),
   telegramSubadminId: integer("telegramSubadminId"),
   telegramSubadminVersion: integer("telegramSubadminVersion"),
+  telegramGroupChatId: text("telegramGroupChatId"),
   status: text("status", { enum: ["active", "archived"] }).default("active").notNull(),
   createdAt: timestampMs("createdAt"),
   updatedAt: timestampMs("updatedAt"),
 }, (table) => [
   uniqueIndex("ryze_sessions_user_name_uq").on(table.userId, table.name),
   uniqueIndex("ryze_sessions_telegram_subadmin_version_uq").on(table.userId, table.telegramSubadminId, table.telegramSubadminVersion),
+  uniqueIndex("ryze_sessions_telegram_group_uq").on(table.userId, table.telegramGroupChatId).where(sql`${table.telegramGroupChatId} IS NOT NULL`),
 ]);
 
 export const ryzeOpenCodeSessions = sqliteTable("ryze_opencode_sessions", {

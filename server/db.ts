@@ -524,6 +524,35 @@ export async function ensureTelegramSubadminSession(userId: number, authorizatio
   }
 }
 
+export async function ensureTelegramGroupSession(userId: number, groupChatId: string) {
+  if (!/^-\d{1,32}$/.test(groupChatId) || !await getEnabledTelegramGroup(userId, groupChatId)) {
+    throw new Error("An owner-approved Telegram group is required to create its session.");
+  }
+  const db = await requireDb();
+  const whereSession = and(
+    eq(ryzeSessions.userId, userId),
+    eq(ryzeSessions.telegramGroupChatId, groupChatId),
+    eq(ryzeSessions.status, "active"),
+  );
+  const [existing] = await db.select().from(ryzeSessions).where(whereSession).limit(1);
+  if (existing) return requireOwnedRecord(existing, userId);
+
+  const session = {
+    id: `sess_${nanoid(12)}`,
+    userId,
+    name: `Telegram owner group ${groupChatId}`.slice(0, 80),
+    telegramGroupChatId: groupChatId,
+  };
+  try {
+    await db.insert(ryzeSessions).values(session);
+    return session;
+  } catch (error) {
+    const [concurrent] = await db.select().from(ryzeSessions).where(whereSession).limit(1);
+    if (concurrent) return requireOwnedRecord(concurrent, userId);
+    throw error;
+  }
+}
+
 export async function isTelegramSubadminOpenCodeSession(userId: number, openCodeSessionId: string) {
   const db = await requireDb();
   const [session] = await db.select({ telegramSubadminId: ryzeSessions.telegramSubadminId })
@@ -654,10 +683,16 @@ export async function deleteSessionForUser(userId: number, sessionId: string) {
 export async function ensureSession(userId: number, preferredSessionId?: string) {
   const db = await requireDb();
   if (preferredSessionId) {
-    const existing = await db.select().from(ryzeSessions).where(and(eq(ryzeSessions.id, preferredSessionId), eq(ryzeSessions.userId, userId))).limit(1);
+    const existing = await db.select().from(ryzeSessions).where(and(
+      eq(ryzeSessions.id, preferredSessionId), eq(ryzeSessions.userId, userId),
+      sql`${ryzeSessions.telegramGroupChatId} IS NULL`, sql`${ryzeSessions.telegramSubadminId} IS NULL`,
+    )).limit(1);
     if (existing[0]) return requireOwnedRecord(existing[0], userId);
   }
-  const sessions = await listSessions(userId);
+  const sessions = await db.select().from(ryzeSessions).where(and(
+    eq(ryzeSessions.userId, userId), eq(ryzeSessions.status, "active"),
+    sql`${ryzeSessions.telegramGroupChatId} IS NULL`, sql`${ryzeSessions.telegramSubadminId} IS NULL`,
+  )).orderBy(desc(ryzeSessions.updatedAt)).limit(1);
   return sessions[0] ?? createSession(userId);
 }
 
