@@ -16,6 +16,7 @@ $stopped = @()
 $InstallRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $SidecarManager = Join-Path $InstallRoot 'scripts\windows\Manage-FreeLLMAPI.ps1'
 $WorkerEntry = [IO.Path]::GetFullPath((Join-Path $InstallRoot 'worker\ryze_telegram_worker.py'))
+$TimerRunnerEntry = [IO.Path]::GetFullPath((Join-Path $InstallRoot 'worker\ryze_timer_runner.py'))
 $workerProcesses = @(Get-CimInstance Win32_Process | Where-Object {
   $_.Name -match '^pythonw?\.exe$' -and $_.CommandLine -and
   $_.CommandLine.IndexOf($WorkerEntry, [StringComparison]::OrdinalIgnoreCase) -ge 0
@@ -27,6 +28,20 @@ foreach ($workerProcess in $workerProcesses) {
     throw "Telegram worker PID $($workerProcess.ProcessId) could not be stopped."
   }
   $stopped += 'Telegram worker'
+}
+
+$timerProcesses = @(Get-CimInstance Win32_Process | Where-Object {
+  $_.Name -match '^pythonw?\.exe$' -and $_.CommandLine -and
+  $_.CommandLine.IndexOf($TimerRunnerEntry, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+  $_.CommandLine -match '(^|\s)run(\s|$)'
+})
+foreach ($timerProcess in $timerProcesses) {
+  Stop-Process -Id $timerProcess.ProcessId -ErrorAction Stop
+  try { Wait-Process -Id $timerProcess.ProcessId -Timeout 10 -ErrorAction SilentlyContinue } catch { }
+  if (Get-Process -Id $timerProcess.ProcessId -ErrorAction SilentlyContinue) {
+    throw "Ryze timer runner PID $($timerProcess.ProcessId) could not be stopped. Scheduled timer data remains saved."
+  }
+  $stopped += 'Ryze timer runner'
 }
 
 if (Test-Path $RyzePidFile) {
@@ -43,6 +58,17 @@ if (Test-Path $RyzePidFile) {
       throw 'The recorded process does not look like Ryze. No process was stopped; inspect the PID file manually.'
     }
     Stop-Process -Id $targetPid -ErrorAction Stop
+    $stillRunning = $false
+    for ($i = 0; $i -lt 60; $i++) {
+      Start-Sleep -Milliseconds 250
+      $current = Get-CimInstance Win32_Process -Filter "ProcessId = $targetPid" -ErrorAction SilentlyContinue
+      if (-not $current) { $stillRunning = $false; break }
+      if ($current.Name -notmatch '^node(\.exe)?$' -or $current.CommandLine -notmatch 'dist[\\/]index\.js') {
+        throw 'The Ryze PID changed identity while stopping; the PID file was preserved for manual inspection.'
+      }
+      $stillRunning = $true
+    }
+    if ($stillRunning) { throw "Ryze PID $targetPid did not exit within 15 seconds; its PID file was preserved. Retry after checking the local logs." }
     Remove-Item $RyzePidFile -Force
     $stopped += 'Ryze'
   }

@@ -23,12 +23,14 @@ import {
   ryzeWorkers,
   ryzeTelegramAccounts,
   ryzeTelegramAccess,
+  ryzeTelegramSubadmins,
   ryzeTelegramLogs,
   ryzeIdentityProfiles,
   ryzeIdentityRevisions,
   ryzeSystemMemory,
   ryzeMemoryProjectionOutbox,
   ryzeSkillRegistryRevisions,
+  ryzeSkillRegistryEvents,
   type User,
   users,
 } from "../drizzle/schema";
@@ -40,7 +42,7 @@ import {
   type FileRetentionPolicy,
 } from "../shared/fileRetention";
 import { ensureStage2SchemaCompatibility } from "./stage2SchemaCompatibility";
-import { redactSkillRegistryRevision, type SkillRegistryRevision } from "./skillRegistry";
+import { assertImmutableApprovedFields, assertSkillStatusTransition, assertValidRollbackPointer, assertValidSkillRegistryRevision, redactSkillRegistryRevision, type SkillRegistryRevision, type SkillStatus } from "./skillRegistry";
 import { encryptProfileExport, decryptProfileExport, encryptStoredApiKey, maskApiKey, profileView, decryptProfileSecret, validateProfileInput } from "./freeLlmApiProfiles";
 import { approvalArgumentKeys } from "./approvalRequests";
 import { continuationInputDigest, isContinuationExpired, validateContinuationText, type OwnerContinuationKind } from "./ownerContinuation";
@@ -250,8 +252,11 @@ export async function getTelegramControl(userId: number) {
   await db.insert(ryzeTelegramAccess).values({ userId }).onConflictDoNothing();
   const [account] = await db.select().from(ryzeTelegramAccounts).where(eq(ryzeTelegramAccounts.userId, userId)).limit(1);
   const [access] = await db.select().from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
+  const subadmins = await db.select().from(ryzeTelegramSubadmins)
+    .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.status, "active")))
+    .orderBy(asc(ryzeTelegramSubadmins.createdAt));
   const logs = await db.select().from(ryzeTelegramLogs).where(eq(ryzeTelegramLogs.userId, userId)).orderBy(desc(ryzeTelegramLogs.createdAt)).limit(100);
-  return { account: account ?? null, access: access ?? null, logs };
+  return { account: account ?? null, access: access ?? null, subadmins, logs };
 }
 
 export async function saveTelegramAccount(userId: number, input: { label: string; phoneMasked: string; telegramUserId?: string; status?: "configured" | "authorized" | "paused" | "removed" }) {
@@ -273,8 +278,83 @@ export async function removeTelegramAccount(userId: number) {
 export async function setTelegramAdminIdentity(userId: number, identity: string) {
   const db = await requireDb();
   const normalized = identity.trim();
+  if (/^[1-9]\d{0,31}$/.test(normalized)) {
+    const [collision] = await db.select({ id: ryzeTelegramSubadmins.id }).from(ryzeTelegramSubadmins)
+      .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.telegramUserId, normalized), eq(ryzeTelegramSubadmins.status, "active"))).limit(1);
+    if (collision) throw new Error("The permanent admin identity cannot also be a sub-admin.");
+  }
   const values = normalized.startsWith("@") ? { adminTelegramUserId: null, adminTelegramUsername: normalized.slice(1).toLowerCase() } : { adminTelegramUserId: normalized, adminTelegramUsername: null };
   await db.insert(ryzeTelegramAccess).values({ userId, ...values }).onConflictDoUpdate({ target: ryzeTelegramAccess.userId, set: { ...values, updatedAt: new Date() } });
+  return getTelegramControl(userId);
+}
+
+export type TelegramSubadminPermission = "chat_only" | "assistant" | "operations";
+
+export async function saveTelegramSubadmin(userId: number, input: { telegramUserId: string; displayName: string; permission: TelegramSubadminPermission }) {
+  const db = await requireDb();
+  const telegramUserId = input.telegramUserId.trim();
+  const displayName = input.displayName.trim();
+  if (!/^[1-9]\d{0,31}$/.test(telegramUserId)) throw new Error("Sub-admin identity must be a positive numeric Telegram user ID.");
+  if (!displayName || displayName.length > 80 || /[\u0000-\u001f\u007f]/.test(displayName)) throw new Error("Sub-admin name must contain 1–80 printable characters.");
+  if (!["chat_only", "assistant", "operations"].includes(input.permission)) throw new Error("Sub-admin permission level is invalid.");
+
+  const [access] = await db.select().from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
+  if (access?.adminTelegramUserId === telegramUserId) throw new Error("The permanent admin identity cannot also be a sub-admin.");
+  const [existing] = await db.select().from(ryzeTelegramSubadmins)
+    .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.telegramUserId, telegramUserId), eq(ryzeTelegramSubadmins.status, "active"))).limit(1);
+
+  let version: number;
+  if (existing) {
+    const changed = existing.displayName !== displayName || existing.permission !== input.permission;
+    version = existing.version + (changed ? 1 : 0);
+    if (changed) {
+      const result = await db.update(ryzeTelegramSubadmins).set({ displayName, permission: input.permission, version, updatedAt: new Date() })
+        .where(and(eq(ryzeTelegramSubadmins.id, existing.id), eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.status, "active"), eq(ryzeTelegramSubadmins.version, existing.version)));
+      if (!result.changes) throw new Error("That Telegram ID changed concurrently; refresh the list and retry.");
+    }
+    await addTelegramLog(userId, { direction: "system", telegramUserId, messagePreview: `Sub-admin ${changed ? "updated" : "confirmed"} (role: ${input.permission}, version: ${version}).`, status: `subadmin-updated:v${version}` });
+  } else {
+    const [removed] = await db.select().from(ryzeTelegramSubadmins)
+      .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.telegramUserId, telegramUserId), eq(ryzeTelegramSubadmins.status, "removed")))
+      .orderBy(desc(ryzeTelegramSubadmins.updatedAt)).limit(1);
+    const active = await db.select({ id: ryzeTelegramSubadmins.id }).from(ryzeTelegramSubadmins)
+      .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.status, "active"))).limit(50);
+    if (active.length >= 50) throw new Error("This owner already has the maximum of 50 active sub-admins.");
+    if (removed) {
+      version = removed.version + 1;
+      const result = await db.update(ryzeTelegramSubadmins).set({ displayName, permission: input.permission, version, status: "active", updatedAt: new Date() })
+        .where(and(eq(ryzeTelegramSubadmins.id, removed.id), eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.status, "removed"), eq(ryzeTelegramSubadmins.version, removed.version)));
+      if (!result.changes) throw new Error("That Telegram ID changed concurrently; refresh the list and retry.");
+      await addTelegramLog(userId, { direction: "system", telegramUserId, messagePreview: `Sub-admin re-added (role: ${input.permission}, version: ${version}). Previous sessions remain inaccessible.`, status: `subadmin-readded:v${version}` });
+    } else {
+      version = 1;
+      try {
+        await db.insert(ryzeTelegramSubadmins).values({ userId, telegramUserId, displayName, permission: input.permission, version, status: "active" });
+      } catch (error) {
+        const [concurrent] = await db.select({ id: ryzeTelegramSubadmins.id }).from(ryzeTelegramSubadmins)
+          .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.telegramUserId, telegramUserId), eq(ryzeTelegramSubadmins.status, "active"))).limit(1);
+        if (concurrent) throw new Error("That Telegram ID was added concurrently; refresh the list and edit its entry.");
+        throw error;
+      }
+      await addTelegramLog(userId, { direction: "system", telegramUserId, messagePreview: `Sub-admin added (role: ${input.permission}, version: 1).`, status: "subadmin-added:v1" });
+    }
+  }
+  return getTelegramControl(userId);
+}
+
+export async function removeTelegramSubadmin(userId: number, telegramUserId: string) {
+  const db = await requireDb();
+  if (!/^[1-9]\d{0,31}$/.test(telegramUserId)) throw new Error("Sub-admin identity must be a positive numeric Telegram user ID.");
+  const [access] = await db.select().from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
+  if (access?.adminTelegramUserId === telegramUserId) throw new Error("The permanent admin identity cannot be removed as a sub-admin.");
+  const [existing] = await db.select().from(ryzeTelegramSubadmins)
+    .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.telegramUserId, telegramUserId), eq(ryzeTelegramSubadmins.status, "active"))).limit(1);
+  if (!existing) throw new Error("Active sub-admin was not found.");
+  const version = existing.version + 1;
+  const result = await db.update(ryzeTelegramSubadmins).set({ status: "removed", version, updatedAt: new Date() })
+    .where(and(eq(ryzeTelegramSubadmins.id, existing.id), eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.status, "active"), eq(ryzeTelegramSubadmins.version, existing.version)));
+  if (!result.changes) throw new Error("That Telegram ID changed concurrently; refresh the list and retry.");
+  await addTelegramLog(userId, { direction: "system", telegramUserId, messagePreview: `Sub-admin removed (version: ${version}).`, status: `subadmin-removed:v${version}` });
   return getTelegramControl(userId);
 }
 
@@ -309,12 +389,113 @@ export async function authorizeTelegramSender(userId: number, telegramUserId: st
   return true;
 }
 
-export async function isTelegramSenderAllowed(userId: number, telegramUserId: string, telegramUsername?: string) {
+export async function isTelegramAuthorizationCode(userId: number, codeText: string) {
+  const db = await requireDb();
+  const [access] = await db.select({
+    secretCodeHash: ryzeTelegramAccess.secretCodeHash,
+    secretCodeExpiresAt: ryzeTelegramAccess.secretCodeExpiresAt,
+    permanentSecretCodeHash: ryzeTelegramAccess.permanentSecretCodeHash,
+  }).from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
+  const suppliedHash = hashTelegramCode(codeText.trim());
+  return Boolean(
+    (access?.secretCodeHash && access.secretCodeExpiresAt && access.secretCodeExpiresAt.getTime() > Date.now() && safeTelegramEqual(suppliedHash, access.secretCodeHash))
+    || (access?.permanentSecretCodeHash && safeTelegramEqual(suppliedHash, access.permanentSecretCodeHash))
+  );
+}
+
+export type TelegramSenderAuthorization = {
+  kind: "owner" | "subadmin";
+  telegramUserId: string;
+  displayName: string;
+  permission: "owner" | TelegramSubadminPermission;
+  subadminId?: number;
+  version?: number;
+};
+
+export async function getTelegramSenderAuthorization(userId: number, telegramUserId: string, telegramUsername?: string): Promise<TelegramSenderAuthorization | null> {
   const db = await requireDb();
   const [access] = await db.select().from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
-  if (access?.adminTelegramUserId === telegramUserId) return true;
-  if (access?.adminTelegramUsername && telegramUsername && access.adminTelegramUsername === telegramUsername.replace(/^@/, "").toLowerCase()) return true;
-  return Boolean(access?.temporaryTelegramUserId === telegramUserId && isTemporaryAuthorizationActive(access.temporaryExpiresAt));
+  if (access?.adminTelegramUserId === telegramUserId ||
+      (access?.adminTelegramUsername && telegramUsername && access.adminTelegramUsername === telegramUsername.replace(/^@/, "").toLowerCase())) {
+    return { kind: "owner", telegramUserId, displayName: "Owner", permission: "owner" };
+  }
+  const [subadmin] = await db.select().from(ryzeTelegramSubadmins).where(and(
+    eq(ryzeTelegramSubadmins.userId, userId),
+    eq(ryzeTelegramSubadmins.telegramUserId, telegramUserId),
+    eq(ryzeTelegramSubadmins.status, "active"),
+  )).limit(1);
+  if (subadmin) return {
+    kind: "subadmin", telegramUserId, displayName: subadmin.displayName,
+    permission: subadmin.permission, subadminId: subadmin.id, version: subadmin.version,
+  };
+  if (access?.temporaryTelegramUserId === telegramUserId && isTemporaryAuthorizationActive(access.temporaryExpiresAt)) {
+    return { kind: "owner", telegramUserId, displayName: "Temporary owner-authorized sender", permission: "owner" };
+  }
+  return null;
+}
+
+export async function ensureTelegramSubadminSession(userId: number, authorization: TelegramSenderAuthorization) {
+  if (authorization.kind !== "subadmin" || !authorization.subadminId || !authorization.version) throw new Error("A current sub-admin identity is required to create its session.");
+  const db = await requireDb();
+  const [membership] = await db.select().from(ryzeTelegramSubadmins).where(and(
+    eq(ryzeTelegramSubadmins.id, authorization.subadminId),
+    eq(ryzeTelegramSubadmins.userId, userId),
+    eq(ryzeTelegramSubadmins.telegramUserId, authorization.telegramUserId),
+    eq(ryzeTelegramSubadmins.status, "active"),
+    eq(ryzeTelegramSubadmins.version, authorization.version),
+  )).limit(1);
+  if (!membership) throw new Error("The sub-admin membership changed before its session could be selected.");
+  const whereSession = and(
+    eq(ryzeSessions.userId, userId),
+    eq(ryzeSessions.telegramSubadminId, membership.id),
+    eq(ryzeSessions.telegramSubadminVersion, membership.version),
+    eq(ryzeSessions.status, "active"),
+  );
+  const [existing] = await db.select().from(ryzeSessions).where(whereSession).limit(1);
+  if (existing) return requireOwnedRecord(existing, userId);
+
+  const session = {
+    id: `sess_${nanoid(12)}`,
+    userId,
+    name: `Telegram ${membership.displayName.slice(0, 28)} #${membership.id} v${membership.version}`.slice(0, 80),
+    telegramSubadminId: membership.id,
+    telegramSubadminVersion: membership.version,
+  };
+  try {
+    await db.insert(ryzeSessions).values(session);
+    return session;
+  } catch (error) {
+    const [concurrent] = await db.select().from(ryzeSessions).where(whereSession).limit(1);
+    if (concurrent) return requireOwnedRecord(concurrent, userId);
+    throw error;
+  }
+}
+
+export async function isTelegramSubadminOpenCodeSession(userId: number, openCodeSessionId: string) {
+  const db = await requireDb();
+  const [session] = await db.select({ telegramSubadminId: ryzeSessions.telegramSubadminId })
+    .from(ryzeOpenCodeSessions)
+    .innerJoin(ryzeSessions, eq(ryzeOpenCodeSessions.ryzeSessionId, ryzeSessions.id))
+    .where(and(eq(ryzeOpenCodeSessions.userId, userId), eq(ryzeOpenCodeSessions.openCodeSessionId, openCodeSessionId))).limit(1);
+  return Boolean(session?.telegramSubadminId);
+}
+
+export async function getRyzeSessionForOpenCodeSession(userId: number, openCodeSessionId: string) {
+  const db = await requireDb();
+  const [session] = await db.select({
+    id: ryzeSessions.id,
+    telegramSubadminId: ryzeSessions.telegramSubadminId,
+    telegramSubadminVersion: ryzeSessions.telegramSubadminVersion,
+    status: ryzeSessions.status,
+  }).from(ryzeOpenCodeSessions)
+    .innerJoin(ryzeSessions, eq(ryzeOpenCodeSessions.ryzeSessionId, ryzeSessions.id))
+    .where(and(eq(ryzeOpenCodeSessions.userId, userId), eq(ryzeOpenCodeSessions.openCodeSessionId, openCodeSessionId), eq(ryzeSessions.userId, userId)))
+    .limit(1);
+  return session ?? null;
+}
+
+export async function isTelegramSenderAllowed(userId: number, telegramUserId: string, telegramUsername?: string) {
+  return Boolean(await getTelegramSenderAuthorization(userId, telegramUserId, telegramUsername));
 }
 
 export async function addTelegramLog(userId: number, input: { direction: "incoming" | "outgoing" | "system"; telegramUserId?: string; chatId?: string; messagePreview: string; status: string; accountId?: number }) {
@@ -907,6 +1088,206 @@ export async function getSkillRegistryRevision(userId: number, revisionId: strin
     eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
   )).limit(1);
   return row ? redactSkillRegistryRevision(toSkillRegistryRevision(row)) : null;
+}
+
+function skillRegistryEventValues(userId: number, skillId: string, revision: string, action: "proposed" | "validated" | "approved" | "activated" | "disabled" | "rollback", detail: Record<string, unknown> = {}) {
+  return {
+    id: `skill_event_${nanoid(14)}`,
+    userId,
+    ownerScope: `owner:${userId}`,
+    skillId,
+    revision,
+    action,
+    detail: JSON.stringify(detail),
+    createdAt: new Date(),
+  };
+}
+
+export async function createSkillRegistryRevision(userId: number, input: {
+  skillId: string; name: string; description: string; sourceCatalog: "ecc" | "public"; sourceItemId: string;
+  sourceVersion: string; sourceHash: string; activationMode: "declarative" | "adapter_required" | "catalog_only";
+  instructionContent: string; contentHash: string; permissions: string[]; dependencies: string[];
+  inputContract: Record<string, unknown>; outputContract: Record<string, unknown>;
+}) {
+  const db = await requireDb();
+  const ownerScope = `owner:${userId}`;
+  const existing = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.userId, userId),
+    eq(ryzeSkillRegistryRevisions.ownerScope, ownerScope),
+    eq(ryzeSkillRegistryRevisions.skillId, input.skillId),
+  ));
+  const maxRevision = existing.reduce((max, row) => Math.max(max, Number(row.revision.replace(/^v/i, "").split(".")[0]) || 0), 0);
+  const revision = `v${maxRevision + 1}`;
+  const previousRevision = existing.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.revision ?? null;
+  const now = new Date();
+  const record: SkillRegistryRevision = {
+    id: `skill_rev_${nanoid(14)}`, userId, ownerScope, skillId: input.skillId, name: input.name,
+    tier: "evolving", revision, status: "proposed", description: input.description,
+    permissions: input.permissions as SkillRegistryRevision["permissions"], dependencies: input.dependencies,
+    inputContract: input.inputContract, outputContract: input.outputContract, contentHash: input.contentHash,
+    sourceCatalog: input.sourceCatalog, sourceItemId: input.sourceItemId, sourceVersion: input.sourceVersion,
+    sourceHash: input.sourceHash, activationMode: input.activationMode, instructionContent: input.instructionContent,
+    previousRevision, validationStatus: "not-run", validationEvidence: null, ownerApprovalId: null,
+    ownerApprovalAt: null, createdAt: now, updatedAt: now,
+  };
+  assertValidSkillRegistryRevision(record);
+  db.transaction(tx => {
+    tx.insert(ryzeSkillRegistryRevisions).values({
+      ...record,
+      permissions: JSON.stringify(record.permissions), dependencies: JSON.stringify(record.dependencies),
+      inputContract: JSON.stringify(record.inputContract), outputContract: JSON.stringify(record.outputContract),
+    }).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, record.skillId, revision, "proposed", {
+      catalog: input.sourceCatalog, sourceItemId: input.sourceItemId, sourceVersion: input.sourceVersion,
+      sourceHash: input.sourceHash, contentHash: input.contentHash, activationMode: input.activationMode,
+    })).run();
+  });
+  return redactSkillRegistryRevision(record);
+}
+
+async function ownedSkillRegistryRow(userId: number, revisionId: string) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.id, revisionId),
+    eq(ryzeSkillRegistryRevisions.userId, userId),
+    eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+  )).limit(1);
+  if (!row) throw new Error("Skill revision is missing or not owned by this user.");
+  return { db, row, record: toSkillRegistryRevision(row) };
+}
+
+export async function getSkillRegistryReviewContent(userId: number, revisionId: string) {
+  const { record } = await ownedSkillRegistryRow(userId, revisionId);
+  return { ...redactSkillRegistryRevision(record), instructionContent: record.instructionContent ?? "" };
+}
+
+export async function validateStoredSkillRegistryRevision(userId: number, revisionId: string, expectedContentHash: string) {
+  const { db, row, record } = await ownedSkillRegistryRow(userId, revisionId);
+  if (row.status !== "proposed" || row.contentHash !== expectedContentHash) throw new Error("Validation must match the exact proposed revision and content hash.");
+  const digest = crypto.createHash("sha256").update(row.instructionContent ?? "", "utf8").digest("hex");
+  if (digest !== row.contentHash || !row.instructionContent || row.instructionContent.length > 4000) throw new Error("Skill content failed the bounded integrity check.");
+  if (row.activationMode === "declarative" && (JSON.parse(row.permissions) as string[]).some(permission => permission !== "L0_READ")) throw new Error("Declarative skills may request only L0_READ.");
+  assertSkillStatusTransition(record.status, "prepared");
+  assertSkillStatusTransition("prepared", "isolated");
+  assertSkillStatusTransition("isolated", "validated");
+  const evidence = `catalog-static-v1:${digest.slice(0, 24)}`;
+  const updatedAt = new Date();
+  db.transaction(tx => {
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "validated", validationStatus: "passed", validationEvidence: evidence, updatedAt })
+      .where(and(eq(ryzeSkillRegistryRevisions.id, revisionId), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`))).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, row.skillId, row.revision, "validated", { evidence, contentHash: row.contentHash })).run();
+  });
+  return redactSkillRegistryRevision({ ...record, status: "validated", validationStatus: "passed", validationEvidence: evidence, updatedAt });
+}
+
+export async function approveSkillRegistryRevision(userId: number, revisionId: string, expectedContentHash: string) {
+  const { db, row, record } = await ownedSkillRegistryRow(userId, revisionId);
+  if (row.status !== "validated" || row.validationStatus !== "passed" || row.contentHash !== expectedContentHash) throw new Error("Approval must match the exact validated revision and content hash.");
+  const approvalId = `skill_approval_${nanoid(16)}`;
+  const approvalAt = new Date();
+  const approved: SkillRegistryRevision = { ...record, status: "approved", ownerApprovalId: approvalId, ownerApprovalAt: approvalAt, updatedAt: approvalAt };
+  assertSkillStatusTransition(record.status, "approved");
+  assertValidSkillRegistryRevision(approved);
+  db.transaction(tx => {
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "approved", ownerApprovalId: approvalId, ownerApprovalAt: approvalAt, updatedAt: approvalAt })
+      .where(and(eq(ryzeSkillRegistryRevisions.id, revisionId), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`))).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, row.skillId, row.revision, "approved", { approvalId, contentHash: row.contentHash })).run();
+  });
+  return redactSkillRegistryRevision(approved);
+}
+
+export async function activateSkillRegistryRevision(userId: number, revisionId: string, expectedContentHash: string) {
+  const { db, row, record } = await ownedSkillRegistryRow(userId, revisionId);
+  if (row.status !== "approved" || row.activationMode !== "declarative" || row.contentHash !== expectedContentHash) throw new Error("Only an exactly approved declarative revision can be activated; adapter-required entries remain unavailable.");
+  const previousActive = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    eq(ryzeSkillRegistryRevisions.skillId, row.skillId), eq(ryzeSkillRegistryRevisions.status, "active"),
+  )).limit(1);
+  assertSkillStatusTransition(record.status, "active");
+  const active: SkillRegistryRevision = { ...record, status: "active", updatedAt: new Date() };
+  assertImmutableApprovedFields(record, active);
+  assertValidSkillRegistryRevision(active);
+  db.transaction(tx => {
+    if (previousActive[0]) tx.update(ryzeSkillRegistryRevisions).set({ status: "monitored", updatedAt: new Date() }).where(and(
+      eq(ryzeSkillRegistryRevisions.id, previousActive[0].id), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    )).run();
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "active", updatedAt: active.updatedAt })
+      .where(and(eq(ryzeSkillRegistryRevisions.id, revisionId), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`))).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, row.skillId, row.revision, "activated", {
+      contentHash: row.contentHash, supersedesRevision: previousActive[0]?.revision ?? null,
+    })).run();
+  });
+  return redactSkillRegistryRevision(active);
+}
+
+export async function disableSkillRegistrySkill(userId: number, skillId: string) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    eq(ryzeSkillRegistryRevisions.skillId, skillId), eq(ryzeSkillRegistryRevisions.status, "active"),
+  )).limit(1);
+  if (!row) throw new Error("No active owner-scoped skill revision was found.");
+  const record = toSkillRegistryRevision(row);
+  assertSkillStatusTransition(record.status, "disabled");
+  const updatedAt = new Date();
+  db.transaction(tx => {
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "disabled", updatedAt }).where(and(
+      eq(ryzeSkillRegistryRevisions.id, row.id), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    )).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, row.skillId, row.revision, "disabled", { contentHash: row.contentHash })).run();
+  });
+  return redactSkillRegistryRevision({ ...record, status: "disabled", updatedAt });
+}
+
+export async function rollbackSkillRegistrySkill(userId: number, skillId: string, targetRevision: string) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    eq(ryzeSkillRegistryRevisions.skillId, skillId),
+  ));
+  const currentRow = rows.find(row => row.status === "active");
+  const targetRow = rows.find(row => row.revision === targetRevision);
+  const current = currentRow ? toSkillRegistryRevision(currentRow) : null;
+  const target = targetRow ? toSkillRegistryRevision(targetRow) : null;
+  if (!current) throw new Error("No active owner-scoped revision exists to roll back.");
+  if (!target) throw new Error("Rollback target does not exist.");
+  assertValidRollbackPointer(current, target);
+  assertSkillStatusTransition(current.status, "rolled_back");
+  if (target.status === "monitored") assertSkillStatusTransition(target.status, "active");
+  assertImmutableApprovedFields(current, current);
+  assertImmutableApprovedFields(target, target);
+  const updatedAt = new Date();
+  db.transaction(tx => {
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "rolled_back", updatedAt }).where(and(
+      eq(ryzeSkillRegistryRevisions.id, currentRow!.id), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    )).run();
+    tx.update(ryzeSkillRegistryRevisions).set({ status: "active", updatedAt }).where(and(
+      eq(ryzeSkillRegistryRevisions.id, targetRow!.id), eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    )).run();
+    tx.insert(ryzeSkillRegistryEvents).values(skillRegistryEventValues(userId, skillId, current.revision, "rollback", {
+      fromRevision: current.revision, toRevision: target.revision, targetContentHash: target.contentHash,
+    })).run();
+  });
+  return { fromRevision: current.revision, activeRevision: target.revision };
+}
+
+export async function listSkillRegistryEvents(userId: number, skillId: string) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeSkillRegistryEvents).where(and(
+    eq(ryzeSkillRegistryEvents.userId, userId), eq(ryzeSkillRegistryEvents.ownerScope, `owner:${userId}`), eq(ryzeSkillRegistryEvents.skillId, skillId),
+  )).orderBy(desc(ryzeSkillRegistryEvents.createdAt)).limit(100);
+  return rows.map(row => ({ ...row, detail: parseRegistryJson(row.detail, "event detail", {} as Record<string, unknown>) }));
+}
+
+export async function listActiveSkillGuidance(userId: number) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeSkillRegistryRevisions).where(and(
+    eq(ryzeSkillRegistryRevisions.userId, userId), eq(ryzeSkillRegistryRevisions.ownerScope, `owner:${userId}`),
+    eq(ryzeSkillRegistryRevisions.status, "active"), eq(ryzeSkillRegistryRevisions.activationMode, "declarative"),
+    eq(ryzeSkillRegistryRevisions.validationStatus, "passed"),
+  )).orderBy(desc(ryzeSkillRegistryRevisions.updatedAt)).limit(12);
+  return rows.filter(row => row.ownerApprovalId && row.ownerApprovalAt && row.permissions === JSON.stringify(["L0_READ"]) && row.instructionContent.length <= 4000)
+    .map(row => ({ skillId: row.skillId, name: row.name, description: row.description, instructionContent: row.instructionContent, contentHash: row.contentHash }));
 }
 
 export async function saveFileMetadata(userId: number, input: { taskId?: string; storageKey: string; originalName: string; mimeType: string; byteSize: number; category: string; source: "upload" | "generated"; telegramOrigin?: { chatId: string; senderId: string; messageId: string }; sourceFileId?: string; sourceContentHash?: string; generatorLabel?: string }) {

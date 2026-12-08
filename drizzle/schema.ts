@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  check,
   integer,
   sqliteTable,
   text,
@@ -28,10 +29,15 @@ export const ryzeSessions = sqliteTable("ryze_sessions", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  telegramSubadminId: integer("telegramSubadminId"),
+  telegramSubadminVersion: integer("telegramSubadminVersion"),
   status: text("status", { enum: ["active", "archived"] }).default("active").notNull(),
   createdAt: timestampMs("createdAt"),
   updatedAt: timestampMs("updatedAt"),
-}, (table) => [uniqueIndex("ryze_sessions_user_name_uq").on(table.userId, table.name)]);
+}, (table) => [
+  uniqueIndex("ryze_sessions_user_name_uq").on(table.userId, table.name),
+  uniqueIndex("ryze_sessions_telegram_subadmin_version_uq").on(table.userId, table.telegramSubadminId, table.telegramSubadminVersion),
+]);
 
 export const ryzeOpenCodeSessions = sqliteTable("ryze_opencode_sessions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -227,6 +233,12 @@ export const ryzeSkillRegistryRevisions = sqliteTable("ryze_skill_registry_revis
   inputContract: text("inputContract").notNull().default("{}"),
   outputContract: text("outputContract").notNull().default("{}"),
   contentHash: text("contentHash").notNull(),
+  sourceCatalog: text("sourceCatalog", { enum: ["ecc", "public"] }),
+  sourceItemId: text("sourceItemId"),
+  sourceVersion: text("sourceVersion"),
+  sourceHash: text("sourceHash"),
+  activationMode: text("activationMode", { enum: ["declarative", "adapter_required", "catalog_only"] }).notNull().default("declarative"),
+  instructionContent: text("instructionContent").notNull().default(""),
   previousRevision: text("previousRevision"),
   validationStatus: text("validationStatus", { enum: ["not-run", "passed", "failed", "expired"] }).notNull().default("not-run"),
   validationEvidence: text("validationEvidence"),
@@ -236,6 +248,19 @@ export const ryzeSkillRegistryRevisions = sqliteTable("ryze_skill_registry_revis
   updatedAt: timestampMs("updatedAt"),
 }, (table) => [
   uniqueIndex("ryze_skill_registry_owner_skill_revision_uq").on(table.userId, table.skillId, table.revision),
+]);
+
+export const ryzeSkillRegistryEvents = sqliteTable("ryze_skill_registry_events", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  ownerScope: text("ownerScope").notNull(),
+  skillId: text("skillId").notNull(),
+  revision: text("revision").notNull(),
+  action: text("action", { enum: ["proposed", "validated", "approved", "activated", "disabled", "rollback"] }).notNull(),
+  detail: text("detail").notNull().default("{}"),
+  createdAt: timestampMs("createdAt"),
+}, (table) => [
+  index("ryze_skill_registry_events_owner_skill_idx").on(table.userId, table.ownerScope, table.skillId, table.createdAt),
 ]);
 
 export const ryzeCatalogAdapterProposals = sqliteTable("ryze_catalog_adapter_proposals", {
@@ -404,6 +429,25 @@ export const ryzeTelegramAccess = sqliteTable("ryze_telegram_access", {
   permanentSecretCodeHash: text("permanentSecretCodeHash"),
   updatedAt: timestampMs("updatedAt"),
 });
+
+export const ryzeTelegramSubadmins = sqliteTable("ryze_telegram_subadmins", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  telegramUserId: text("telegramUserId").notNull(),
+  displayName: text("displayName").notNull(),
+  permission: text("permission", { enum: ["chat_only", "assistant", "operations"] }).notNull(),
+  status: text("status", { enum: ["active", "removed"] }).default("active").notNull(),
+  version: integer("version").default(1).notNull(),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_telegram_subadmins_owner_tg_active_uq").on(table.userId, table.telegramUserId).where(sql`status = 'active'`),
+  index("ryze_telegram_subadmins_owner_status_idx").on(table.userId, table.status, table.updatedAt),
+  check("ryze_telegram_subadmins_tg_id_check", sql`length(${table.telegramUserId}) BETWEEN 1 AND 32 AND substr(${table.telegramUserId}, 1, 1) BETWEEN '1' AND '9' AND ${table.telegramUserId} NOT GLOB '*[^0-9]*'`),
+  check("ryze_telegram_subadmins_name_check", sql`length(trim(${table.displayName})) BETWEEN 1 AND 80`),
+  check("ryze_telegram_subadmins_permission_check", sql`${table.permission} IN ('chat_only', 'assistant', 'operations')`),
+  check("ryze_telegram_subadmins_status_check", sql`${table.status} IN ('active', 'removed')`),
+]);
 
 export const ryzeTelegramLogs = sqliteTable("ryze_telegram_logs", {
   id: integer("id").primaryKey({ autoIncrement: true }),

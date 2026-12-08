@@ -37,6 +37,12 @@ export type SkillRegistryRevision = {
   inputContract: Record<string, unknown>;
   outputContract: Record<string, unknown>;
   contentHash: string;
+  sourceCatalog?: "ecc" | "public" | null;
+  sourceItemId?: string | null;
+  sourceVersion?: string | null;
+  sourceHash?: string | null;
+  activationMode?: "declarative" | "adapter_required" | "catalog_only";
+  instructionContent?: string;
   previousRevision: string | null;
   validationStatus: SkillValidationStatus;
   validationEvidence: string | null;
@@ -57,8 +63,8 @@ const TRANSITIONS: Record<SkillStatus, readonly SkillStatus[]> = {
   isolated: ["validated", "blocked"],
   validated: ["approved", "blocked"],
   approved: ["active", "retired", "blocked"],
-  active: ["monitored", "rolled_back", "retired", "blocked"],
-  monitored: ["rolled_back", "retired", "blocked"],
+  active: ["monitored", "rolled_back", "retired", "blocked", "disabled"],
+  monitored: ["active", "rolled_back", "retired", "blocked", "disabled"],
   rolled_back: ["retired", "blocked"],
   retired: [],
   blocked: [],
@@ -135,6 +141,13 @@ export function validateSkillRegistryRevision(
   if (!isBoundedStructuredMetadata(record.inputContract)) issues.push("inputContract must be bounded metadata without forbidden payload fields.");
   if (!isBoundedStructuredMetadata(record.outputContract)) issues.push("outputContract must be bounded metadata without forbidden payload fields.");
   if (!boundedString(record.contentHash, 64) || !SHA256.test(record.contentHash ?? "")) issues.push("contentHash must be a SHA-256 value.");
+  if (record.sourceCatalog !== undefined && record.sourceCatalog !== null && !["ecc", "public"].includes(record.sourceCatalog)) issues.push("sourceCatalog is invalid.");
+  if (record.sourceItemId !== undefined && record.sourceItemId !== null && !boundedString(record.sourceItemId, 240)) issues.push("sourceItemId is invalid.");
+  if (record.sourceVersion !== undefined && record.sourceVersion !== null && !boundedString(record.sourceVersion, 160)) issues.push("sourceVersion is invalid.");
+  if (record.sourceHash !== undefined && record.sourceHash !== null && !SHA256.test(record.sourceHash)) issues.push("sourceHash must be a SHA-256 value.");
+  if (record.activationMode !== undefined && !["declarative", "adapter_required", "catalog_only"].includes(record.activationMode)) issues.push("activationMode is invalid.");
+  if (record.instructionContent !== undefined && (typeof record.instructionContent !== "string" || record.instructionContent.length > 4000)) issues.push("instructionContent must be bounded plain-text guidance.");
+  if (record.status === "active" && record.activationMode !== undefined && record.activationMode !== "declarative") issues.push("only declarative catalog content can be activated without a separately approved adapter.");
   if (record.previousRevision !== null && record.previousRevision !== undefined && (!boundedString(record.previousRevision, 40) || !REVISION.test(record.previousRevision))) issues.push("previousRevision is invalid.");
   if (!VALIDATION_STATUSES.includes(record.validationStatus as SkillValidationStatus)) issues.push("validationStatus is invalid.");
   if (record.validationEvidence !== null && record.validationEvidence !== undefined && (!boundedString(record.validationEvidence, 200) || !SAFE_EVIDENCE.test(record.validationEvidence))) issues.push("validationEvidence must be a sanitized reference.");
@@ -173,11 +186,11 @@ export function assertSkillStatusTransition(from: SkillStatus, to: SkillStatus) 
 }
 
 export function assertImmutableApprovedFields(
-  before: Pick<SkillRegistryRevision, "status" | "skillId" | "tier" | "revision" | "contentHash" | "permissions" | "dependencies" | "inputContract" | "outputContract" | "previousRevision">,
-  after: Pick<SkillRegistryRevision, "skillId" | "tier" | "revision" | "contentHash" | "permissions" | "dependencies" | "inputContract" | "outputContract" | "previousRevision">,
+  before: Pick<SkillRegistryRevision, "status" | "skillId" | "tier" | "revision" | "contentHash" | "permissions" | "dependencies" | "inputContract" | "outputContract" | "previousRevision" | "sourceCatalog" | "sourceItemId" | "sourceVersion" | "sourceHash" | "activationMode" | "instructionContent">,
+  after: Pick<SkillRegistryRevision, "skillId" | "tier" | "revision" | "contentHash" | "permissions" | "dependencies" | "inputContract" | "outputContract" | "previousRevision" | "sourceCatalog" | "sourceItemId" | "sourceVersion" | "sourceHash" | "activationMode" | "instructionContent">,
 ) {
   if (before.status !== "approved" && before.status !== "active" && before.status !== "monitored") return;
-  const fields: Array<keyof typeof after> = ["skillId", "tier", "revision", "contentHash", "permissions", "dependencies", "inputContract", "outputContract", "previousRevision"];
+  const fields: Array<keyof typeof after> = ["skillId", "tier", "revision", "contentHash", "permissions", "dependencies", "inputContract", "outputContract", "previousRevision", "sourceCatalog", "sourceItemId", "sourceVersion", "sourceHash", "activationMode", "instructionContent"];
   for (const field of fields) {
     if (!jsonEqual(before[field], after[field])) throw new Error(`Approved skill registry field ${field} is immutable.`);
   }
@@ -205,6 +218,11 @@ export function redactSkillRegistryRevision(record: SkillRegistryRevision) {
     inputContract: redactStructuredMetadata(record.inputContract),
     outputContract: redactStructuredMetadata(record.outputContract),
     contentHash: record.contentHash,
+    sourceCatalog: record.sourceCatalog ?? null,
+    sourceItemId: record.sourceItemId ?? null,
+    sourceVersion: record.sourceVersion ?? null,
+    sourceHash: record.sourceHash ?? null,
+    activationMode: record.activationMode ?? "declarative",
     previousRevision: record.previousRevision,
     validationStatus: record.validationStatus,
     validationEvidence: record.validationEvidence,

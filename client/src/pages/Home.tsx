@@ -1,6 +1,7 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import DashboardLayout from "@/components/DashboardLayout";
 import MemoryGovernancePanel from "@/components/MemoryGovernancePanel";
+import SkillCatalogPanel from "@/components/SkillCatalogPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,12 +54,13 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-type View = "workspace" | "memory" | "files" | "settings";
+type View = "workspace" | "memory" | "files" | "catalog" | "settings";
 
 const viewItems: { id: View; label: string; icon: typeof Activity }[] = [
   { id: "workspace", label: "Workspace", icon: Activity },
   { id: "memory", label: "Memory vault", icon: BrainCircuit },
   { id: "files", label: "File manifest", icon: FolderOpen },
+  { id: "catalog", label: "Skills & catalogs", icon: Sparkles },
   { id: "settings", label: "Settings", icon: Settings2 },
 ];
 
@@ -213,6 +215,7 @@ export default function Home() {
   const catalogAdapterProposals = trpc.ryze.catalogAdapterProposals.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
   const browserBridgeStatus = trpc.ryze.browserBridgeStatus.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 5000 });
   const watchdogIncidents = trpc.ryze.watchdogIncidents.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
+  const watchdogActivity = trpc.ryze.watchdogActivity.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 5000 });
   const prepareBrowserBridge = trpc.ryze.prepareBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge is prepared. You can start it from this dashboard."); }, onError: error => toast.error(error.message) });
   const startBrowserBridge = trpc.ryze.startBrowserBridge.useMutation({
     onSuccess: async result => {
@@ -302,6 +305,14 @@ export default function Home() {
   });
   const setTelegramAdmin = trpc.ryze.setTelegramAdminIdentity.useMutation({
     onSuccess: () => { void telegramControl.refetch(); toast.success("Telegram admin identity updated."); },
+    onError: error => toast.error(error.message),
+  });
+  const saveTelegramSubadmin = trpc.ryze.saveTelegramSubadmin.useMutation({
+    onSuccess: async () => { await telegramControl.refetch(); toast.success("Sub-admin saved. A new session will be used after any role or name change."); },
+    onError: error => toast.error(error.message),
+  });
+  const removeTelegramSubadmin = trpc.ryze.removeTelegramSubadmin.useMutation({
+    onSuccess: async () => { await telegramControl.refetch(); toast.success("Sub-admin removed. Access is revoked immediately; the audit history is retained."); },
     onError: error => toast.error(error.message),
   });
   const setTelegramPermanentCode = trpc.ryze.setTelegramPermanentCode.useMutation({
@@ -726,6 +737,7 @@ export default function Home() {
           deletingFile={deleteFile.isPending}
         />
       )}
+      {activeView === "catalog" && <SkillCatalogPanel />}
       {activeView === "settings" && (
             <SettingsView
           settings={settings}
@@ -781,6 +793,8 @@ export default function Home() {
           saveTelegramAccount={input => saveTelegramAccount.mutate(input)}
           removeTelegramAccount={() => removeTelegramAccount.mutate()}
           setTelegramAdmin={identity => setTelegramAdmin.mutate({ identity })}
+          saveTelegramSubadmin={input => saveTelegramSubadmin.mutate(input)}
+          removeTelegramSubadmin={input => removeTelegramSubadmin.mutate(input)}
           setTelegramPermanentCode={code => setTelegramPermanentCode.mutate({ code })}
           issueTelegramCode={() => issueTelegramCode.mutate()}
           telegramCode={telegramCode}
@@ -816,7 +830,7 @@ export default function Home() {
           privateRestoreRunning={privateRestore.isPending}
         />
       )}
-      {activeView === "settings" && localBuild ? <WatchdogRecoveryPanel incidents={watchdogIncidents.data ?? []} /> : null}
+      {activeView === "settings" && localBuild ? <><WatchdogActivityPanel activity={watchdogActivity.data} /><WatchdogRecoveryPanel incidents={watchdogIncidents.data ?? []} /></> : null}
       </div>
     </DashboardLayout>
   );
@@ -830,6 +844,29 @@ function recoveryStateClass(state: string) {
 
 function notificationStatusLabel(status: string) {
   return status === "queued" ? "queue attempted; delivery unconfirmed" : status.replaceAll("_", " ");
+}
+
+function WatchdogActivityPanel({ activity }: { activity?: { state: string; pid: number | null; activity: string | null; currentService: string | null; updatedAt: string | null; lastCheckAt: string | null; serviceStatuses: Partial<Record<string, string>>; failureCounts: Partial<Record<string, number>>; restartCounts: Partial<Record<string, number>>; rollbackRequired: boolean } }) {
+  const labels: Record<string, string> = { running: "Running", stopped: "Stopped — review needed", stale: "Heartbeat is old", not_detected: "Not detected", unavailable: "Status unavailable" };
+  const tone = activity?.state === "running" ? "text-emerald-200" : activity?.state === "stopped" || activity?.state === "unavailable" ? "text-rose-200" : "text-amber-200";
+  const services = ["ryze", "opencode", "freellmapi", "browser_bridge"];
+  return (
+    <section className="mt-4 rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.035] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-cyan-100">Watchdog activity</h2>
+        <Badge className="border border-cyan-300/20 bg-cyan-300/10 text-cyan-100">{labels[activity?.state ?? ""] ?? "Checking…"}</Badge>
+      </div>
+      <p className="mt-2 text-xs leading-5 text-slate-400">This is read from the watchdog’s local heartbeat. If no heartbeat is found, it may mean the watchdog is not running or the installed version does not yet publish status.</p>
+      <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+        <div><span className="text-slate-500">Process / current action</span><p className={`mt-1 font-medium ${tone}`}>{activity?.pid ? `PID ${activity.pid}` : "Not confirmed"}{activity?.activity ? ` · ${activity.activity.replaceAll("_", " ")}` : ""}{activity?.currentService ? ` · ${activity.currentService.replaceAll("_", " ")}` : ""}</p></div>
+        <div><span className="text-slate-500">Last heartbeat</span><p className="mt-1 text-slate-300">{formatDate(activity?.updatedAt)}</p></div>
+        <div><span className="text-slate-500">Last health check</span><p className="mt-1 text-slate-300">{formatDate(activity?.lastCheckAt)}</p></div>
+        <div><span className="text-slate-500">Restart activity</span><p className="mt-1 text-slate-300">{services.map(service => `${service.replaceAll("_", " ")}: ${activity?.restartCounts?.[service] ?? 0}`).join(" · ")}</p></div>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">{services.map(service => <Badge key={service} className="border border-white/10 bg-white/[0.04] text-slate-300">{service.replaceAll("_", " ")}: {activity?.serviceStatuses?.[service]?.replaceAll("_", " ") ?? "No check yet"}{typeof activity?.failureCounts?.[service] === "number" ? ` · ${activity.failureCounts[service]} failures` : ""}</Badge>)}</div>
+      {activity?.rollbackRequired ? <p className="mt-3 text-xs font-medium text-rose-200">The watchdog reached its retry limit and stopped automatic recovery.</p> : null}
+    </section>
+  );
 }
 
 function WatchdogRecoveryPanel({ incidents }: { incidents: Array<{ incidentId: string; serviceKey: string; state: string; attempt: number; probeStatus: string; installedRevision: string; notificationStatus: string; createdAt: Date | string }> }) {
@@ -1459,12 +1496,77 @@ function FilesView({
   );
 }
 
+function TelegramSubadminEditor({
+  record,
+  save,
+  remove,
+}: {
+  record: { telegramUserId: string; displayName: string; permission: "chat_only" | "assistant" | "operations"; version: number };
+  save: (input: { telegramUserId: string; displayName: string; permission: "chat_only" | "assistant" | "operations" }) => void;
+  remove: (input: { telegramUserId: string }) => void;
+}) {
+  const [displayName, setDisplayName] = useState(record.displayName);
+  const [permission, setPermission] = useState(record.permission);
+  useEffect(() => { setDisplayName(record.displayName); setPermission(record.permission); }, [record.displayName, record.permission]);
+  return (
+    <div className="grid gap-2 rounded-lg border border-white/[0.07] bg-black/10 p-3 sm:grid-cols-[1fr_1.3fr_1fr_auto_auto] sm:items-center">
+      <span className="font-mono text-xs text-slate-300">{record.telegramUserId}</span>
+      <Input value={displayName} maxLength={80} onChange={event => setDisplayName(event.target.value)} aria-label={`Display name for ${record.telegramUserId}`} className="border-white/10 bg-black/20 text-slate-100" />
+      <select value={permission} onChange={event => setPermission(event.target.value as typeof permission)} aria-label={`Permission for ${record.telegramUserId}`} className="h-10 rounded-md border border-white/10 bg-slate-950 px-3 text-sm text-slate-100">
+        <option value="chat_only">Chat only</option><option value="assistant">Assistant</option><option value="operations">Operations</option>
+      </select>
+      <Button onClick={() => save({ telegramUserId: record.telegramUserId, displayName, permission })} disabled={!displayName.trim()} className="bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]">Save</Button>
+      <Button onClick={() => remove({ telegramUserId: record.telegramUserId })} variant="outline" className="border-rose-300/20 text-rose-200 hover:bg-rose-300/10">Remove</Button>
+      <p className="text-[10px] text-slate-500 sm:col-span-full">Access version {record.version}. Saving a changed name or role starts a fresh dedicated Ryze session.</p>
+    </div>
+  );
+}
+
+function TelegramSubadminManager({
+  subadmins = [],
+  save,
+  remove,
+}: {
+  subadmins?: Array<{ telegramUserId: string; displayName: string; permission: "chat_only" | "assistant" | "operations"; version: number }>;
+  save: (input: { telegramUserId: string; displayName: string; permission: "chat_only" | "assistant" | "operations" }) => void;
+  remove: (input: { telegramUserId: string }) => void;
+}) {
+  const [telegramUserId, setTelegramUserId] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [permission, setPermission] = useState<"chat_only" | "assistant" | "operations">("chat_only");
+  return (
+    <div className="mt-4 rounded-xl border border-white/[0.07] bg-black/10 p-3">
+      <div className="flex items-center justify-between gap-3"><span className="text-xs font-semibold text-slate-200">Sub-admins</span><Badge className="border border-violet-300/20 bg-violet-300/10 text-violet-200">{subadmins.length} active</Badge></div>
+      <p className="mt-2 text-[11px] leading-5 text-slate-500">Only the permanent owner can manage this list. Each person must use their own private Telegram chat, identified by numeric user ID. Their saved name is used when Ryze addresses them; each identity has an isolated session.</p>
+      <div className="mt-3 space-y-2">
+        {subadmins.map(record => <TelegramSubadminEditor key={record.telegramUserId} record={record} save={save} remove={remove} />)}
+        {!subadmins.length ? <p className="text-xs text-slate-500">No sub-admins have been added.</p> : null}
+      </div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1.2fr_1fr_auto] sm:items-center">
+        <Input value={telegramUserId} inputMode="numeric" maxLength={32} onChange={event => setTelegramUserId(event.target.value.replace(/\D/g, ""))} placeholder="Numeric Telegram user ID" className="border-white/10 bg-black/20 text-slate-100" />
+        <Input value={displayName} maxLength={80} onChange={event => setDisplayName(event.target.value)} placeholder="Name Ryze should use" className="border-white/10 bg-black/20 text-slate-100" />
+        <select value={permission} onChange={event => setPermission(event.target.value as typeof permission)} aria-label="New sub-admin permission" className="h-10 rounded-md border border-white/10 bg-slate-950 px-3 text-sm text-slate-100">
+          <option value="chat_only">Chat only</option><option value="assistant">Assistant</option><option value="operations">Operations</option>
+        </select>
+        <Button onClick={() => { save({ telegramUserId, displayName, permission }); setTelegramUserId(""); setDisplayName(""); setPermission("chat_only"); }} disabled={!/^[1-9]\d{0,31}$/.test(telegramUserId) || !displayName.trim()} className="bg-violet-400/15 text-violet-100 hover:bg-violet-400/25"><Plus className="mr-2 size-4" />Add sub-admin</Button>
+      </div>
+      <div className="mt-3 grid gap-2 text-[10px] leading-4 text-slate-500 sm:grid-cols-3">
+        <p><strong className="text-slate-300">Chat only:</strong> chat only; no files, timers, status, or owner controls.</p>
+        <p><strong className="text-slate-300">Assistant:</strong> chat, same-chat files, and explicit timer commands; no settings or worker controls.</p>
+        <p><strong className="text-slate-300">Operations:</strong> Assistant access plus read-only worker health status.</p>
+      </div>
+    </div>
+  );
+}
+
 function TelegramSettingsCard({
   control,
   bridge,
   saveAccount,
   removeAccount,
   setAdmin,
+  saveSubadmin,
+  removeSubadmin,
   setPermanentCode,
   issueCode,
   telegramCode,
@@ -1482,6 +1584,8 @@ function TelegramSettingsCard({
   saveAccount: (input: { label: string; phoneMasked: string; telegramUserId?: string; status?: "configured" | "authorized" | "paused" | "removed" }) => void;
   removeAccount: () => void;
   setAdmin: (telegramUserId: string) => void;
+  saveSubadmin: (input: { telegramUserId: string; displayName: string; permission: "chat_only" | "assistant" | "operations" }) => void;
+  removeSubadmin: (input: { telegramUserId: string }) => void;
   setPermanentCode: (code: string) => void;
   issueCode: () => void;
   telegramCode: { code: string; expiresAt: string } | null;
@@ -1522,7 +1626,7 @@ function TelegramSettingsCard({
           <Input type="password" value={apiHash} onChange={event => setApiHash(event.target.value)} placeholder="Telegram API hash" className="border-white/10 bg-black/20 text-slate-100" />
           <Input value={phone} onChange={event => setPhone(event.target.value)} placeholder="Phone number, e.g. +60123456789" className="border-white/10 bg-black/20 text-slate-100" />
         </div>
-        <p className="mt-2 text-[11px] leading-5 text-slate-500">Ryze authorizes the permanent admin identity below. Other senders are ignored unless they send the exact recovery code, which grants one-hour temporary access. No group or chat allowlist is required.</p>
+        <p className="mt-2 text-[11px] leading-5 text-slate-500">Ryze authorizes the permanent admin identity below and owner-approved sub-admin IDs. Other private-chat senders are ignored unless they send the exact recovery code, which grants one-hour temporary access. Sub-admins cannot use recovery codes to gain owner access. Group messages are currently ignored.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button disabled={!apiId || !apiHash || !phone} onClick={() => configureBridge({ apiId, apiHash, phone })} className="bg-violet-400/15 text-violet-100 hover:bg-violet-400/25">Prepare Telegram</Button>
           <Button disabled={!bridge?.configured || bridge?.processRunning} onClick={startLogin} className="bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25">Start login</Button>
@@ -1542,8 +1646,9 @@ function TelegramSettingsCard({
       </div>
       <div className="mt-4 rounded-xl border border-white/[0.07] bg-black/10 p-3">
         <div className="flex items-center justify-between gap-3"><span className="text-xs font-semibold text-slate-200">Permanent admin Telegram identity</span><Badge className="border border-cyan-300/20 bg-cyan-300/10 text-cyan-200">{control?.access?.adminTelegramUserId || control?.access?.adminTelegramUsername ? "configured" : "not set"}</Badge></div>
-        <div className="mt-3 flex gap-2"><Input value={adminId} onChange={event => setAdminId(event.target.value.trim())} placeholder="Numeric ID or @username" className="border-white/10 bg-black/20 text-slate-100" /><Button disabled={!/^\d{1,32}$/.test(adminId) && !/^@[A-Za-z0-9_]{5,32}$/.test(adminId)} onClick={() => setAdmin(adminId)} className="bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]">Save admin identity</Button></div>
+      <div className="mt-3 flex gap-2"><Input value={adminId} onChange={event => setAdminId(event.target.value.trim())} placeholder="Numeric ID or @username" className="border-white/10 bg-black/20 text-slate-100" /><Button disabled={!/^\d{1,32}$/.test(adminId) && !/^@[A-Za-z0-9_]{5,32}$/.test(adminId)} onClick={() => setAdmin(adminId)} className="bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]">Save admin identity</Button></div>
         <p className="mt-2 text-[11px] leading-5 text-slate-500"><strong className="text-slate-300">Who:</strong> this is the sender identity allowed by default. Use a numeric ID or an exact Telegram username beginning with `@`. In a private chat or group, this sender-only rule is applied to every incoming message.</p>
+        <TelegramSubadminManager subadmins={control?.subadmins ?? []} save={saveSubadmin} remove={removeSubadmin} />
         <div className="mt-3 flex gap-2"><Input type="password" value={permanentCode} onChange={event => setPermanentCodeValue(event.target.value)} placeholder="Permanent recovery code (6+ characters)" className="border-white/10 bg-black/20 text-slate-100" /><Button disabled={permanentCode.length < 6} onClick={() => { setPermanentCode(permanentCode); setPermanentCodeValue(""); }} className="bg-amber-400/15 text-amber-100 hover:bg-amber-400/25">Save recovery code</Button></div>
         <p className="mt-2 text-[11px] leading-5 text-slate-500">Store this code privately. To use it from Telegram, send only the exact code. Ryze stores only a hash and never writes the code to logs.</p>
       </div>
@@ -1690,6 +1795,8 @@ function SettingsView({
   saveTelegramAccount,
   removeTelegramAccount,
   setTelegramAdmin,
+  saveTelegramSubadmin,
+  removeTelegramSubadmin,
   setTelegramPermanentCode,
   issueTelegramCode,
   telegramCode,
@@ -1768,6 +1875,8 @@ function SettingsView({
   saveTelegramAccount: (input: { label: string; phoneMasked: string; telegramUserId?: string; status?: "configured" | "authorized" | "paused" | "removed" }) => void;
   removeTelegramAccount: () => void;
   setTelegramAdmin: (telegramUserId: string) => void;
+  saveTelegramSubadmin: (input: { telegramUserId: string; displayName: string; permission: "chat_only" | "assistant" | "operations" }) => void;
+  removeTelegramSubadmin: (input: { telegramUserId: string }) => void;
   setTelegramPermanentCode: (code: string) => void;
   issueTelegramCode: () => void;
   telegramCode: { code: string; expiresAt: string } | null;
@@ -1995,6 +2104,8 @@ function SettingsView({
               saveAccount={saveTelegramAccount}
               removeAccount={removeTelegramAccount}
               setAdmin={setTelegramAdmin}
+              saveSubadmin={saveTelegramSubadmin}
+              removeSubadmin={removeTelegramSubadmin}
               setPermanentCode={setTelegramPermanentCode}
               issueCode={issueTelegramCode}
               telegramCode={telegramCode}

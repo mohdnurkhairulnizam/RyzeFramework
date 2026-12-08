@@ -27,7 +27,8 @@ vi.mock("./routers/ryze", async (importOriginal) => {
 });
 
 const db = await import("./db");
-const { registerWorkerRoutes, buildGeneratedSummaryArtifact, buildGeneratedPdfArtifact, requestsGeneratedSummaryFile, requestsMemorySummary, requestsArtifactConversion } = await import("./workerApi");
+const { registerWorkerRoutes, buildGeneratedSummaryArtifact, buildGeneratedPdfArtifact, requestsGeneratedSummaryFile, requestsMemorySummary, requestsArtifactConversion, parseExplicitTimerCommand } = await import("./workerApi");
+const ryzeRouter = await import("./routers/ryze");
 const storage = await import("./storage");
 
 let server: Server;
@@ -82,6 +83,102 @@ async function uploadFile(overrides: Record<string, string> = {}, body = Buffer.
 }
 
 describe("Telegram file transfer boundary", () => {
+  it("accepts only explicit timer commands, never natural-language timer requests", () => {
+    expect(parseExplicitTimerCommand("/timer in 10s | Reveal the answer")).toEqual({ action: "schedule", when: { after: "10s" }, prompt: "Reveal the answer" });
+    expect(parseExplicitTimerCommand("/timer at 5:30pm | Follow up")).toEqual({ action: "schedule", when: { at: "5:30pm" }, prompt: "Follow up" });
+    expect(parseExplicitTimerCommand("/timer list")).toEqual({ action: "list" });
+    expect(parseExplicitTimerCommand("send me a random message in 10 seconds")).toBeNull();
+  });
+
+  it("enforces the three sub-admin roles, display names, session isolation, and recovery-code non-escalation", async () => {
+    await db.saveTelegramSubadmin(ownerId, { telegramUserId: "77777", displayName: "Chat Helper", permission: "chat_only" });
+    await db.saveTelegramSubadmin(ownerId, { telegramUserId: "88888", displayName: "Assistant Ava", permission: "assistant" });
+    await db.saveTelegramSubadmin(ownerId, { telegramUserId: "99999", displayName: "Ops Lee", permission: "operations" });
+
+    const fileCount = (await db.listFiles(ownerId)).length;
+    const deniedFile = await uploadFile({
+      "X-Ryze-Chat-Id": "77777", "X-Ryze-Sender-Id": "77777", "X-Ryze-Message-Id": "9200",
+    });
+    expect(deniedFile.status).toBe(403);
+    expect((await db.listFiles(ownerId)).length).toBe(fileCount);
+
+    const sendInbound = (senderId: string, text: string, messageId: string) => fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", chatId: senderId, senderId, senderName: "Telegram name", text, messageId, isPrivate: true }),
+    });
+    const deniedMemory = await sendInbound("77777", "Please summarize my memory.", "9201");
+    expect(await deniedMemory.json()).toMatchObject({ accepted: true, denied: "owner-context" });
+
+    vi.mocked(ryzeRouter.runOpenCodeChat).mockClear();
+    const chatReply = await sendInbound("77777", "Hello from Chat Helper", "9202");
+    const chatResult = await chatReply.json() as { taskId: string };
+    expect(chatReply.status).toBe(202);
+    expect(chatResult.taskId).toBeTruthy();
+    const assistantReply = await sendInbound("88888", "Hello from Assistant Ava", "9203");
+    const assistantResult = await assistantReply.json() as { taskId: string };
+    expect(assistantReply.status).toBe(202);
+    const chatTask = (await db.getDashboard(ownerId)).tasks.find(task => task.id === chatResult.taskId)!;
+    const assistantTask = (await db.getDashboard(ownerId)).tasks.find(task => task.id === assistantResult.taskId)!;
+    expect(chatTask.sessionId).not.toBe(assistantTask.sessionId);
+    const modelPrompts = vi.mocked(ryzeRouter.runOpenCodeChat).mock.calls.map(call => call[2].prompt);
+    expect(modelPrompts.some(prompt => prompt.includes("Assistant Ava") && prompt.includes("They are not the owner"))).toBe(true);
+    const queuedReplies = await db.listWorkerCommands(ownerId, "primary", 0);
+    const replyTexts = queuedReplies.filter(command => command.command === "send_message")
+      .map(command => JSON.parse(command.payload ?? "{}") as { chatId?: string; text?: string });
+    expect(replyTexts.some(command => command.chatId === "88888" && command.text?.startsWith("Ryze: Assistant Ava,"))).toBe(true);
+
+    const statusReply = await sendInbound("99999", "/status", "9204");
+    expect(await statusReply.json()).toMatchObject({ accepted: true, status: "online" });
+
+    const realFetch = globalThis.fetch;
+    let timerApiRequest: { url: string; init?: RequestInit } | undefined;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("http://127.0.0.1:3778/api/timers/v1/")) {
+        timerApiRequest = { url, init };
+        const body = url.endsWith("/list") ? { timers: [] } : { timerId: "abcdef0123456789", dueLocal: "2026-12-07T17:10:00+08:00" };
+        return { ok: true, text: async () => JSON.stringify(body) } as Response;
+      }
+      return realFetch(input, init);
+    });
+    try {
+      const timerReply = await sendInbound("88888", "/timer in 10s | Delayed follow-up", "9207");
+      expect(await timerReply.json()).toMatchObject({ accepted: true, timer: "schedule" });
+      expect(timerApiRequest?.url).toBe("http://127.0.0.1:3778/api/timers/v1/schedule");
+      expect(timerApiRequest?.init?.headers).toMatchObject({ Authorization: "Bearer test-worker-token" });
+      expect(JSON.parse(String(timerApiRequest?.init?.body))).toMatchObject({ chatId: "88888", senderId: "88888", timerSubadminId: expect.any(Number), timerSubadminVersion: expect.any(Number), after: "10s", prompt: "Delayed follow-up" });
+      const scheduledPayload = JSON.parse(String(timerApiRequest?.init?.body)) as { timerSubadminId: number; timerSubadminVersion: number };
+      const generation = { timerSubadminId: scheduledPayload.timerSubadminId, timerSubadminVersion: scheduledPayload.timerSubadminVersion };
+      const subadminList = await sendInbound("88888", "/timer list", "9209");
+      expect(await subadminList.json()).toMatchObject({ accepted: true, timer: "list" });
+      expect(JSON.parse(String(timerApiRequest?.init?.body))).toMatchObject({ chatId: "88888", senderId: "88888", ...generation });
+      const subadminCancel = await sendInbound("88888", "/timer cancel abcdef0123456789", "9210");
+      expect(await subadminCancel.json()).toMatchObject({ accepted: true, timer: "cancel" });
+      expect(JSON.parse(String(timerApiRequest?.init?.body))).toMatchObject({ chatId: "88888", senderId: "88888", timerId: "abcdef0123456789", ...generation });
+      const ownerTimer = await sendInbound("12345", "/timer list", "9208");
+      expect(await ownerTimer.json()).toMatchObject({ accepted: true, timer: "list" });
+      expect(timerApiRequest?.url).toBe("http://127.0.0.1:3778/api/timers/v1/list");
+      expect(JSON.parse(String(timerApiRequest?.init?.body))).toEqual({ chatId: "12345", senderId: "12345" });
+    } finally {
+      vi.stubGlobal("fetch", realFetch);
+    }
+
+    const assistantIdentity = await db.getTelegramSenderAuthorization(ownerId, "88888");
+    const staleTimer = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", chatId: "88888", senderId: "88888", senderName: "Ryze timer", text: "Times up! Reveal the answer", messageId: "9206", isPrivate: true, source: "timer", timerId: "0123456789abcdef", timerSubadminId: assistantIdentity?.subadminId, timerSubadminVersion: (assistantIdentity?.version ?? 0) + 1 }),
+    });
+    expect(await staleTimer.json()).toMatchObject({ accepted: false, ignored: true });
+
+    await db.setTelegramPermanentCode(ownerId, "OWNER-RECOVERY-CODE-TEST");
+    const codeMessage = await sendInbound("88888", "OWNER-RECOVERY-CODE-TEST", "9205");
+    expect(await codeMessage.json()).toMatchObject({ accepted: true, recoveryCode: "not-forwarded" });
+    expect((await db.getTelegramSenderAuthorization(ownerId, "88888"))?.kind).toBe("subadmin");
+    const logs = await db.listTelegramConversationLogs(ownerId, "88888");
+    expect(logs.some(log => log.messagePreview.includes("OWNER-RECOVERY-CODE-TEST"))).toBe(false);
+    expect(logs.some(log => log.messagePreview === "[recovery code redacted]")).toBe(true);
+  });
+
   it("bounds generated Markdown summaries before storage", () => {
     const artifact = buildGeneratedSummaryArtifact("brief.md", "A concise synthetic summary.");
     expect(artifact.bytes.length).toBeLessThanOrEqual(64 * 1024);

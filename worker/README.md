@@ -33,6 +33,27 @@ For the staged Windows flow, run these commands from the installed Ryze `scripts
 
 `check` sends one paused heartbeat to the local Ryze server and must pass before Telegram login. `login` creates or reuses the protected Telethon session and requests the phone code and optional two-step password locally. `run` starts the worker. It receives authorized private-chat text and files and may send text/files only to the originating authorized chat. Do not register a scheduled task yet; that supervision mechanism remains a later tested stage.
 
+## Local timer runner
+
+The optional `ryze_timer_runner.py` script adds durable, one-shot follow-up timers for the configured owner's Telegram private chat. It saves timer state and prompt text in a separate local SQLite file under `%LOCALAPPDATA%\RyzeFramework\timer-runner\timers.sqlite3` (or the platform's user data directory), so a runner restart does not lose pending timers. The runner calls only Ryze's fixed loopback worker API; it does not call the model provider directly, execute tools, or connect to arbitrary hosts. Ryze applies its existing owner/same-chat checks and continues the owner conversation through the configured local model.
+
+On Windows, configure and authorize the Telegram worker first. Then, from `scripts\windows`, start the background dispatcher:
+
+```powershell
+.\Invoke-RyzeTimer.ps1 -Action Start
+```
+
+Schedule a countdown or a local wall-clock time (when that time has passed today, it means tomorrow):
+
+```powershell
+.\Invoke-RyzeTimer.ps1 -Action Schedule -When After -Value 10s -TelegramUserId 123456789 -FollowUpPrompt 'Times up! Reveal the answer'
+.\Invoke-RyzeTimer.ps1 -Action Schedule -When At -Value 5am -TelegramUserId 123456789 -FollowUpPrompt 'Wake-up reminder: it is 5am.'
+```
+
+Replace the sample numeric ID with the owner’s Telegram user ID; the runner requires it to be the private-chat ID as well. Delays accept seconds, minutes, hours, or days, up to 30 days. `List` shows state without printing reminder text; `Cancel -TimerId <id>` cancels a timer that has not started delivery. Keep Ryze and the authorized Telegram worker online. If Ryze is temporarily unavailable, the timer retries with backoff for up to 24 hours after its due time. The runner reports that Ryze accepted the follow-up into its processing path; the Telegram worker’s own acknowledgement is the source of truth for actual delivery. An audible alarm is not provided.
+
+This is a local CLI timer, not automatic natural-language timer extraction from arbitrary chat messages. Schedule the timer with the PowerShell command and Ryze will generate the follow-up at expiry without you manually sending that follow-up in Telegram. Starting the runner is explicit; this change does not create a Windows Scheduled Task or silently add a new startup process.
+
 On Linux or macOS:
 
 ```bash

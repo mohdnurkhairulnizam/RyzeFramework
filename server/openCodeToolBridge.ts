@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { consumeApprovedApprovalRequest, createApprovalRequest, getUserByOpenId } from "./db";
+import { consumeApprovedApprovalRequest, createApprovalRequest, getRyzeSessionForOpenCodeSession, getUserByOpenId } from "./db";
 import { ENV } from "./_core/env";
 import { executeOpenCodeToolRequest } from "./openCodeToolIntegration";
 import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
@@ -12,6 +12,10 @@ const requestSchema = z.object({
   toolName: z.string().regex(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/).max(80),
   input: z.unknown(),
 }).strict();
+
+export function isActiveOwnerToolSession(session: { status: string; telegramSubadminId: number | null } | null): boolean {
+  return Boolean(session && session.status === "active" && session.telegramSubadminId === null);
+}
 
 export function isLoopbackAddress(address: string | undefined): boolean {
   return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
@@ -51,6 +55,11 @@ export function registerOpenCodeToolBridge(app: Express): void {
       const owner = await getUserByOpenId(ENV.localOwnerOpenId);
       if (!owner) {
         res.status(503).json({ error: "The local owner is not initialized." });
+        return;
+      }
+      const ryzeSession = await getRyzeSessionForOpenCodeSession(owner.id, parsed.data.sessionId);
+      if (!isActiveOwnerToolSession(ryzeSession)) {
+        res.status(403).json({ error: "OpenCode tools are available only to an active owner dashboard session." });
         return;
       }
       const inputDigest = approvalInputDigest(parsed.data.input);

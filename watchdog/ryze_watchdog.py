@@ -144,6 +144,7 @@ class Watchdog:
                  wait: Callable[[float], None] = time.sleep):
         self.install_dir, self.data_dir = install_dir, data_dir
         self.incident_dir = data_dir / "incidents"
+        self.activity_file = data_dir / "activity.json"
         self.prober = prober or HttpProber()
         self.process_info = process_info or windows_process_info
         self.invoke = invoke or self.invoke_fixed_script
@@ -154,6 +155,11 @@ class Watchdog:
         self.restart_times: dict[str, list[float]] = {key: [] for key in self.failure_counts}
         self.last_restart: dict[str, float] = {}
         self.rollback_required = False
+        self.activity = "starting"
+        self.current_service: str | None = None
+        self.last_probe_results: dict[str, ProbeResult] = {}
+        self.last_check_at: str | None = None
+        self.last_recovery: dict | None = None
         self.manifest_target = load_freellmapi_target(install_dir / MANIFEST_RELATIVE)
 
     def _preference_enabled(self, service: str) -> bool:
@@ -166,6 +172,25 @@ class Watchdog:
             return value.get("browserBridge") is True
         except (OSError, ValueError, AttributeError):
             return False
+
+    def _run_fixed_command(self, command: list[str], timeout: int) -> int:
+        try:
+            process = subprocess.Popen(command, cwd=str(self.install_dir), stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=False)
+            deadline = time.monotonic() + timeout
+            while process.poll() is None:
+                self._write_activity()
+                if time.monotonic() >= deadline:
+                    process.kill()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    return 124
+                time.sleep(5)
+            return int(process.returncode or 0)
+        except (OSError, subprocess.SubprocessError):
+            return 1
 
     def invoke_fixed_script(self, service: str) -> bool:
         start = self.install_dir / "scripts/windows/Start-Ryze.ps1"
@@ -183,15 +208,11 @@ class Watchdog:
                 return True
             if service not in {"ryze", "opencode", "freellmapi"} or not start.is_file() or not stop.is_file():
                 return False
-            stop_result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(stop), "-WatchdogRestart"],
-                                         cwd=str(self.install_dir), timeout=60, check=False,
-                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=False)
-            if stop_result.returncode != 0:
+            stop_result = self._run_fixed_command(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(stop), "-WatchdogRestart"], 60)
+            if stop_result != 0:
                 return False
-            start_result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(start), "-WatchdogRestart"],
-                                          cwd=str(self.install_dir), timeout=240, check=False,
-                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=False)
-            return start_result.returncode == 0
+            start_result = self._run_fixed_command(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(start), "-WatchdogRestart"], 240)
+            return start_result == 0
         except (OSError, subprocess.SubprocessError):
             return False
 
@@ -262,6 +283,29 @@ class Watchdog:
         while len(files) >= MAX_INCIDENT_FILES:
             files.pop(0).unlink(missing_ok=True)
 
+    def _write_activity(self) -> None:
+        """Atomically publish bounded, secret-free state for the local dashboard."""
+        activity = {
+            "schemaVersion": 1,
+            "pid": os.getpid(),
+            "activity": self.activity,
+            "currentService": self.current_service,
+            "updatedAt": self.iso_clock(),
+            "lastCheckAt": self.last_check_at,
+            "serviceStatuses": {key: value.status for key, value in self.last_probe_results.items()},
+            "failureCounts": dict(self.failure_counts),
+            "restartCounts": {key: min(len(value), MAX_RESTARTS) for key, value in self.restart_times.items()},
+            "rollbackRequired": self.rollback_required,
+            "lastRecovery": self.last_recovery,
+        }
+        temp = self.activity_file.with_suffix(".tmp")
+        try:
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            temp.write_text(json.dumps(activity, separators=(",", ":"), ensure_ascii=True) + "\n", encoding="utf-8")
+            os.replace(temp, self.activity_file)
+        except OSError:
+            temp.unlink(missing_ok=True)
+
     def _write_incident(self, service: str, status: str, code: int | None, pid: int | None,
                         started_at: str, finished_at: str, state: str, attempt: int) -> bool:
         self.incident_dir.mkdir(parents=True, exist_ok=True)
@@ -282,6 +326,8 @@ class Watchdog:
         except OSError:
             temp.unlink(missing_ok=True)
             return False
+        self.last_recovery = {"service": service, "state": state, "attempt": attempt, "finishedAt": finished_at}
+        self._write_activity()
         self.post_incident(incident)
         return True
 
@@ -314,8 +360,12 @@ class Watchdog:
         attempt = len(self.restart_times[service]) + 1
         if attempt > MAX_RESTARTS:
             self.rollback_required = True
+            self.activity = "rollback_required"
             self._write_incident(service, result.status, result.http_code, None, self.iso_clock(), self.iso_clock(), "rollback_required", MAX_RESTARTS)
             return
+        self.activity = "restarting"
+        self.current_service = service
+        self._write_activity()
         recorded_pid = self._authorized_pid(service)
         if recorded_pid is None:
             self._write_incident(service, result.status, result.http_code, None, self.iso_clock(), self.iso_clock(), "restart_denied_unverified_pid", attempt)
@@ -331,12 +381,16 @@ class Watchdog:
         recovery = ProbeResult("restart_failed")
         if invoked:
             recovery = self._probe_set().get(service, ProbeResult("unreachable"))
+            self.last_probe_results[service] = recovery
+            self.last_check_at = self.iso_clock()
             if service == "browser_bridge":
                 for _ in range(35):
                     if recovery.status == "healthy":
                         break
                     self.wait(1)
                     recovery = self._probe_set().get(service, ProbeResult("unreachable"))
+                    self.last_probe_results[service] = recovery
+                    self.last_check_at = self.iso_clock()
         if recovery.status == "not_owner_enabled":
             recovery = ProbeResult("restart_failed")
         state = "recovered" if recovery.status == "healthy" else "restart_failed"
@@ -346,7 +400,12 @@ class Watchdog:
         self._write_incident(service, recovery.status, recovery.http_code, pid, started, self.iso_clock(), state, attempt)
 
     def run_once(self) -> dict[str, ProbeResult]:
+        self.activity = "checking"
+        self.current_service = None
+        self._write_activity()
         results = self._probe_set()
+        self.last_probe_results = results
+        self.last_check_at = self.iso_clock()
         for service, result in results.items():
             if result.status == "not_owner_enabled":
                 self.failure_counts[service] = 0
@@ -357,15 +416,27 @@ class Watchdog:
                 self.failure_counts[service] += 1
                 if self.failure_counts[service] >= FAILURES_TO_RESTART:
                     self._attempt_restart(service, result)
+        self.activity = "rollback_required" if self.rollback_required else "monitoring"
+        self.current_service = None
+        self._write_activity()
         return results
 
     def run_forever(self, stop: Callable[[], bool] = lambda: False) -> None:
+        self.activity = "starting"
+        self._write_activity()
         while not stop() and not self.rollback_required:
             start = self.clock()
             self.run_once()
             deadline = self.clock() + max(0.0, INTERVAL_SECONDS - (self.clock() - start))
+            next_heartbeat = time.monotonic() + 5
             while not stop() and self.clock() < deadline:
                 time.sleep(min(0.25, max(0.0, deadline - self.clock())))
+                if time.monotonic() >= next_heartbeat:
+                    self._write_activity()
+                    next_heartbeat = time.monotonic() + 5
+        if self.rollback_required:
+            self.activity = "rollback_required"
+        self._write_activity()
 
 
 def windows_process_info(pid: int) -> tuple[str, str] | None:
