@@ -23,6 +23,7 @@ import {
   ClipboardCheck,
   Copy,
   Download,
+  ExternalLink,
   FileText,
   FolderOpen,
   Gauge,
@@ -982,8 +983,15 @@ function IntegrationSettingsCard({
         : "Checking…";
   return (
     <section className="rounded-[1.5rem] border border-cyan-300/10 bg-cyan-300/[0.04] p-5">
-      <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100">
-        <Network className="size-4 text-cyan-300" /> OpenCode + FreeLLMAPI
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100">
+          <Network className="size-4 text-cyan-300" /> OpenCode + FreeLLMAPI
+        </div>
+        <Button asChild type="button" variant="outline" className="border-cyan-300/20 text-cyan-100 hover:bg-cyan-300/10">
+          <a href="http://127.0.0.1:31415/" target="_blank" rel="noopener noreferrer">
+            <ExternalLink className="size-4" /> FreeLLMAPI Dashboard
+          </a>
+        </Button>
       </div>
       <div className="mt-4 space-y-2 text-xs text-slate-400">
         <p>

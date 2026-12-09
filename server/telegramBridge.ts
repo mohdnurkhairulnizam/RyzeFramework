@@ -115,7 +115,7 @@ async function readWorkerEnvironment() {
   }));
   return values;
 }
-async function clearStaleSessionLock(sessionPath: string) {
+export async function clearStaleSessionLock(sessionPath: string) {
   const lockPath = `${sessionPath}.lock`;
   try {
     const lock = await readFile(lockPath, "utf8");
@@ -200,6 +200,8 @@ export async function startTelegramWorker() {
   if (state.process) throw new Error("The Telegram worker is already running.");
   const python = await ensurePythonEnvironment();
   const env = Object.fromEntries((await readWorkerEnvironment()).entries());
+  const sessionPath = env.TELEGRAM_SESSION_PATH;
+  if (sessionPath) await clearStaleSessionLock(sessionPath);
   const child = spawn(python, ["-u", workerEntryPath(), "run"], { cwd: process.cwd(), env: { ...process.env, ...env, PYTHONUNBUFFERED: "1", NO_PROXY: "127.0.0.1,localhost" }, stdio: "pipe", windowsHide: true });
   setStatus("running", "Telegram worker is running. Inbound messages are being monitored.", { configured: true });
   attachProcess(child, "run");
