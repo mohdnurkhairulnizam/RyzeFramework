@@ -26,14 +26,19 @@ afterAll(async () => {
 });
 
 describe("owner-managed Telegram sub-admins", () => {
-  it("validates exact positive numeric IDs and keeps identities owner-scoped", async () => {
+  it("validates numeric IDs and usernames, normalizes usernames, and keeps identities owner-scoped", async () => {
     await expect(db.saveTelegramSubadmin(ownerId, { telegramUserId: "11111", displayName: "Owner collision", permission: "assistant" })).rejects.toThrow(/permanent admin/);
-    await expect(db.saveTelegramSubadmin(ownerId, { telegramUserId: "@helper", displayName: "Helper", permission: "assistant" })).rejects.toThrow(/numeric Telegram/);
-    await expect(db.saveTelegramSubadmin(ownerId, { telegramUserId: "0123", displayName: "Helper", permission: "assistant" })).rejects.toThrow(/positive numeric/);
+    await expect(db.saveTelegramSubadmin(ownerId, { telegramUserId: "@ab", displayName: "Short username", permission: "assistant" })).rejects.toThrow(/@username/);
+    await expect(db.saveTelegramSubadmin(ownerId, { telegramUserId: "0123", displayName: "Helper", permission: "assistant" })).rejects.toThrow(/numeric Telegram user ID/);
     await db.saveTelegramSubadmin(ownerId, { telegramUserId: "22222", displayName: "Helper One", permission: "chat_only" });
     await db.saveTelegramSubadmin(otherOwnerId, { telegramUserId: "22222", displayName: "Helper Two", permission: "assistant" });
+    await db.saveTelegramSubadmin(ownerId, { telegramUserId: "@CaseHelper", displayName: "Case Helper", permission: "assistant" });
     expect(await db.getTelegramSenderAuthorization(ownerId, "22222")).toMatchObject({ kind: "subadmin", displayName: "Helper One", permission: "chat_only" });
     expect(await db.getTelegramSenderAuthorization(otherOwnerId, "22222")).toMatchObject({ kind: "subadmin", displayName: "Helper Two", permission: "assistant" });
+    expect(await db.getTelegramSenderAuthorization(ownerId, "60606", "CASEHELPER")).toMatchObject({ kind: "subadmin", telegramUserId: "60606", displayName: "Case Helper", permission: "assistant" });
+    expect((await db.getTelegramControl(ownerId)).subadmins.some(item => item.telegramUserId === "@casehelper")).toBe(true);
+    await db.removeTelegramSubadmin(ownerId, "@CASEHELPER");
+    expect(await db.getTelegramSenderAuthorization(ownerId, "60606", "casehelper")).toBeNull();
     expect(await db.getTelegramSenderAuthorization(ownerId, "33333")).toBeNull();
   });
 
@@ -74,5 +79,19 @@ describe("owner-managed Telegram sub-admins", () => {
     expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(1);
     const control = await db.getTelegramControl(ownerId);
     expect(control.subadmins.filter(item => item.telegramUserId === "55555")).toHaveLength(1);
+  });
+});
+
+describe("Telegram group sessions", () => {
+  it("reuses one isolated session per valid group without requiring an allowlist entry", async () => {
+    const first = await db.ensureTelegramGroupSession(ownerId, "-1001234567893");
+    const reused = await db.ensureTelegramGroupSession(ownerId, "-1001234567893");
+    const separate = await db.ensureTelegramGroupSession(ownerId, "-1001234567894");
+    expect(reused.id).toBe(first.id);
+    expect(separate.id).not.toBe(first.id);
+    await expect(db.ensureTelegramGroupSession(ownerId, "1001234567895")).rejects.toThrow(/negative Telegram group/);
+    const privateSession = await db.ensureSession(ownerId, first.id);
+    expect(privateSession.id).not.toBe(first.id);
+    expect(privateSession.telegramGroupChatId).toBeFalsy();
   });
 });

@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, inArray, like, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import path from "node:path";
 import crypto from "node:crypto";
 import { nanoid } from "nanoid";
@@ -58,11 +59,59 @@ export async function getDb() {
     _sqlite.pragma("journal_mode = WAL");
     _sqlite.pragma("busy_timeout = 5000");
     _db = drizzle(_sqlite);
-    const { migrate } = await import("drizzle-orm/better-sqlite3/migrator");
-    migrate(_db, { migrationsFolder: path.resolve(process.cwd(), "drizzle/sqlite") });
+    const migrationsFolder = path.resolve(process.cwd(), "drizzle/sqlite");
+    migrateRyzeDatabase(_db, _sqlite, migrationsFolder);
     ensureStage2SchemaCompatibility(_sqlite);
   }
   return _db;
+}
+
+export function migrateRyzeDatabase(db: ReturnType<typeof drizzle>, sqlite: Database.Database, migrationsFolder: string) {
+  const migrations = readMigrationFiles({ migrationsFolder });
+  const journal = JSON.parse(readFileSync(path.join(migrationsFolder, "meta", "_journal.json"), "utf8")) as {
+    entries: Array<{ tag: string; when: number }>;
+  };
+  const index = journal.entries.findIndex((entry) => entry.tag === "0021_telegram_group_sessions");
+  const migration = journal.entries[index];
+  if (!migration) throw new Error("Telegram group-session migration metadata is incomplete.");
+  const migrationIndex = migrations.findIndex((entry) => entry.folderMillis === migration.when);
+  if (migrationIndex < 0) throw new Error("Telegram group-session migration SQL is missing from the migration sequence.");
+
+  runRyzeMigrations(db, migrations.slice(0, migrationIndex), migrationsFolder);
+  ensureTelegramGroupSessionSchema(sqlite);
+  runRyzeMigrations(db, migrations.slice(migrationIndex), migrationsFolder);
+}
+
+export function runRyzeMigrations(db: ReturnType<typeof drizzle>, migrations: ReturnType<typeof readMigrationFiles>, migrationsFolder: string) {
+  const runner = db as unknown as {
+    dialect: { migrate: (items: ReturnType<typeof readMigrationFiles>, session: unknown, config: { migrationsFolder: string }) => void };
+    session: unknown;
+  };
+  runner.dialect.migrate(migrations, runner.session, { migrationsFolder });
+}
+
+export function ensureTelegramGroupSessionSchema(sqlite: Database.Database) {
+  const sessionsTable = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ryze_sessions'").get();
+  if (!sessionsTable) throw new Error("The ryze_sessions table is missing after prior migrations.");
+  const columns = sqlite.pragma("table_info('ryze_sessions')") as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "telegramGroupChatId")) {
+    sqlite.exec("ALTER TABLE `ryze_sessions` ADD COLUMN `telegramGroupChatId` text");
+  }
+  const createIndex = "CREATE UNIQUE INDEX IF NOT EXISTS `ryze_sessions_telegram_group_uq` ON `ryze_sessions` (`userId`,`telegramGroupChatId`) WHERE `telegramGroupChatId` IS NOT NULL";
+  const normalizeSql = (value: string) => value.toLowerCase().replace(/[\s`\"\[\]]/g, "");
+  const expectedIndexSql = normalizeSql(createIndex.replace(" IF NOT EXISTS", ""));
+  sqlite.exec(createIndex);
+  const indexRow = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'ryze_sessions_telegram_group_uq'").get() as { sql: string } | undefined;
+  if (!indexRow?.sql || normalizeSql(indexRow.sql) !== expectedIndexSql) {
+    sqlite.transaction(() => {
+      sqlite.exec("DROP INDEX IF EXISTS `ryze_sessions_telegram_group_uq`");
+      sqlite.exec(createIndex);
+    })();
+  }
+  const repairedIndex = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'ryze_sessions_telegram_group_uq'").get() as { sql: string } | undefined;
+  if (!repairedIndex?.sql || normalizeSql(repairedIndex.sql) !== expectedIndexSql) {
+    throw new Error("The Telegram group-session index could not be repaired to the required owner/group scope.");
+  }
 }
 
 export async function closeDb() {
@@ -290,16 +339,25 @@ export async function setTelegramAdminIdentity(userId: number, identity: string)
 
 export type TelegramSubadminPermission = "chat_only" | "assistant" | "operations";
 
+function normalizeTelegramSubadminIdentity(identity: string) {
+  const value = identity.trim();
+  if (/^[1-9]\d{0,31}$/.test(value)) return value;
+  if (/^@[A-Za-z0-9_]{5,32}$/.test(value)) return `@${value.slice(1).toLowerCase()}`;
+  throw new Error("Sub-admin identity must be a positive numeric Telegram user ID or a valid @username.");
+}
+
 export async function saveTelegramSubadmin(userId: number, input: { telegramUserId: string; displayName: string; permission: TelegramSubadminPermission }) {
   const db = await requireDb();
-  const telegramUserId = input.telegramUserId.trim();
+  const telegramUserId = normalizeTelegramSubadminIdentity(input.telegramUserId);
   const displayName = input.displayName.trim();
-  if (!/^[1-9]\d{0,31}$/.test(telegramUserId)) throw new Error("Sub-admin identity must be a positive numeric Telegram user ID.");
   if (!displayName || displayName.length > 80 || /[\u0000-\u001f\u007f]/.test(displayName)) throw new Error("Sub-admin name must contain 1–80 printable characters.");
   if (!["chat_only", "assistant", "operations"].includes(input.permission)) throw new Error("Sub-admin permission level is invalid.");
 
   const [access] = await db.select().from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
-  if (access?.adminTelegramUserId === telegramUserId) throw new Error("The permanent admin identity cannot also be a sub-admin.");
+  if ((/^\d/.test(telegramUserId) && access?.adminTelegramUserId === telegramUserId)
+      || (telegramUserId.startsWith("@") && access?.adminTelegramUsername === telegramUserId.slice(1))) {
+    throw new Error("The permanent admin identity cannot also be a sub-admin.");
+  }
   const [existing] = await db.select().from(ryzeTelegramSubadmins)
     .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.telegramUserId, telegramUserId), eq(ryzeTelegramSubadmins.status, "active"))).limit(1);
 
@@ -344,9 +402,12 @@ export async function saveTelegramSubadmin(userId: number, input: { telegramUser
 
 export async function removeTelegramSubadmin(userId: number, telegramUserId: string) {
   const db = await requireDb();
-  if (!/^[1-9]\d{0,31}$/.test(telegramUserId)) throw new Error("Sub-admin identity must be a positive numeric Telegram user ID.");
+  telegramUserId = normalizeTelegramSubadminIdentity(telegramUserId);
   const [access] = await db.select().from(ryzeTelegramAccess).where(eq(ryzeTelegramAccess.userId, userId)).limit(1);
-  if (access?.adminTelegramUserId === telegramUserId) throw new Error("The permanent admin identity cannot be removed as a sub-admin.");
+  if ((/^\d/.test(telegramUserId) && access?.adminTelegramUserId === telegramUserId)
+      || (telegramUserId.startsWith("@") && access?.adminTelegramUsername === telegramUserId.slice(1))) {
+    throw new Error("The permanent admin identity cannot be removed as a sub-admin.");
+  }
   const [existing] = await db.select().from(ryzeTelegramSubadmins)
     .where(and(eq(ryzeTelegramSubadmins.userId, userId), eq(ryzeTelegramSubadmins.telegramUserId, telegramUserId), eq(ryzeTelegramSubadmins.status, "active"))).limit(1);
   if (!existing) throw new Error("Active sub-admin was not found.");
@@ -409,6 +470,7 @@ export type TelegramSenderAuthorization = {
   displayName: string;
   permission: "owner" | TelegramSubadminPermission;
   subadminId?: number;
+  subadminIdentity?: string;
   version?: number;
 };
 
@@ -426,8 +488,21 @@ export async function getTelegramSenderAuthorization(userId: number, telegramUse
   )).limit(1);
   if (subadmin) return {
     kind: "subadmin", telegramUserId, displayName: subadmin.displayName,
-    permission: subadmin.permission, subadminId: subadmin.id, version: subadmin.version,
+    permission: subadmin.permission, subadminId: subadmin.id, subadminIdentity: subadmin.telegramUserId, version: subadmin.version,
   };
+  const usernameIdentity = telegramUsername && /^[A-Za-z0-9_]{5,32}$/.test(telegramUsername.replace(/^@/, ""))
+    ? `@${telegramUsername.replace(/^@/, "").toLowerCase()}` : null;
+  if (usernameIdentity) {
+    const [usernameSubadmin] = await db.select().from(ryzeTelegramSubadmins).where(and(
+      eq(ryzeTelegramSubadmins.userId, userId),
+      eq(ryzeTelegramSubadmins.telegramUserId, usernameIdentity),
+      eq(ryzeTelegramSubadmins.status, "active"),
+    )).limit(1);
+    if (usernameSubadmin) return {
+      kind: "subadmin", telegramUserId, displayName: usernameSubadmin.displayName,
+      permission: usernameSubadmin.permission, subadminId: usernameSubadmin.id, subadminIdentity: usernameSubadmin.telegramUserId, version: usernameSubadmin.version,
+    };
+  }
   if (access?.temporaryTelegramUserId === telegramUserId && isTemporaryAuthorizationActive(access.temporaryExpiresAt)) {
     return { kind: "owner", telegramUserId, displayName: "Temporary owner-authorized sender", permission: "owner" };
   }
@@ -440,7 +515,7 @@ export async function ensureTelegramSubadminSession(userId: number, authorizatio
   const [membership] = await db.select().from(ryzeTelegramSubadmins).where(and(
     eq(ryzeTelegramSubadmins.id, authorization.subadminId),
     eq(ryzeTelegramSubadmins.userId, userId),
-    eq(ryzeTelegramSubadmins.telegramUserId, authorization.telegramUserId),
+    eq(ryzeTelegramSubadmins.telegramUserId, authorization.subadminIdentity ?? authorization.telegramUserId),
     eq(ryzeTelegramSubadmins.status, "active"),
     eq(ryzeTelegramSubadmins.version, authorization.version),
   )).limit(1);
@@ -460,6 +535,33 @@ export async function ensureTelegramSubadminSession(userId: number, authorizatio
     name: `Telegram ${membership.displayName.slice(0, 28)} #${membership.id} v${membership.version}`.slice(0, 80),
     telegramSubadminId: membership.id,
     telegramSubadminVersion: membership.version,
+  };
+  try {
+    await db.insert(ryzeSessions).values(session);
+    return session;
+  } catch (error) {
+    const [concurrent] = await db.select().from(ryzeSessions).where(whereSession).limit(1);
+    if (concurrent) return requireOwnedRecord(concurrent, userId);
+    throw error;
+  }
+}
+
+export async function ensureTelegramGroupSession(userId: number, groupChatId: string) {
+  if (!/^-[1-9]\d{0,31}$/.test(groupChatId)) throw new Error("A valid negative Telegram group chat ID is required to create its session.");
+  const db = await requireDb();
+  const whereSession = and(
+    eq(ryzeSessions.userId, userId),
+    eq(ryzeSessions.telegramGroupChatId, groupChatId),
+    eq(ryzeSessions.status, "active"),
+  );
+  const [existing] = await db.select().from(ryzeSessions).where(whereSession).limit(1);
+  if (existing) return requireOwnedRecord(existing, userId);
+
+  const session = {
+    id: `sess_${nanoid(12)}`,
+    userId,
+    name: `Telegram owner group ${groupChatId}`.slice(0, 80),
+    telegramGroupChatId: groupChatId,
   };
   try {
     await db.insert(ryzeSessions).values(session);
@@ -601,10 +703,16 @@ export async function deleteSessionForUser(userId: number, sessionId: string) {
 export async function ensureSession(userId: number, preferredSessionId?: string) {
   const db = await requireDb();
   if (preferredSessionId) {
-    const existing = await db.select().from(ryzeSessions).where(and(eq(ryzeSessions.id, preferredSessionId), eq(ryzeSessions.userId, userId))).limit(1);
+    const existing = await db.select().from(ryzeSessions).where(and(
+      eq(ryzeSessions.id, preferredSessionId), eq(ryzeSessions.userId, userId),
+      sql`${ryzeSessions.telegramGroupChatId} IS NULL`, sql`${ryzeSessions.telegramSubadminId} IS NULL`,
+    )).limit(1);
     if (existing[0]) return requireOwnedRecord(existing[0], userId);
   }
-  const sessions = await listSessions(userId);
+  const sessions = await db.select().from(ryzeSessions).where(and(
+    eq(ryzeSessions.userId, userId), eq(ryzeSessions.status, "active"),
+    sql`${ryzeSessions.telegramGroupChatId} IS NULL`, sql`${ryzeSessions.telegramSubadminId} IS NULL`,
+  )).orderBy(desc(ryzeSessions.updatedAt)).limit(1);
   return sessions[0] ?? createSession(userId);
 }
 

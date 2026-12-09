@@ -59,12 +59,13 @@ def parse_delay(value: str) -> int:
 
 
 def parse_local_clock(value: str, now_epoch: float | None = None) -> float:
-    """Resolve a wall clock such as 05:00, 5am, or 5:30 pm in OS local time."""
-    match = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*", value, re.IGNORECASE)
+    """Resolve a local clock such as 05:00, 5am, or tomorrow 5.30pm."""
+    match = re.fullmatch(r"\s*(?:(tomorrow)\s+)?(\d{1,2})(?:(?::|\.)(\d{2}))?\s*(am|pm)?\s*", value, re.IGNORECASE)
     if not match:
-        raise ValueError("Use a local clock time such as 05:00, 5am, or 5:30pm.")
-    hour, minute = int(match.group(1)), int(match.group(2) or 0)
-    suffix = (match.group(3) or "").lower()
+        raise ValueError("Use a local clock time such as 05:00, 5am, or tomorrow 5:30pm.")
+    tomorrow = bool(match.group(1))
+    hour, minute = int(match.group(2)), int(match.group(3) or 0)
+    suffix = (match.group(4) or "").lower()
     if minute > 59 or (suffix and not 1 <= hour <= 12) or (not suffix and hour > 23):
         raise ValueError("That is not a valid local time.")
     if suffix:
@@ -72,19 +73,24 @@ def parse_local_clock(value: str, now_epoch: float | None = None) -> float:
     now_epoch = time.time() if now_epoch is None else now_epoch
     now_local = dt.datetime.fromtimestamp(now_epoch)
     candidate = dt.datetime.combine(now_local.date(), dt.time(hour, minute))
+    if tomorrow:
+        candidate += dt.timedelta(days=1)
     due_epoch = candidate.timestamp()
-    if due_epoch <= now_epoch:
+    if not tomorrow and due_epoch <= now_epoch:
         candidate += dt.timedelta(days=1)
         due_epoch = candidate.timestamp()
     return due_epoch
 
 
-def validate_target(chat_id: str, sender_id: str) -> tuple[str, str]:
+def validate_target(chat_id: str, sender_id: str, is_group: bool = False) -> tuple[str, str]:
     chat_id, sender_id = chat_id.strip(), sender_id.strip()
-    if not re.fullmatch(r"\d{1,32}", chat_id) or not re.fullmatch(r"\d{1,32}", sender_id):
+    if not re.fullmatch(r"-?\d{1,32}", chat_id) or not re.fullmatch(r"\d{1,32}", sender_id):
         raise ValueError("Telegram chat and sender IDs must be numeric Telegram IDs.")
-    if chat_id != sender_id:
-        raise ValueError("Timers can only target the owner's same private chat; chat ID must equal sender ID.")
+    if is_group:
+        if not chat_id.startswith("-"):
+            raise ValueError("Group timers must use a negative Telegram group chat ID.")
+    elif chat_id.startswith("-") or chat_id != sender_id:
+        raise ValueError("Private timers must target the sender's same private chat.")
     return chat_id, sender_id
 
 
@@ -156,6 +162,7 @@ class TimerStore:
             sender_id TEXT NOT NULL,
             subadmin_id INTEGER,
             subadmin_version INTEGER,
+            is_group INTEGER NOT NULL DEFAULT 0,
             message_id TEXT NOT NULL UNIQUE,
             prompt TEXT NOT NULL,
             due_at REAL NOT NULL,
@@ -172,6 +179,8 @@ class TimerStore:
             self.db.execute("ALTER TABLE timers ADD COLUMN subadmin_id INTEGER")
         if "subadmin_version" not in columns:
             self.db.execute("ALTER TABLE timers ADD COLUMN subadmin_version INTEGER")
+        if "is_group" not in columns:
+            self.db.execute("ALTER TABLE timers ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0")
         self.db.commit()
         if os.name != "nt":
             try:
@@ -184,8 +193,8 @@ class TimerStore:
 
     def schedule(self, *, worker_id: str, chat_id: str, sender_id: str, prompt: str,
                  due_at: float, now: float | None = None, subadmin_id: int | None = None,
-                 subadmin_version: int | None = None) -> str:
-        chat_id, sender_id = validate_target(chat_id, sender_id)
+                 subadmin_version: int | None = None, is_group: bool = False) -> str:
+        chat_id, sender_id = validate_target(chat_id, sender_id, is_group)
         if (subadmin_id is None) != (subadmin_version is None) or (subadmin_id is not None and (subadmin_id <= 0 or subadmin_version is None or subadmin_version <= 0)):
             raise ValueError("Sub-admin timer identity must include a positive membership ID and version.")
         prompt = prompt.strip()
@@ -198,8 +207,8 @@ class TimerStore:
             raise ValueError("Timer must be in the future and no more than 30 days away.")
         timer_id = uuid.uuid4().hex[:16]
         self.db.execute(
-            "INSERT INTO timers(timer_id,worker_id,chat_id,sender_id,subadmin_id,subadmin_version,message_id,prompt,due_at,expires_at,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (timer_id, worker_id, chat_id, sender_id, subadmin_id, subadmin_version, message_id_for_now(), prompt, due_at,
+            "INSERT INTO timers(timer_id,worker_id,chat_id,sender_id,subadmin_id,subadmin_version,is_group,message_id,prompt,due_at,expires_at,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (timer_id, worker_id, chat_id, sender_id, subadmin_id, subadmin_version, int(is_group), message_id_for_now(), prompt, due_at,
              due_at + MAX_DELIVERY_LAG_SECONDS, "scheduled", now, now),
         )
         self.db.commit()
@@ -209,18 +218,18 @@ class TimerStore:
         return list(self.db.execute("SELECT timer_id,chat_id,due_at,state,attempts,last_error FROM timers ORDER BY due_at"))
 
     def list_for_target(self, chat_id: str, sender_id: str, subadmin_id: int | None = None,
-                        subadmin_version: int | None = None) -> list[sqlite3.Row]:
-        chat_id, sender_id = validate_target(chat_id, sender_id)
+                        subadmin_version: int | None = None, is_group: bool = False) -> list[sqlite3.Row]:
+        chat_id, sender_id = validate_target(chat_id, sender_id, is_group)
         if (subadmin_id is None) != (subadmin_version is None):
             raise ValueError("Sub-admin timer identity must include both membership ID and version.")
         if subadmin_id is None:
             return list(self.db.execute(
-                "SELECT timer_id,chat_id,due_at,state,attempts,last_error FROM timers WHERE chat_id=? AND sender_id=? AND subadmin_id IS NULL AND subadmin_version IS NULL ORDER BY due_at",
-                (chat_id, sender_id),
+                "SELECT timer_id,chat_id,due_at,state,attempts,last_error FROM timers WHERE chat_id=? AND sender_id=? AND is_group=? AND subadmin_id IS NULL AND subadmin_version IS NULL ORDER BY due_at",
+                (chat_id, sender_id, int(is_group)),
             ))
         return list(self.db.execute(
-            "SELECT timer_id,chat_id,due_at,state,attempts,last_error FROM timers WHERE chat_id=? AND sender_id=? AND subadmin_id=? AND subadmin_version=? ORDER BY due_at",
-            (chat_id, sender_id, subadmin_id, subadmin_version),
+            "SELECT timer_id,chat_id,due_at,state,attempts,last_error FROM timers WHERE chat_id=? AND sender_id=? AND is_group=? AND subadmin_id=? AND subadmin_version=? ORDER BY due_at",
+            (chat_id, sender_id, int(is_group), subadmin_id, subadmin_version),
         ))
 
     def cancel(self, timer_id: str) -> bool:
@@ -229,14 +238,15 @@ class TimerStore:
         return result.rowcount == 1
 
     def cancel_for_target(self, timer_id: str, chat_id: str, sender_id: str,
-                          subadmin_id: int | None = None, subadmin_version: int | None = None) -> bool:
-        chat_id, sender_id = validate_target(chat_id, sender_id)
+                          subadmin_id: int | None = None, subadmin_version: int | None = None,
+                          is_group: bool = False) -> bool:
+        chat_id, sender_id = validate_target(chat_id, sender_id, is_group)
         if (subadmin_id is None) != (subadmin_version is None):
             raise ValueError("Sub-admin timer identity must include both membership ID and version.")
         generation_sql = "subadmin_id IS NULL AND subadmin_version IS NULL" if subadmin_id is None else "subadmin_id=? AND subadmin_version=?"
-        args: tuple = (time.time(), timer_id, chat_id, sender_id) if subadmin_id is None else (time.time(), timer_id, chat_id, sender_id, subadmin_id, subadmin_version)
+        args: tuple = (time.time(), timer_id, chat_id, sender_id, int(is_group)) if subadmin_id is None else (time.time(), timer_id, chat_id, sender_id, int(is_group), subadmin_id, subadmin_version)
         result = self.db.execute(
-            f"UPDATE timers SET state='cancelled',updated_at=? WHERE timer_id=? AND chat_id=? AND sender_id=? AND {generation_sql} AND state='scheduled'",
+            f"UPDATE timers SET state='cancelled',updated_at=? WHERE timer_id=? AND chat_id=? AND sender_id=? AND is_group=? AND {generation_sql} AND state='scheduled'",
             args,
         )
         self.db.commit()
@@ -279,7 +289,8 @@ def build_payload(row: sqlite3.Row) -> dict:
         "senderName": "Ryze timer",
         "text": row["prompt"],
         "messageId": row["message_id"],
-        "isPrivate": True,
+        "isPrivate": not bool(row["is_group"]),
+        "isGroup": bool(row["is_group"]),
         "source": "timer",
         "timerId": row["timer_id"],
     }
@@ -319,7 +330,7 @@ def submit_due(row: sqlite3.Row, token: str, *, opener: Callable | None = None) 
             return "retry", "local Ryze API returned unreadable acknowledgment"
         if data.get("accepted") is True and data.get("ignored") is not True:
             return "accepted", None
-        return "failed", "local Ryze API did not accept this authorized private-chat timer"
+        return "failed", "local Ryze API did not accept this authorized Telegram timer"
     except urllib.error.HTTPError as exc:
         if exc.code >= 500 or exc.code in (408, 429):
             return "retry", f"local Ryze API returned HTTP {exc.code}"
@@ -359,11 +370,14 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     return self.send_json(400, {"error": "invalid request"})
-                chat_id, sender_id = validate_target(str(payload.get("chatId", "")), str(payload.get("senderId", "")))
+                is_group = payload.get("isGroup", False)
+                if type(is_group) is not bool:
+                    return self.send_json(400, {"error": "invalid request"})
+                chat_id, sender_id = validate_target(str(payload.get("chatId", "")), str(payload.get("senderId", "")), is_group)
                 store = TimerStore(database)
                 try:
                     if self.path.endswith("/schedule"):
-                        allowed = {"workerId", "chatId", "senderId", "after", "at", "prompt", "timerSubadminId", "timerSubadminVersion"}
+                        allowed = {"workerId", "chatId", "senderId", "after", "at", "prompt", "isGroup", "timerSubadminId", "timerSubadminVersion"}
                         if set(payload) - allowed or (bool(payload.get("after")) == bool(payload.get("at"))):
                             return self.send_json(400, {"error": "invalid request"})
                         has_subadmin_id = "timerSubadminId" in payload
@@ -381,11 +395,11 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
                         due_at = now + parse_delay(str(payload["after"])) if payload.get("after") else parse_local_clock(str(payload["at"]), now)
                         timer_id = store.schedule(worker_id=worker_id, chat_id=chat_id, sender_id=sender_id,
                                                   prompt=str(payload.get("prompt", "")), due_at=due_at, now=now,
-                                                  subadmin_id=subadmin_id, subadmin_version=subadmin_version)
+                                                  subadmin_id=subadmin_id, subadmin_version=subadmin_version, is_group=is_group)
                         return self.send_json(202, {"accepted": True, "timerId": timer_id,
                                                     "dueLocal": dt.datetime.fromtimestamp(due_at).astimezone().isoformat(timespec="seconds")})
                     if self.path.endswith("/list"):
-                        allowed = {"chatId", "senderId", "timerSubadminId", "timerSubadminVersion"}
+                        allowed = {"chatId", "senderId", "isGroup", "timerSubadminId", "timerSubadminVersion"}
                         has_subadmin_id = "timerSubadminId" in payload
                         has_subadmin_version = "timerSubadminVersion" in payload
                         if set(payload) - allowed or has_subadmin_id != has_subadmin_version:
@@ -394,13 +408,13 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
                         subadmin_version = payload.get("timerSubadminVersion") if has_subadmin_version else None
                         if has_subadmin_id and (type(subadmin_id) is not int or subadmin_id <= 0 or type(subadmin_version) is not int or subadmin_version <= 0):
                             return self.send_json(400, {"error": "invalid request"})
-                        rows = store.list_for_target(chat_id, sender_id, subadmin_id, subadmin_version)
+                        rows = store.list_for_target(chat_id, sender_id, subadmin_id, subadmin_version, is_group)
                         return self.send_json(200, {"timers": [{
                             "timerId": row["timer_id"],
                             "dueLocal": dt.datetime.fromtimestamp(row["due_at"]).astimezone().isoformat(timespec="seconds"),
                             "state": row["state"], "attempts": row["attempts"],
                         } for row in rows]})
-                    allowed = {"chatId", "senderId", "timerId", "timerSubadminId", "timerSubadminVersion"}
+                    allowed = {"chatId", "senderId", "timerId", "isGroup", "timerSubadminId", "timerSubadminVersion"}
                     has_subadmin_id = "timerSubadminId" in payload
                     has_subadmin_version = "timerSubadminVersion" in payload
                     if set(payload) - allowed or not {"chatId", "senderId", "timerId"}.issubset(payload) or has_subadmin_id != has_subadmin_version:
@@ -409,7 +423,7 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
                     subadmin_version = payload.get("timerSubadminVersion") if has_subadmin_version else None
                     if has_subadmin_id and (type(subadmin_id) is not int or subadmin_id <= 0 or type(subadmin_version) is not int or subadmin_version <= 0):
                         return self.send_json(400, {"error": "invalid request"})
-                    cancelled = store.cancel_for_target(str(payload["timerId"]), chat_id, sender_id, subadmin_id, subadmin_version)
+                    cancelled = store.cancel_for_target(str(payload["timerId"]), chat_id, sender_id, subadmin_id, subadmin_version, is_group)
                     return self.send_json(200 if cancelled else 404, {"cancelled": cancelled})
                 finally:
                     store.close()
@@ -434,7 +448,7 @@ def dispatch_once(store: TimerStore, token: str, now: float | None = None,
     result, error = submit(row, token)
     if result == "accepted":
         store.finish(row["timer_id"], accepted=True)
-        print(f"Timer {row['timer_id']} was accepted by Ryze for the authorized private chat; Telegram delivery is not confirmed by this runner.", flush=True)
+        print(f"Timer {row['timer_id']} was accepted by Ryze for the authorized Telegram chat; Telegram delivery is not confirmed by this runner.", flush=True)
     elif result == "retry":
         delay = min(60, 2 ** min(int(row["attempts"]), 6))
         store.finish(row["timer_id"], accepted=False, retry_at=now + delay, error=error)
@@ -532,7 +546,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(schedule)
     when = schedule.add_mutually_exclusive_group(required=True)
     when.add_argument("--after", help="countdown: 10s, 5min, 1h, or 1d (maximum 30 days)")
-    when.add_argument("--at", help="local wall clock: 05:00, 5am, or 5:30pm; if passed, schedule next day")
+    when.add_argument("--at", help="local wall clock: 05:00, 5am, 5:30pm, or tomorrow 5.30am; if passed, schedule next day")
     schedule.add_argument("--telegram-user-id", required=True, help="numeric Telegram ID; target is restricted to the same private chat")
     schedule.add_argument("--prompt", required=True, help="follow-up text to submit to Ryze when the timer expires")
     schedule.add_argument("--worker-id", default=os.environ.get("RYZE_WORKER_ID", "primary"))

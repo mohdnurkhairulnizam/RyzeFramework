@@ -94,6 +94,7 @@ describe("Telegram file transfer boundary", () => {
     await db.saveTelegramSubadmin(ownerId, { telegramUserId: "77777", displayName: "Chat Helper", permission: "chat_only" });
     await db.saveTelegramSubadmin(ownerId, { telegramUserId: "88888", displayName: "Assistant Ava", permission: "assistant" });
     await db.saveTelegramSubadmin(ownerId, { telegramUserId: "99999", displayName: "Ops Lee", permission: "operations" });
+    await db.saveTelegramSubadmin(ownerId, { telegramUserId: "@legacyhelper", displayName: "Legacy Helper", permission: "assistant" });
 
     const fileCount = (await db.listFiles(ownerId)).length;
     const deniedFile = await uploadFile({
@@ -102,9 +103,9 @@ describe("Telegram file transfer boundary", () => {
     expect(deniedFile.status).toBe(403);
     expect((await db.listFiles(ownerId)).length).toBe(fileCount);
 
-    const sendInbound = (senderId: string, text: string, messageId: string) => fetch(`${baseUrl}/api/worker/v1/inbound`, {
+    const sendInbound = (senderId: string, text: string, messageId: string, senderUsername?: string) => fetch(`${baseUrl}/api/worker/v1/inbound`, {
       method: "POST", headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ workerId: "primary", chatId: senderId, senderId, senderName: "Telegram name", text, messageId, isPrivate: true }),
+      body: JSON.stringify({ workerId: "primary", chatId: senderId, senderId, senderUsername, senderName: "Telegram name", text, messageId, isPrivate: true }),
     });
     const deniedMemory = await sendInbound("77777", "Please summarize my memory.", "9201");
     expect(await deniedMemory.json()).toMatchObject({ accepted: true, denied: "owner-context" });
@@ -126,6 +127,19 @@ describe("Telegram file transfer boundary", () => {
     const replyTexts = queuedReplies.filter(command => command.command === "send_message")
       .map(command => JSON.parse(command.payload ?? "{}") as { chatId?: string; text?: string });
     expect(replyTexts.some(command => command.chatId === "88888" && command.text?.startsWith("Ryze: Assistant Ava,"))).toBe(true);
+
+    const legacyPrivate = await sendInbound("61616", "Hello from the legacy username account", "9211", "LEGACYHELPER");
+    expect(await legacyPrivate.json()).toMatchObject({ accepted: true, replyQueued: true });
+    const legacyGroup = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", chatId: "-1006161616161", senderId: "61616", senderUsername: "legacyhelper", senderName: "Legacy Helper", text: "@Ryze Hello from the group", messageId: "9212", isPrivate: false, isGroup: true, isAddressed: true }),
+    });
+    expect(await legacyGroup.json()).toMatchObject({ accepted: true, replyQueued: true });
+    const legacyReplies = (await db.listWorkerCommands(ownerId, "primary", 0))
+      .filter(command => command.command === "send_message")
+      .map(command => JSON.parse(command.payload ?? "{}") as { chatId?: string; text?: string });
+    expect(legacyReplies.some(command => command.chatId === "61616" && command.text?.startsWith("Ryze: Legacy Helper,"))).toBe(true);
+    expect(legacyReplies.some(command => command.chatId === "-1006161616161" && command.text?.startsWith("Ryze: Legacy Helper,"))).toBe(true);
 
     const statusReply = await sendInbound("99999", "/status", "9204");
     expect(await statusReply.json()).toMatchObject({ accepted: true, status: "online" });
@@ -158,7 +172,7 @@ describe("Telegram file transfer boundary", () => {
       const ownerTimer = await sendInbound("12345", "/timer list", "9208");
       expect(await ownerTimer.json()).toMatchObject({ accepted: true, timer: "list" });
       expect(timerApiRequest?.url).toBe("http://127.0.0.1:3778/api/timers/v1/list");
-      expect(JSON.parse(String(timerApiRequest?.init?.body))).toEqual({ chatId: "12345", senderId: "12345" });
+      expect(JSON.parse(String(timerApiRequest?.init?.body))).toEqual({ chatId: "12345", senderId: "12345", isGroup: false });
     } finally {
       vi.stubGlobal("fetch", realFetch);
     }
@@ -252,6 +266,74 @@ describe("Telegram file transfer boundary", () => {
     });
     expect(explicitlyNonPrivate.status).toBe(202);
     expect(await explicitlyNonPrivate.json()).toMatchObject({ accepted: false, ignored: true });
+  });
+
+  it("accepts mentioned admin and sub-admin messages from any group while keeping private capabilities isolated", async () => {
+    const endpoint = `${baseUrl}/api/worker/v1/inbound`;
+    const groupId = "-1001234567890";
+    const sendGroup = (text: string, messageId: string, overrides: Record<string, unknown> = {}) => fetch(endpoint, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: groupId, senderId: "12345", senderName: "Owner", text, messageId,
+        isPrivate: false, isGroup: true, chatTitle: "Ryze Test Group", isAddressed: false, ...overrides,
+      }),
+    });
+
+    const unaddressed = await sendGroup("hello everyone", "9301");
+    expect(await unaddressed.json()).toMatchObject({ accepted: false, ignored: true });
+
+    vi.mocked(ryzeRouter.runOpenCodeChat).mockClear();
+    const addressed = await sendGroup("@Ryze give me a bounded status update", "9302", { isAddressed: true });
+    expect(addressed.status).toBe(202);
+    expect(await addressed.json()).toMatchObject({ accepted: true, replyQueued: true });
+    const groupTask = (await db.getDashboard(ownerId)).tasks.find(task => task.prompt.includes("bounded status update"));
+    expect(groupTask).toBeTruthy();
+    const privateSession = await db.ensureSession(ownerId);
+    const groupSession = await db.ensureTelegramGroupSession(ownerId, groupId);
+    expect(groupTask!.sessionId).toBe(groupSession.id);
+    expect(groupTask!.sessionId).not.toBe(privateSession.id);
+    const groupReplies = (await db.listWorkerCommands(ownerId, "primary", 0))
+      .filter(command => command.command === "send_message")
+      .map(command => JSON.parse(command.payload ?? "{}") as { chatId?: string });
+    expect(groupReplies.some(reply => reply.chatId === groupId)).toBe(true);
+
+    await db.saveTelegramSubadmin(ownerId, { telegramUserId: "77777", displayName: "Group Assistant", permission: "assistant" });
+    const subadminMention = await sendGroup("@Ryze check this group", "9307", {
+      chatId: "-1009999999999", senderId: "77777", isAddressed: true,
+    });
+    expect(await subadminMention.json()).toMatchObject({ accepted: true, replyQueued: true });
+    const unauthorizedMention = await sendGroup("@Ryze hello", "9308", {
+      chatId: "-1008888888888", senderId: "33333", isAddressed: true,
+    });
+    expect(await unauthorizedMention.json()).toMatchObject({ accepted: false, ignored: true });
+
+    await db.setTelegramPermanentCode(ownerId, "GROUP-RECOVERY-TEST");
+    const recovery = await sendGroup("GROUP-RECOVERY-TEST", "9303", { isAddressed: true });
+    expect(await recovery.json()).toMatchObject({ accepted: true, denied: "group-recovery-code" });
+    expect(vi.mocked(ryzeRouter.runOpenCodeChat).mock.calls.some(call => call[2].prompt.includes("GROUP-RECOVERY-TEST"))).toBe(false);
+
+    const groupFile = await sendGroup("@Ryze summarize this file", "9304", { isAddressed: true, fileId: "file_12345678901234" });
+    expect(await groupFile.json()).toMatchObject({ accepted: true, denied: "group-file-private-only" });
+    const realFetch = globalThis.fetch;
+    let timerPayload: Record<string, unknown> | undefined;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith("http://127.0.0.1:3778/api/timers/v1/")) {
+        timerPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return { ok: true, text: async () => JSON.stringify({ timers: [] }) } as Response;
+      }
+      return realFetch(input, init);
+    });
+    try {
+      const groupTimer = await sendGroup("@Ryze /timer list", "9305", { isAddressed: true });
+      expect(await groupTimer.json()).toMatchObject({ accepted: true, timer: "list" });
+      expect(timerPayload).toMatchObject({ chatId: groupId, senderId: "12345", isGroup: true });
+    } finally {
+      vi.stubGlobal("fetch", realFetch);
+    }
+    const timerDelivery = await sendGroup("Timer follow-up from the addressed group", "9306", {
+      isAddressed: false, source: "timer", timerId: "abcdef0123456789",
+    });
+    expect(await timerDelivery.json()).toMatchObject({ accepted: true, replyQueued: true });
   });
 
   it("stores only authorized private-chat file bytes with immutable source binding", async () => {

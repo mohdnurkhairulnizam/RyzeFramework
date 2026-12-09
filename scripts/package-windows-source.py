@@ -60,6 +60,7 @@ REQUIRED_FILES = [
     "drizzle/sqlite/0017_flashy_lizard.sql",
     "drizzle/sqlite/0018_slim_wasp.sql",
     "drizzle/sqlite/0019_skill_catalog_lifecycle.sql",
+    "drizzle/sqlite/0022_telegram_subadmin_username_compat.sql",
     "drizzle/sqlite/meta/_journal.json",
     "drizzle/schema.ts",
     "server/eccCatalogSnapshot.ts",

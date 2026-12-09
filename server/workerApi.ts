@@ -10,6 +10,7 @@ import {
   createOwnerContinuation,
   createTask,
   ensureSession,
+  ensureTelegramGroupSession,
   ensureTelegramSubadminSession,
   getFileForUser,
   getLatestGeneratedTelegramFile,
@@ -67,7 +68,7 @@ const heartbeatSchema = z.object({
 });
 const inboundSchema = z.object({
   workerId: workerIdSchema,
-  chatId: z.string().trim().regex(/^\d{1,32}$/),
+  chatId: z.string().trim().regex(/^-?\d{1,32}$/),
   senderId: z.string().trim().regex(/^\d{1,32}$/),
   senderUsername: z.string().trim().max(64).optional(),
   senderName: z.string().trim().max(160).default(""),
@@ -75,6 +76,9 @@ const inboundSchema = z.object({
   messageId: z.string().trim().regex(/^\d{1,32}$/),
   // The stable pre-file worker omitted this field. Infer private only for a 1:1 Telegram chat below.
   isPrivate: z.boolean().optional(),
+  isGroup: z.boolean().optional(),
+  chatTitle: z.string().trim().max(160).optional(),
+  isAddressed: z.boolean().optional(),
   fileId: fileIdSchema.optional(),
   source: z.enum(["telegram", "timer"]).optional(),
   timerId: z.string().regex(/^[a-f0-9]{16}$/).optional(),
@@ -200,7 +204,7 @@ export function parseExplicitTimerCommand(text: string): ExplicitTimerCommand | 
   return null;
 }
 
-async function requestLocalTimerApi(pathname: "schedule" | "list" | "cancel", payload: Record<string, string | number>) {
+async function requestLocalTimerApi(pathname: "schedule" | "list" | "cancel", payload: Record<string, string | number | boolean>) {
   const token = ENV.workerToken;
   if (!token || token.length > 512 || /[\r\n]/.test(token)) return { ok: false as const };
   const controller = new AbortController();
@@ -322,7 +326,7 @@ function summaryFilename(sourceName: string, taskId: string) {
   return cleanFilename(`summary-${stem}-${taskId}.md`);
 }
 
-async function queueTextReply(userId: number, input: { workerId: string; chatId: string; senderId: string; messageId: string; displayName?: string }, text: string, taskId?: string, purpose = "text") {
+async function queueTextReply(userId: number, input: { workerId: string; chatId: string; senderId: string; messageId: string; displayName?: string; isGroup?: boolean }, text: string, taskId?: string, purpose = "text") {
   const worker = await getWorkerForUser(userId, input.workerId);
   const replyKey = replyKeyFor(input.workerId, input.chatId, input.messageId, purpose);
   if (!worker || worker.status !== "online" || worker.automationPaused || await hasTelegramReplyRecord(userId, replyKey)) return false;
@@ -598,14 +602,23 @@ export function registerWorkerRoutes(app: Express) {
     if (!input.success) return void jsonError(res, 400, "INVALID_INBOUND", "Inbound Telegram message is invalid.");
     const userId = await ownerId();
     const isPrivate = input.data.isPrivate ?? input.data.chatId === input.data.senderId;
-    if (!isPrivate || input.data.chatId !== input.data.senderId) {
-      await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Telegram message ignored because Stage 1 accepts private chats only.", status: "ignored-non-private" });
+    const isGroup = input.data.isGroup ?? !isPrivate;
+    if (isPrivate && input.data.chatId !== input.data.senderId) {
+      await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Telegram message ignored because private-chat identity binding failed.", status: "ignored-private-binding" });
+      return void res.status(202).json({ accepted: false, ignored: true });
+    }
+    if (!isPrivate && !isGroup) {
+      await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Telegram message ignored because it was neither a valid private chat nor a valid group event.", status: "ignored-non-private" });
+      return void res.status(202).json({ accepted: false, ignored: true });
+    }
+    if (isGroup && input.data.source !== "timer" && input.data.isAddressed !== true) {
+      await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Telegram group message ignored because mention or reply-to-Ryze addressing was not detected.", status: "ignored-not-addressed" });
       return void res.status(202).json({ accepted: false, ignored: true });
     }
     let authorization = await getTelegramSenderAuthorization(userId, input.data.senderId, input.data.senderUsername);
-    const temporarilyAuthorized = authorization ? false : await authorizeTelegramSender(userId, input.data.senderId, input.data.text);
+    const temporarilyAuthorized = !isGroup && authorization ? false : (!isGroup ? await authorizeTelegramSender(userId, input.data.senderId, input.data.text) : false);
     if (!authorization && !temporarilyAuthorized) authorization = await getTelegramSenderAuthorization(userId, input.data.senderId, input.data.senderUsername);
-    const suppliedRecoveryCode = authorization ? await isTelegramAuthorizationCode(userId, input.data.text) : false;
+    const suppliedRecoveryCode = !isGroup && authorization ? await isTelegramAuthorizationCode(userId, input.data.text) : false;
     await addTelegramLog(userId, {
       direction: "incoming",
       telegramUserId: input.data.senderId,
@@ -614,6 +627,10 @@ export function registerWorkerRoutes(app: Express) {
       status: temporarilyAuthorized ? "temporary-authorized" : "received",
     });
     if (temporarilyAuthorized) return void res.status(202).json({ accepted: true, temporaryAuthorized: true, replySent: false });
+    if (isGroup && await isTelegramAuthorizationCode(userId, input.data.text)) {
+      const queued = await queueTextReply(userId, { ...input.data, isGroup, displayName: authorization?.kind === "subadmin" ? authorization.displayName : undefined }, "Ryze: recovery codes are never accepted or processed in Telegram groups. Continue in the authorized private chat.", undefined, "group-recovery-code-denied");
+      return void res.status(202).json({ accepted: true, replyQueued: queued, denied: "group-recovery-code" });
+    }
     if (suppliedRecoveryCode && authorization) {
       const displayName = authorization.kind === "subadmin" ? authorization.displayName : undefined;
       const queued = await queueTextReply(userId, { ...input.data, displayName }, authorization.kind === "subadmin"
@@ -625,7 +642,16 @@ export function registerWorkerRoutes(app: Express) {
       await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Message ignored because sender is not authorized.", status: "ignored-unauthorized" });
       return void res.status(202).json({ accepted: false, ignored: true, replySent: false });
     }
-    const replyInput = { ...input.data, displayName: authorization.kind === "subadmin" ? authorization.displayName : undefined };
+    const replyInput = { ...input.data, isGroup, displayName: authorization.kind === "subadmin" ? authorization.displayName : undefined };
+    const timerInputText = isGroup ? input.data.text.replace(/^@\w+\s+/, "") : input.data.text;
+    if (isGroup && (input.data.fileId || /\b(?:file|document|attachment|upload|send me the latest)\b/i.test(input.data.text))) {
+      const queued = await queueTextReply(userId, replyInput, "Ryze: Group file handling is disabled. Please continue this file request in the authorized private chat.", undefined, "group-file-private-only");
+      return void res.status(202).json({ accepted: true, replyQueued: queued, denied: "group-file-private-only" });
+    }
+    if (isGroup && (isSkillCatalogTelegramCommand(input.data.text) || requestsMemorySummary(input.data.text) || /\b(?:remember|memorize|keep in mind|forget)\b/i.test(input.data.text) || requestsGeneratedSummaryFile(input.data.text) || requestsArtifactConversion(input.data.text) || requestsLatestFile(input.data.text))) {
+      const queued = await queueTextReply(userId, replyInput, "Ryze: This capability is private-chat-only. Please continue in the authorized private chat.", undefined, "group-private-only");
+      return void res.status(202).json({ accepted: true, replyQueued: queued, denied: "group-private-only" });
+    }
     if (input.data.source === "timer") {
       const hasGeneration = input.data.timerSubadminId !== undefined && input.data.timerSubadminVersion !== undefined;
       if (!input.data.timerId || (input.data.timerSubadminId !== undefined) !== (input.data.timerSubadminVersion !== undefined)
@@ -640,7 +666,7 @@ export function registerWorkerRoutes(app: Express) {
 
     const eventKey = replyKeyFor(input.data.workerId, input.data.chatId, input.data.messageId, "inbound");
     if (await hasTelegramReplyRecord(userId, eventKey)) return void res.status(202).json({ accepted: true, duplicate: true, replyQueued: false });
-    await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Authorized private-chat request accepted for bounded processing.", status: `queued:${eventKey}` });
+    await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: isGroup ? "Authorized mentioned-group request accepted for bounded processing." : "Authorized private-chat request accepted for bounded processing.", status: `queued:${eventKey}` });
 
     if (input.data.source !== "timer" && isSkillCatalogTelegramCommand(input.data.text)) {
       if (authorization.kind !== "owner") {
@@ -658,6 +684,10 @@ export function registerWorkerRoutes(app: Express) {
     }
 
     const activeContinuation = await getActiveOwnerContinuation(userId, input.data.chatId, input.data.senderId);
+    if (isGroup && isOwnerResumeSignal(input.data.text)) {
+      const queued = await queueTextReply(userId, replyInput, "Ryze: continuation and browser-verification resume controls are private-chat-only. Please continue in the authorized private chat.", undefined, "group-private-only-continuation");
+      return void res.status(202).json({ accepted: true, replyQueued: queued, denied: "group-private-only" });
+    }
     if (authorization.kind === "owner" && activeContinuation && isOwnerResumeSignal(input.data.text)) {
       const resumed = await resumeOwnerContinuation(userId, activeContinuation.id);
       if (!resumed) return void res.status(202).json({ accepted: true, duplicate: true, continuation: "already-resumed" });
@@ -669,8 +699,8 @@ export function registerWorkerRoutes(app: Express) {
     }
 
     if (authorization.kind === "subadmin") {
-      const timerCommand = input.data.source === "timer" ? null : parseExplicitTimerCommand(input.data.text);
-      if (/^\/timer(?:@\w+)?(?:\s|$)/i.test(input.data.text.trim())) {
+      const timerCommand = input.data.source === "timer" ? null : parseExplicitTimerCommand(timerInputText);
+      if (/^\/timer(?:@\w+)?(?:\s|$)/i.test(timerInputText.trim())) {
         if (authorization.permission === "chat_only") {
           await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Timer command denied by Chat only role.", status: "denied-role-timer" });
           const queued = await queueTextReply(userId, replyInput, "Ryze: Timer features are not enabled for your role.", undefined, "role-denied-timer");
@@ -680,7 +710,7 @@ export function registerWorkerRoutes(app: Express) {
           const queued = await queueTextReply(userId, replyInput, "Ryze: Use `/timer in 10s | follow-up text`, `/timer at 5:30pm | follow-up text`, `/timer list`, or `/timer cancel TIMER_ID`.", undefined, "timer-help");
           return void res.status(202).json({ accepted: true, replyQueued: queued, timer: "invalid-command" });
         }
-        const identity = { chatId: input.data.chatId, senderId: input.data.senderId };
+        const identity = { chatId: input.data.chatId, senderId: input.data.senderId, isGroup };
         const generation = { timerSubadminId: authorization.subadminId!, timerSubadminVersion: authorization.version! };
         const timerResponse = timerCommand.action === "schedule"
           ? await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...timerCommand.when, prompt: timerCommand.prompt, ...generation })
@@ -710,13 +740,13 @@ export function registerWorkerRoutes(app: Express) {
       }
     }
 
-    if (authorization.kind === "owner" && input.data.source !== "timer" && /^\/timer(?:@\w+)?(?:\s|$)/i.test(input.data.text.trim())) {
-      const timerCommand = parseExplicitTimerCommand(input.data.text);
+    if (authorization.kind === "owner" && input.data.source !== "timer" && /^\/timer(?:@\w+)?(?:\s|$)/i.test(timerInputText.trim())) {
+      const timerCommand = parseExplicitTimerCommand(timerInputText);
       if (!timerCommand) {
         const queued = await queueTextReply(userId, replyInput, "Ryze: Use `/timer in 10s | follow-up text`, `/timer at 5:30pm | follow-up text`, `/timer list`, or `/timer cancel TIMER_ID`.", undefined, "timer-help");
         return void res.status(202).json({ accepted: true, replyQueued: queued, timer: "invalid-command" });
       }
-      const identity = { chatId: input.data.chatId, senderId: input.data.senderId };
+      const identity = { chatId: input.data.chatId, senderId: input.data.senderId, isGroup };
       const timerResponse = timerCommand.action === "schedule"
         ? await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...timerCommand.when, prompt: timerCommand.prompt })
         : timerCommand.action === "list"
@@ -744,7 +774,9 @@ export function registerWorkerRoutes(app: Express) {
     const wantsConversationSummary = wantsGeneratedSummaryFile && requestsConversationSummary(input.data.text);
     const requestFile = (requestsFileContent(input.data.text) && !wantsConversationSummary && !wantsMemorySummary && !wantsArtifactConversion) || Boolean(input.data.fileId);
     const subadmin = authorization.kind === "subadmin" ? authorization : null;
-    const session = subadmin ? await ensureTelegramSubadminSession(userId, subadmin) : await ensureSession(userId, undefined);
+    const session = isGroup
+      ? await ensureTelegramGroupSession(userId, input.data.chatId)
+      : subadmin ? await ensureTelegramSubadminSession(userId, subadmin) : await ensureSession(userId, undefined);
     if (subadmin && (requestsMemorySummary(input.data.text)
       || /\b(?:remember|memorize|keep in mind|forget)\b/i.test(input.data.text)
       || /\b(?:owner|my)\s+(?:memory|settings|account|corrections?)\b/i.test(input.data.text))) {
@@ -797,7 +829,7 @@ export function registerWorkerRoutes(app: Express) {
       : null;
     const action = fileContext || wantsGeneratedSummaryFile ? "safe_analysis" : determineDemoAction(input.data.text);
     const task = await createTask(userId, session.id, input.data.text, action);
-    await addTaskLog(userId, task.id, "system", "info", "Task accepted from an authorized private Telegram chat; reply destination is bound to that chat.");
+    await addTaskLog(userId, task.id, "system", "info", isGroup ? "Task accepted from an authorized Telegram group; context is isolated to this chat and reply destination is bound to it." : "Task accepted from an authorized private Telegram chat; reply destination is bound to that chat.");
 
     if (wantsArtifactConversion) {
       if (!conversionSource) {

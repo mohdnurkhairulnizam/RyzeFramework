@@ -38,4 +38,41 @@ describe("Telegram sub-admin migrations", () => {
       sqlite.close();
     }
   });
+
+  it("preserves sub-admin records and accepts numeric IDs or legacy usernames", () => {
+    const sqlite = new Database(":memory:");
+    try {
+      sqlite.pragma("foreign_keys = ON");
+      sqlite.exec(`
+        CREATE TABLE users (id INTEGER PRIMARY KEY);
+        CREATE TABLE ryze_sessions (id TEXT PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE);
+        INSERT INTO users (id) VALUES (1);
+        INSERT INTO ryze_sessions (id, userId) VALUES ('owner-session', 1);
+      `);
+      const apply = (name: string) => sqlite.exec(readFileSync(path.resolve(process.cwd(), `drizzle/sqlite/${name}`), "utf8"));
+      apply("0015_watchdog_recovery_incidents.sql");
+      apply("0016_fearless_storm.sql");
+      apply("0017_flashy_lizard.sql");
+      apply("0018_slim_wasp.sql");
+      sqlite.prepare(`INSERT INTO ryze_telegram_subadmins (userId, telegramUserId, displayName, permission) VALUES (1, '12345', 'Numeric helper', 'assistant')`).run();
+
+      apply("0022_telegram_subadmin_username_compat.sql");
+
+      sqlite.prepare(`INSERT INTO ryze_telegram_subadmins (userId, telegramUserId, displayName, permission) VALUES (1, '@legacyhelper', 'Legacy helper', 'assistant')`).run();
+      expect(sqlite.prepare("SELECT telegramUserId, displayName FROM ryze_telegram_subadmins ORDER BY id").all()).toEqual([
+        { telegramUserId: "12345", displayName: "Numeric helper" },
+        { telegramUserId: "@legacyhelper", displayName: "Legacy helper" },
+      ]);
+      expect(sqlite.pragma("index_list('ryze_telegram_subadmins')")).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: "ryze_telegram_subadmins_owner_tg_active_uq", unique: 1, partial: 1 }),
+        expect.objectContaining({ name: "ryze_telegram_subadmins_owner_status_idx", unique: 0 }),
+      ]));
+      expect(sqlite.pragma("foreign_key_list('ryze_telegram_subadmins')")).toEqual(expect.arrayContaining([
+        expect.objectContaining({ table: "users", from: "userId", to: "id", on_delete: "CASCADE" }),
+      ]));
+      expect(sqlite.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      sqlite.close();
+    }
+  });
 });

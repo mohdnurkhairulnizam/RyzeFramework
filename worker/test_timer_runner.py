@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -69,9 +70,51 @@ class TimerRunnerTests(unittest.TestCase):
         self.assertEqual(due.date(), (dt.datetime.fromtimestamp(now) + dt.timedelta(days=1)).date())
         self.assertEqual((due.hour, due.minute), (5, 0))
 
+    def test_tomorrow_clock_accepts_dot_separator_without_rolling_a_second_day(self):
+        now = dt.datetime(2026, 12, 7, 4, 0).timestamp()
+        due = dt.datetime.fromtimestamp(parse_local_clock("tomorrow 5.30am", now))
+        self.assertEqual(due.date(), (dt.datetime.fromtimestamp(now) + dt.timedelta(days=1)).date())
+        self.assertEqual((due.hour, due.minute), (5, 30))
+
+    def test_legacy_database_migration_preserves_existing_private_timer(self):
+        legacy_path = Path(self.tmp.name) / "legacy.sqlite3"
+        legacy = sqlite3.connect(legacy_path)
+        legacy.execute("""CREATE TABLE timers (
+            timer_id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, chat_id TEXT NOT NULL,
+            sender_id TEXT NOT NULL, subadmin_id INTEGER, subadmin_version INTEGER,
+            message_id TEXT NOT NULL UNIQUE, prompt TEXT NOT NULL, due_at REAL NOT NULL,
+            expires_at REAL NOT NULL, state TEXT NOT NULL CHECK (state IN ('scheduled','sending','accepted','failed','expired','cancelled')),
+            attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL
+        )""")
+        legacy.execute("INSERT INTO timers VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+            "0123456789abcdef", "primary", "123456", "123456", None, None,
+            "1712345678900", "Legacy follow-up", 1010, 86410, "scheduled", 0, None, 1000, 1000,
+        ))
+        legacy.commit()
+        legacy.close()
+
+        migrated = TimerStore(legacy_path)
+        try:
+            private_rows = migrated.list_for_target("123456", "123456")
+            group_rows = migrated.list_for_target("-100123456789", "123456", is_group=True)
+            self.assertEqual([row["timer_id"] for row in private_rows], ["0123456789abcdef"])
+            self.assertEqual(group_rows, [])
+            self.assertEqual(migrated.db.execute("SELECT is_group FROM timers WHERE timer_id=?", ("0123456789abcdef",)).fetchone()[0], 0)
+        finally:
+            migrated.close()
+
     def test_same_private_chat_is_required_and_prompt_is_bounded(self):
         with self.assertRaisesRegex(ValueError, "same private chat"):
             self.store.schedule(worker_id="primary", chat_id="123", sender_id="456", prompt="x", due_at=1010, now=1000)
+        with self.assertRaisesRegex(ValueError, "negative Telegram group chat ID"):
+            self.store.schedule(worker_id="primary", chat_id="123", sender_id="456", prompt="x", due_at=1010, now=1000, is_group=True)
+        group_timer_id = self.store.schedule(worker_id="primary", chat_id="-100123456789", sender_id="456",
+                                             prompt="Group follow-up", due_at=1010, now=1000, is_group=True)
+        group_row = self.store.db.execute("SELECT * FROM timers WHERE timer_id=?", (group_timer_id,)).fetchone()
+        self.assertEqual(build_payload(group_row)["chatId"], "-100123456789")
+        self.assertEqual(build_payload(group_row)["senderId"], "456")
+        self.assertTrue(build_payload(group_row)["isGroup"])
+        self.assertFalse(build_payload(group_row)["isPrivate"])
         with self.assertRaises(ValueError):
             self.schedule(prompt="x" * 5001)
 
@@ -177,6 +220,44 @@ class TimerRunnerTests(unittest.TestCase):
         self.assertEqual(request.get_method(), "POST")
         self.assertEqual(json.loads(request.data)["isPrivate"], True)
         self.assertEqual(request.get_header("Authorization"), "Bearer local-test-token")
+
+    def test_group_timer_api_is_scoped_to_originating_sender_and_group(self):
+        token = "local-api-test-token"
+        api = create_timer_api_server(self.db_path, token, port=0)
+        thread = threading.Thread(target=api.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{api.server_address[1]}/api/timers/v1"
+        try:
+            def post(path, payload):
+                request = urllib.request.Request(
+                    base + "/" + path, data=json.dumps(payload).encode(),
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, method="POST",
+                )
+                return urllib.request.urlopen(request, timeout=2)
+
+            with post("schedule", {
+                "workerId": "primary", "chatId": "-100123456789", "senderId": "123456",
+                "isGroup": True, "after": "10s", "prompt": "Group follow-up",
+            }) as response:
+                timer_id = json.loads(response.read())["timerId"]
+            row = self.store.db.execute("SELECT * FROM timers WHERE timer_id=?", (timer_id,)).fetchone()
+            self.assertTrue(build_payload(row)["isGroup"])
+            with post("list", {"chatId": "-100123456789", "senderId": "123456", "isGroup": True}) as response:
+                self.assertEqual(json.loads(response.read())["timers"][0]["timerId"], timer_id)
+            with post("list", {"chatId": "-100123456789", "senderId": "654321", "isGroup": True}) as response:
+                self.assertEqual(json.loads(response.read())["timers"], [])
+            with self.assertRaises(urllib.error.HTTPError) as foreign_cancel:
+                post("cancel", {"chatId": "-100123456789", "senderId": "654321", "isGroup": True, "timerId": timer_id})
+            self.assertEqual(foreign_cancel.exception.code, 404)
+            with post("cancel", {"chatId": "-100123456789", "senderId": "123456", "isGroup": True, "timerId": timer_id}) as response:
+                self.assertTrue(json.loads(response.read())["cancelled"])
+            with self.assertRaises(urllib.error.HTTPError) as invalid_group:
+                post("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "isGroup": True, "after": "10s", "prompt": "No group ID"})
+            self.assertEqual(invalid_group.exception.code, 400)
+        finally:
+            api.shutdown()
+            api.server_close()
+            thread.join(timeout=2)
 
     def test_local_api_unavailable_is_retryable_without_exposing_prompt_or_token(self):
         timer_id = self.schedule()
