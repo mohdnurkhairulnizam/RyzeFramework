@@ -152,8 +152,13 @@ function vitePluginManusDebugCollector(): Plugin {
 
 const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector()];
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins,
+  // Windows source packages exclude .env files, so the standalone build must
+  // select local owner authentication without relying on .env.standalone.
+  define: mode === "standalone"
+    ? { "import.meta.env.VITE_LOCAL_MODE": JSON.stringify("true") }
+    : undefined,
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "client", "src"),
@@ -184,4 +189,4 @@ export default defineConfig({
       deny: ["**/.*"],
     },
   },
-});
+}));
