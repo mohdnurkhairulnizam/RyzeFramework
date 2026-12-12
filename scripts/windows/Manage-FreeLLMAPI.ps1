@@ -51,6 +51,35 @@ function Assert-Archive($Manifest) {
   if ($actual -ine $Manifest.archiveSha256) { throw 'The bundled FreeLLMAPI payload checksum does not match the pinned manifest.' }
   return $archive
 }
+function Get-InstalledRuntimeVersion() {
+  try { $state = Read-JsonFile $StatePath } catch { return $null }
+  if (-not $state -or $state.format -ne 'ryze-freellmapi-state-v2' -or $state.version -notmatch '^\d+\.\d+\.\d+$' -or $state.revision -notmatch '^\d{14}-[0-9a-f]{8}$') { return $null }
+  try {
+    $item = Get-Item -LiteralPath $CurrentPath -Force -ErrorAction Stop
+    $versionsRoot = [IO.Path]::GetFullPath($VersionsRoot).TrimEnd('\') + '\'
+    $resolvedCurrent = [IO.Path]::GetFullPath($CurrentPath)
+    if (-not $item.PSIsContainer -or -not $resolvedCurrent.StartsWith($versionsRoot, [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    $expectedLeaf = [string]$state.version + '-' + [string]$state.revision
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+      $target = @($item.Target | Select-Object -First 1)[0]
+      if (-not $target) { return $null }
+      $resolvedTarget = [IO.Path]::GetFullPath([string]$target)
+      if (-not $resolvedTarget.StartsWith($versionsRoot, [StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $resolvedTarget) -ne $expectedLeaf) { return $null }
+    }
+    return [string]$state.version
+  } catch { return $null }
+}
+function Assert-SidecarInstallSpace() {
+  $minimumFreeGiB = 4
+  $driveRoot = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($SidecarRoot))
+  $drive = [IO.DriveInfo]::GetDrives() | Where-Object { [String]::Equals($_.Name, $driveRoot, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+  if (-not $drive -or -not $drive.IsReady) { throw "Could not verify free space for a new FreeLLMAPI runtime on $driveRoot. No sidecar files were changed." }
+  $minimumFreeBytes = [long]$minimumFreeGiB * 1GB
+  if ($drive.AvailableFreeSpace -lt $minimumFreeBytes) {
+    $availableGiB = [Math]::Round($drive.AvailableFreeSpace / 1GB, 2)
+    throw "A new FreeLLMAPI runtime requires at least $minimumFreeGiB GiB free on $driveRoot; $availableGiB GiB is available. Free disk space and retry. The active/previous runtime, provider-key data, sidecar.env, state.json, PID, and logs were not changed."
+  }
+}
 function Read-SidecarEnv() {
   [hashtable]$values = @{}
   if (Test-Path -LiteralPath $SidecarEnv) {
@@ -339,6 +368,7 @@ function Install-Sidecar($Manifest) {
   Assert-NodeRuntime $Manifest
   $archive = Assert-Archive $Manifest
   Invoke-Doctor
+  Assert-SidecarInstallSpace
   New-Item -ItemType Directory -Path $VersionsRoot,$SidecarData,$LogRoot -Force | Out-Null
   $revision = (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
   $versionPath = Join-Path $VersionsRoot ($Manifest.version + '-' + $revision)
@@ -385,8 +415,14 @@ function Install-Sidecar($Manifest) {
     Write-JsonFile $StatePath ([pscustomobject]@{ format = 'ryze-freellmapi-state-v2'; version = $Manifest.version; revision = $revision; installedAt = (Get-Date).ToUniversalTime().ToString('o'); port = (Read-SidecarEnv).PORT; database = 'sidecar-data\freeapi.db'; providerKeyAuthority = 'FreeLLMAPI encrypted SQLite database'; previousRuntime = $previousRuntimeName })
     Write-Host "FreeLLMAPI $($Manifest.version) installed as a managed localhost sidecar." -ForegroundColor Green
   } catch {
-    if (Test-Path -LiteralPath $stagePath) { Remove-Item -LiteralPath $stagePath -Recurse -Force -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath $versionPath) { Remove-Item -LiteralPath $versionPath -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $stagePath) {
+      try { Remove-Item -LiteralPath $stagePath -Recurse -Force -ErrorAction Stop }
+      catch { Write-Warning "Could not remove this failed FreeLLMAPI staging directory: $stagePath. No protected data path was targeted." }
+    }
+    if (Test-Path -LiteralPath $versionPath) {
+      try { Remove-Item -LiteralPath $versionPath -Recurse -Force -ErrorAction Stop }
+      catch { Write-Warning "Could not remove this failed FreeLLMAPI version directory: $versionPath. No active/previous junction or protected data path was targeted." }
+    }
     if ($currentWasMoved -and -not (Test-Path -LiteralPath $CurrentPath) -and (Test-Path -LiteralPath $retainedPreviousPath)) {
       Move-Item -LiteralPath $retainedPreviousPath -Destination $CurrentPath -ErrorAction SilentlyContinue
     }
@@ -434,7 +470,11 @@ switch ($Action) {
   'Health' { Invoke-Health $manifest | ConvertTo-Json -Compress }
   'Doctor' { Invoke-Doctor }
   'Repair' { if (Test-Path -LiteralPath $SidecarEnv -PathType Leaf -ErrorAction SilentlyContinue) { Repair-ExactFileAcl $SidecarEnv }; Repair-SidecarPermissions; Write-Host 'Explicit FreeLLMAPI sidecar ACL repair completed without traversing provider data. Run Doctor and review its evidence before retrying Install or Update.' -ForegroundColor Yellow }
-  'Status' { [pscustomobject]@{ installed = (Test-Path -LiteralPath (Join-Path $CurrentPath 'server\dist\index.js')); version = $manifest.version; running = [bool](Get-RunningProcess); health = (Invoke-Health $manifest).state; port = (Read-SidecarEnv).PORT; providerKeyDatabase = 'FreeLLMAPI sidecar data only' } | ConvertTo-Json -Compress }
+  'Status' {
+    $serverComplete = Test-Path -LiteralPath (Join-Path $CurrentPath 'server\dist\index.js')
+    $clientComplete = Test-Path -LiteralPath (Join-Path $CurrentPath 'client\dist\index.html')
+    [pscustomobject]@{ installed = [bool]$serverComplete; version = $manifest.version; installedVersion = (Get-InstalledRuntimeVersion); runtimeComplete = [bool]($serverComplete -and $clientComplete); running = [bool](Get-RunningProcess); health = (Invoke-Health $manifest).state; port = (Read-SidecarEnv).PORT; providerKeyDatabase = 'FreeLLMAPI sidecar data only' } | ConvertTo-Json -Compress
+  }
   'Rollback' { Stop-Sidecar; $previousRuntime = Get-LatestPreviousRuntime; if (-not $previousRuntime) { throw 'No previous FreeLLMAPI sidecar version is available for rollback.' }; $failed = Join-Path $VersionsRoot ("failed-" + (Get-Date -Format 'yyyyMMddHHmmss')); Move-Item -LiteralPath $CurrentPath -Destination $failed; Move-Item -LiteralPath $previousRuntime -Destination $CurrentPath; Ensure-WorkspaceLinks $CurrentPath; Write-Host 'FreeLLMAPI sidecar rolled back to the previous version. Start it again to verify health.' -ForegroundColor Yellow }
   'Backup' { New-Item -ItemType Directory -Path (Join-Path $env:USERPROFILE 'Documents\RyzeFramework-backups\freellmapi-sidecar') -Force | Out-Null; $target = Join-Path (Join-Path $env:USERPROFILE 'Documents\RyzeFramework-backups\freellmapi-sidecar') ("freellmapi-sidecar-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.zip'); Compress-Archive -Path (Join-Path $SidecarRoot 'data'),$SidecarEnv,$StatePath -DestinationPath $target -CompressionLevel Optimal; Write-Host "Sensitive FreeLLMAPI sidecar backup created: $target" -ForegroundColor Yellow }
   'Restore' { if ([string]::IsNullOrWhiteSpace($RestoreArchive) -or -not (Test-Path -LiteralPath $RestoreArchive -PathType Leaf)) { throw 'Provide an existing sidecar backup ZIP with -RestoreArchive.' }; Stop-Sidecar; $staging = Join-Path $SidecarRoot ('restore-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $staging -Force | Out-Null; Expand-Archive -LiteralPath $RestoreArchive -DestinationPath $staging -Force; if (-not (Test-Path -LiteralPath (Join-Path $staging 'data')) -or -not (Test-Path -LiteralPath (Join-Path $staging 'sidecar.env'))) { Remove-Item $staging -Recurse -Force; throw 'The sidecar backup is missing the required data and protected configuration files.' }; if (Test-Path $SidecarData) { Remove-Item $SidecarData -Recurse -Force }; Move-Item (Join-Path $staging 'data') $SidecarData; Copy-Item (Join-Path $staging 'sidecar.env') $SidecarEnv -Force; if (Test-Path (Join-Path $staging 'state.json')) { Copy-Item (Join-Path $staging 'state.json') $StatePath -Force }; Remove-Item $staging -Recurse -Force; Ensure-SidecarEnv; Write-Host 'FreeLLMAPI sidecar data restored. Start the sidecar and verify its health before using Ryze.' -ForegroundColor Green }

@@ -1,7 +1,7 @@
 # Stage 2 — Identity and Advanced Memory: Implementation Plan
 
 **Planning status (27 November 2026):** The v1 memory and identity contract is defined in [`memory-identity-contract.md`](./memory-identity-contract.md), with an implementation-status addendum. Gate 2 and the provider-neutral SQLite fallback are complete; the first Gate 3 APIs and Memory vault UX are implemented. **Gate 4's owner-approved 8-fixture/14-query synthetic evaluation passed after bounded retrieval remediation** (TP=13, FP=0, FN=0; precision/recall/F1=1.0; Q14 chronological order passed). This is not evidence of production-corpus representativeness; the separate eight-query exploratory baseline still has one semantic-paraphrase miss (F1=0.9091). **Gate 5 has a disposable synthetic target-Windows PASS for the reviewed handler/package:** installed critical-file hashes matched the manifest; valid restore, corruption rejection, and injected rollback passed. Corrected package checksum, updater, installed critical hashes, blank-model startup/restart, and the focused target-Windows Memory Vault checks passed on the tested disposable Windows profile. The owner also completed the Telegram → OpenCode → FreeLLMAPI gateway-path test almost instantly. Additional contract-hardening variants and automatic expiry are intentionally parked for later; broader owner-facing acceptance remains limited to the documented scope.
-**Stage status:** Stage 1 is closed for sequencing as **PARTIAL**; Stage 2 is active. Gate 4's approved synthetic evaluation passed within its stated scope. Gate 5 is **PASS for the tested disposable synthetic Windows restore and memory scope, with deferred hardening work parked**. This does not certify Stage 1 or Stage 2 completion.
+**Current stage status (12 December 2026):** Stage 1 is **CLOSED — owner sign-off**; Stage 2 is **CLOSED WITH OWNER APPROVAL for the documented signoff scope**; Stage 3 is active and incomplete; Stage 4 remains design-only. This supersedes older “Stage 2 active/not complete” wording in this plan. The prior Gate 4 and Gate 5 results remain limited to their documented evidence and scope.
 
 ## Next design decision
 
@@ -178,7 +178,7 @@ The sandbox-closable portion of the remaining work is recorded:
 - Bounded ongoing projection is specified in [`mempalace-bounded-ongoing-operation-policy-2026-11-29.md`](./mempalace-bounded-ongoing-operation-policy-2026-11-29.md); this policy does not itself authorize activation.
 - The evidence classes and remaining blockers are consolidated in [`stage-2-signoff-matrix-2026-11-29.md`](./stage-2-signoff-matrix-2026-11-29.md).
 
-Stage 2 remains active/not complete because target-Windows automatic 30-day expiry remains open. The exact generated-summary benchmark is now recorded as owner-reported PASS, while repository evidence and the owner report do not broaden the capability boundary. The origin blueprint Stage 3 remains future work and must not be used to bypass the retention residual.
+Historical note: when this plan was drafted, Stage 2 was described as active/not complete because target-Windows automatic 30-day expiry remained open. On 30 November, the owner conditionally closed the retention gate and approved Stage 2 closure for the documented signoff scope; see [`stage-2-signoff-matrix-2026-11-29.md`](./stage-2-signoff-matrix-2026-11-29.md). The owner-directed revisit condition and package-label discrepancy remain as recorded there.
 
 ## Owner comments and decision review — 2 December 2026
 
@@ -265,3 +265,8 @@ This checkpoint is repository-level implementation evidence. It does not claim t
 ## FreeLLMAPI packaging status override — 2 December 2026
 
 The older packaging checkpoint above predates the current sidecar implementation. The repository now contains a pinned FreeLLMAPI `v0.9.9` source payload, a SHA-256 manifest, and a Windows lifecycle manager with install/verify/start/stop/health/restart/backup/restore/rollback. This remains an additive product-integration workstream and does not change Stage 2 authority: Ryze SQLite remains canonical, while FreeLLMAPI owns its separate encrypted provider-key database. Target-Windows installation and lifecycle acceptance is still required before describing the sidecar as operationally accepted. Native Ryze provider-key CRUD remains intentionally deferred pending a verified upstream management API contract.
+
+
+## Owner disposition — 12 December 2026
+
+The owner confirmed that Stage 2 remains closed for its documented signoff scope and selected Stage 3 as the current focus. The 30 November signoff matrix remains the authority for Stage 2’s conditional retention closure and scope limits. Stage 3 execution is tracked in [`stage-3-execution-blueprint-2026-12-12.md`](./stage-3-execution-blueprint-2026-12-12.md).

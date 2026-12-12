@@ -82,9 +82,34 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(manager).toContain("cipher.exe");
     expect(manager).toContain("$result.aclProtected");
     expect(manager).toContain("$result.safe = $resolved.StartsWith($root");
-    expect(manager.indexOf("Invoke-Doctor\n  New-Item -ItemType Directory -Path $VersionsRoot")).toBeGreaterThan(-1);
+    expect(manager.indexOf("Invoke-Doctor\n  Assert-SidecarInstallSpace\n  New-Item -ItemType Directory -Path $VersionsRoot")).toBeGreaterThan(-1);
     expect(update).toContain("-Action Doctor -InstallDirectory $SourceDirectory");
     expect(update.indexOf("-Action Doctor -InstallDirectory $SourceDirectory")).toBeLessThan(update.indexOf("robocopy.exe $SourceDirectory"));
+  });
+
+  it("skips a complete active runtime at the pinned version and preflights disk before an actual sidecar upgrade", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8").replace(/\r\n/g, "\n");
+    const update = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8").replace(/\r\n/g, "\n");
+    expect(manager).toContain("function Get-InstalledRuntimeVersion()");
+    expect(manager).toContain("$expectedLeaf = [string]$state.version + '-' + [string]$state.revision");
+    expect(manager).toContain("if (-not $item.PSIsContainer -or -not $resolvedCurrent.StartsWith($versionsRoot");
+    expect(manager).toContain("if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)");
+    expect(manager).toContain("installedVersion = (Get-InstalledRuntimeVersion)");
+    expect(manager).toContain("runtimeComplete = [bool]($serverComplete -and $clientComplete)");
+    expect(manager).toContain("$minimumFreeGiB = 4");
+    expect(manager).toContain("The active/previous runtime, provider-key data, sidecar.env, state.json, PID, and logs were not changed.");
+    const cleanupStart = manager.indexOf("} catch {\n    if (Test-Path -LiteralPath $stagePath)");
+    const cleanupEnd = manager.indexOf("    throw\n  }\n}", cleanupStart);
+    const failedInstallCleanup = manager.slice(cleanupStart, cleanupEnd);
+    expect(failedInstallCleanup).toContain("Remove-Item -LiteralPath $stagePath -Recurse -Force -ErrorAction Stop");
+    expect(failedInstallCleanup).toContain("Remove-Item -LiteralPath $versionPath -Recurse -Force -ErrorAction Stop");
+    expect(failedInstallCleanup).not.toMatch(/Remove-Item[^\r\n]*\$(?:SidecarData|SidecarEnv|StatePath|PidPath|CurrentPath|PreviousPath)/);
+    expect(update).toContain("$sidecarNeedsUpdate = -not ([bool]$sidecarStatus.installed -and [bool]$sidecarStatus.runtimeComplete");
+    expect(update).toContain("if ($sidecarNeedsUpdate) {");
+    expect(update).toContain("Assert-SidecarUpdateSpace (Join-Path $env:LOCALAPPDATA 'RyzeFramework\\freellmapi-sidecar')");
+    expect(update).toContain("skipped npm ci and runtime replacement");
+    expect(update.indexOf("Assert-SidecarUpdateSpace (Join-Path")).toBeLessThan(update.indexOf("robocopy.exe $SourceDirectory"));
+    expect(update).toContain("if ($sidecarNeedsUpdate -and $sidecarWasRunning)");
   });
 
   it("stops the managed sidecar before update and restores its prior running state", () => {
@@ -164,6 +189,32 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
       }
     }
     expect(unsafe).toEqual([]);
+  });
+
+  it("keeps shipped PowerShell sources ASCII-only for Windows PowerShell 5.1", () => {
+    const scriptsDirectory = path.join(repositoryRoot, "scripts", "windows");
+    for (const scriptName of readdirSync(scriptsDirectory)) {
+      if (!scriptName.endsWith(".ps1")) continue;
+      const source = readFileSync(path.join(scriptsDirectory, scriptName));
+      expect(source.every((byte) => byte <= 0x7f), `${scriptName} must be ASCII-only`).toBe(true);
+    }
+  });
+
+  it("handles a Telegram worker exiting during stop/update without touching a reused PID", () => {
+    for (const scriptName of ["Stop-Ryze.ps1", "Update-Ryze.ps1"]) {
+      const source = readFileSync(path.join(repositoryRoot, "scripts", "windows", scriptName), "utf8");
+      expect(source).toContain("function Get-RyzeTelegramWorkerProcess");
+      expect(source).toContain("function Test-RyzeTelegramWorkerProcess");
+      expect(source).toContain("if (-not $currentWorker)");
+      expect(source).toContain("if (-not (Test-RyzeTelegramWorkerProcess -Candidate $currentWorker))");
+      expect(source).toContain("if ($afterWait -and (Test-RyzeTelegramWorkerProcess -Candidate $afterWait))");
+      expect(source).toContain("leaving the new process untouched.");
+      expect(source).not.toContain("if (Get-Process -Id $workerProcess.ProcessId");
+    }
+    const stop = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Stop-Ryze.ps1"), "utf8");
+    expect(stop).toContain("[string]$InstallRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))");
+    expect(stop).toContain("Join-Path $InstallRoot 'scripts\\windows\\Stop-Watchdog.cmd'");
+    expect(stop).toContain("$InstallRoot = [IO.Path]::GetFullPath($InstallRoot)");
   });
 
   it("covers the Windows Start-Ryze.cmd to managed sidecar startup chain", () => {

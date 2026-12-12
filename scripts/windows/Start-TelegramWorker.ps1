@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $envFile = Join-Path $WorkerRoot 'worker.env'
 $python = Join-Path $WorkerRoot '.venv\Scripts\python.exe'
 $entry = Join-Path $PSScriptRoot '..\..\worker\ryze_telegram_worker.py'
-if (-not (Test-Path -LiteralPath $envFile)) { throw 'Telegram worker is not configured. Prepare it in Ryze Settings → Telegram account bridge.' }
+if (-not (Test-Path -LiteralPath $envFile)) { throw 'Telegram worker is not configured. Prepare it in Ryze Settings -> Telegram account bridge.' }
 if (-not (Test-Path -LiteralPath $python)) { throw "Telegram worker Python environment is missing: $python" }
 if (-not (Test-Path -LiteralPath $entry)) { throw "Telegram worker entry point is missing: $entry" }
 

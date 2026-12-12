@@ -120,6 +120,17 @@ class TestWatchdog(unittest.TestCase):
         self.assertEqual(prober.get("127.0.0.1", 3777, "/other").status, "blocked")
         self.assertEqual(prober.get("example.com", 3777, "/health").status, "blocked")
 
+    def test_ryze_restart_uses_target_only_helper(self):
+        restart = self.install / "scripts/windows/Restart-Ryze-ForWatchdog.ps1"
+        restart.parent.mkdir(parents=True, exist_ok=True)
+        restart.write_text("# synthetic test helper\n", encoding="utf-8")
+        with patch.object(self.wd, "_run_fixed_command", return_value=0) as run_command:
+            self.assertTrue(self.wd.invoke_fixed_script("ryze"))
+        command, timeout = run_command.call_args.args
+        self.assertEqual(command[-1], str(restart))
+        self.assertNotIn("Stop-Ryze.ps1", command)
+        self.assertEqual(timeout, 300)
+
     def test_three_consecutive_failures_create_and_post_one_incident(self):
         self.prober.statuses[(3777, "/health")] = [ProbeResult("unreachable")] * 3 + [ProbeResult("healthy")]
         for _ in range(3):

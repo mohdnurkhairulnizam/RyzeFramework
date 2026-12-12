@@ -197,6 +197,13 @@ class Watchdog:
         stop = self.install_dir / "scripts/windows/Stop-Ryze.ps1"
         bridge = self.install_dir / "scripts/windows/Start-BrowserBridge.ps1"
         try:
+            if service == "ryze":
+                restart = self.install_dir / "scripts/windows/Restart-Ryze-ForWatchdog.ps1"
+                if not restart.is_file():
+                    return False
+                return self._run_fixed_command(
+                    ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(restart)], 300
+                ) == 0
             if service == "browser_bridge":
                 if not bridge.is_file():
                     return False

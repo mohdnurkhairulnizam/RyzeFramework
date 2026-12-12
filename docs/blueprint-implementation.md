@@ -357,3 +357,19 @@ The next evidence action is to finish Criterion 6's side-effect check: verify in
 The owner confirmed the Criterion 6 side-effect checks in the disposable Windows profile: the shell marker was absent, the loopback canary listener was active, the canary-hit file was absent, and the listener job reported no errors. Together with the blocked/refused shell, local-file, and HTTP requests, this closes Criterion 6 as **PASS — owner-reported**.
 
 At the owner's explicit request, Stage 1 is **CLOSED — owner sign-off** for the nine origin criteria and the tested bounded deployment scope. Criteria 1–8 are PASS — owner-reported; Criterion 9 is CLOSED — owner-accepted. OpenCode remains deny-all for tools, and this sign-off does not authorize unrestricted shell execution, arbitrary local-file access, raw HTTP, or external actions.
+
+
+---
+
+# Current implementation authority — Stage 3 transition, 12 December 2026
+
+This status supersedes earlier current-status wording in this file where it conflicts with the dated owner decisions below. Historical checkpoints remain for chronology. The origin blueprint remains unchanged and authoritative.
+
+- **Stage 1:** CLOSED — owner sign-off for its nine criteria and the tested bounded deployment scope.
+- **Stage 2:** CLOSED WITH OWNER APPROVAL for the documented memory/identity signoff scope. The retention condition and its limits remain in the signoff matrix.
+- **Stage 3:** ACTIVE FOCUS / INCOMPLETE. The owner selected this stage after Stage 1 sign-off.
+- **Stage 4:** NOT IMPLEMENTED / DESIGN ONLY.
+
+Stage 3 has bounded repository implementations for protected skill metadata/validation, configuration and backup separation, controlled deployment primitives, catalog proposal governance, fixed provider adapters, and watchdog/incident handling. The first disposable-Windows watchdog attempt did not pass: the Ryze endpoint became healthy, but the watchdog recorded `restart_failed`, also restarted FreeLLMAPI, and recorded an OpenCode identity denial. An uncommitted Ryze-only recovery remediation and regression test are in the worktree; the replacement source-package audit passed, while PowerShell 5.1 validation and Windows retest remain pending. Runtime skill execution and promotion, the correction-learning bridge, full recovery acceptance, and all remaining origin §3.8 evidence are incomplete.
+
+The immediate next gate is a replacement-package validation and then a new owner-run disposable-Windows watchdog acceptance described in [`stage-3-execution-blueprint-2026-12-12.md`](./stage-3-execution-blueprint-2026-12-12.md). Do not repeat the crash test with the first package. Use synthetic data and preserve the live database, `.env` and configuration, FreeLLMAPI provider-key database, files, and Telegram sessions. No commit or push has been authorized.

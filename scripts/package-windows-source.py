@@ -46,6 +46,7 @@ REQUIRED_FILES = [
     "scripts/windows/Stop-Watchdog.cmd",
     "scripts/windows/Get-WatchdogStatus.ps1",
     "scripts/windows/Test-RyzeWatchdogRestart.ps1",
+    "scripts/windows/Restart-Ryze-ForWatchdog.ps1",
     "scripts/windows/Invoke-RyzeTimer.ps1",
     "watchdog/ryze_watchdog.py",
     "tests/test_ryze_watchdog.py",
@@ -235,6 +236,8 @@ def main() -> int:
         scripts = [name for name in files if name.lower().endswith((".ps1", ".cmd"))]
         for name in scripts:
             data = archive.read(name)
+            if name.lower().endswith(".ps1") and any(byte > 0x7F for byte in data):
+                failures.append(f"PowerShell source is not ASCII-only and may misparse under Windows PowerShell 5.1: {name}")
             if b"\r\n" not in data or b"\n" in data.replace(b"\r\n", b"") or b"\r" in data.replace(b"\r\n", b""):
                 failures.append(f"Windows script does not use consistent CRLF line endings: {name}")
 

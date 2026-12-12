@@ -1,9 +1,12 @@
 [CmdletBinding()]
-param([switch]$WatchdogRestart)
+param(
+  [switch]$WatchdogRestart,
+  [string]$InstallRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+)
 
 $ErrorActionPreference = 'Stop'
 if (-not $WatchdogRestart) {
-  $StopWatchdogCmd = Join-Path $PSScriptRoot 'Stop-Watchdog.cmd'
+  $StopWatchdogCmd = Join-Path $InstallRoot 'scripts\windows\Stop-Watchdog.cmd'
   if (Test-Path -LiteralPath $StopWatchdogCmd -PathType Leaf) {
     & $StopWatchdogCmd
     if ($LASTEXITCODE -ne 0) { throw 'The Ryze watchdog could not be stopped cleanly; no Ryze services were intentionally stopped.' }
@@ -13,19 +16,54 @@ $DataRoot = Join-Path $env:LOCALAPPDATA 'RyzeFramework'
 $RyzePidFile = Join-Path $DataRoot 'ryze.pid'
 $OpenCodePidFile = Join-Path $DataRoot 'opencode.pid'
 $stopped = @()
-$InstallRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 $SidecarManager = Join-Path $InstallRoot 'scripts\windows\Manage-FreeLLMAPI.ps1'
 $WorkerEntry = [IO.Path]::GetFullPath((Join-Path $InstallRoot 'worker\ryze_telegram_worker.py'))
 $TimerRunnerEntry = [IO.Path]::GetFullPath((Join-Path $InstallRoot 'worker\ryze_timer_runner.py'))
+function Get-RyzeTelegramWorkerProcess([int]$ProcessId) {
+  Get-CimInstance Win32_Process -Filter "ProcessId = $ProcessId" -ErrorAction SilentlyContinue
+}
+function Test-RyzeTelegramWorkerProcess($Candidate) {
+  return ($Candidate -and $Candidate.Name -match '^pythonw?\.exe$' -and $Candidate.CommandLine -and
+    $Candidate.CommandLine.IndexOf($WorkerEntry, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+}
 $workerProcesses = @(Get-CimInstance Win32_Process | Where-Object {
   $_.Name -match '^pythonw?\.exe$' -and $_.CommandLine -and
   $_.CommandLine.IndexOf($WorkerEntry, [StringComparison]::OrdinalIgnoreCase) -ge 0
 })
 foreach ($workerProcess in $workerProcesses) {
-  Stop-Process -Id $workerProcess.ProcessId -Force -ErrorAction Stop
-  try { Wait-Process -Id $workerProcess.ProcessId -Timeout 10 -ErrorAction SilentlyContinue } catch { }
-  if (Get-Process -Id $workerProcess.ProcessId -ErrorAction SilentlyContinue) {
-    throw "Telegram worker PID $($workerProcess.ProcessId) could not be stopped."
+  $WorkerProcessId = [int]$workerProcess.ProcessId
+  $currentWorker = Get-RyzeTelegramWorkerProcess -ProcessId $WorkerProcessId
+  if (-not $currentWorker) {
+    Write-Host "Telegram worker PID $WorkerProcessId had already exited."
+    continue
+  }
+  if (-not (Test-RyzeTelegramWorkerProcess -Candidate $currentWorker)) {
+    Write-Host "Telegram worker PID $WorkerProcessId changed identity; leaving the new process untouched."
+    continue
+  }
+  try {
+    Stop-Process -Id $WorkerProcessId -Force -ErrorAction Stop
+  } catch {
+    $afterStop = Get-RyzeTelegramWorkerProcess -ProcessId $WorkerProcessId
+    if (-not $afterStop) {
+      Write-Host "Telegram worker PID $WorkerProcessId exited during shutdown."
+      $stopped += 'Telegram worker'
+      continue
+    }
+    if (-not (Test-RyzeTelegramWorkerProcess -Candidate $afterStop)) {
+      Write-Host "Telegram worker PID $WorkerProcessId changed identity; leaving the new process untouched."
+      continue
+    }
+    throw "Telegram worker PID $WorkerProcessId could not be stopped."
+  }
+  try { Wait-Process -Id $WorkerProcessId -Timeout 10 -ErrorAction SilentlyContinue } catch { }
+  $afterWait = Get-RyzeTelegramWorkerProcess -ProcessId $WorkerProcessId
+  if ($afterWait -and (Test-RyzeTelegramWorkerProcess -Candidate $afterWait)) {
+    throw "Telegram worker PID $WorkerProcessId could not be stopped."
+  }
+  if ($afterWait) {
+    Write-Host "Telegram worker PID $WorkerProcessId changed identity after shutdown; leaving the new process untouched."
   }
   $stopped += 'Telegram worker'
 }

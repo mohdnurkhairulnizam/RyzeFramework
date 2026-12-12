@@ -22,6 +22,17 @@ function Assert-CriticalDeploymentFiles([string]$RootDirectory, [string]$Context
     }
   }
 }
+function Assert-SidecarUpdateSpace([string]$SidecarPath) {
+  $minimumFreeGiB = 4
+  $driveRoot = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($SidecarPath))
+  $drive = [IO.DriveInfo]::GetDrives() | Where-Object { [String]::Equals($_.Name, $driveRoot, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+  if (-not $drive -or -not $drive.IsReady) { throw "Could not verify free space for a new FreeLLMAPI runtime on $driveRoot. No application or sidecar files were changed." }
+  $minimumFreeBytes = [long]$minimumFreeGiB * 1GB
+  if ($drive.AvailableFreeSpace -lt $minimumFreeBytes) {
+    $availableGiB = [Math]::Round($drive.AvailableFreeSpace / 1GB, 2)
+    throw "A new FreeLLMAPI runtime requires at least $minimumFreeGiB GiB free on $driveRoot; $availableGiB GiB is available. Free disk space and retry. No application files, active/previous runtime, provider-key data, sidecar.env, state.json, PID, or logs were changed."
+  }
+}
 Assert-CriticalDeploymentFiles $SourceDirectory 'The extracted update package'
 if (-not $env:LOCALAPPDATA) { throw 'Windows LOCALAPPDATA is unavailable for this account.' }
 if (-not (Test-Path -LiteralPath $EnvFile)) { throw "No existing Ryze configuration was found at $InstallDirectory. Use Install-Ryze.cmd for a first-time installation." }
@@ -31,10 +42,28 @@ if (-not (Test-Path (Join-Path $SourceDirectory 'scripts\windows\ensure-opencode
 $doctorScript = Join-Path $SourceDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1'
 $sidecarManager = $doctorScript
 $sidecarWasRunning = $false
+$sidecarNeedsUpdate = $false
+$sidecarStatus = $null
 if (Test-Path -LiteralPath $doctorScript -PathType Leaf) {
   Write-Host 'Running read-only FreeLLMAPI sidecar Doctor before replacing application files.' -ForegroundColor Cyan
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $doctorScript -Action Doctor -InstallDirectory $SourceDirectory
   if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI sidecar Doctor failed. No application files or new sidecar runtime were created.' }
+}
+if (Test-Path -LiteralPath (Join-Path $SourceDirectory 'vendor\freellmapi\runtime-manifest.json') -PathType Leaf) {
+  if (-not (Test-Path -LiteralPath $sidecarManager -PathType Leaf)) { throw 'The update package includes FreeLLMAPI but is missing its sidecar manager. No application files were changed.' }
+  $statusOutput = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Status -InstallDirectory $SourceDirectory 2>&1)
+  if ($LASTEXITCODE -ne 0) { throw 'Could not determine the managed FreeLLMAPI sidecar state before update. No application files were changed.' }
+  try { $sidecarStatus = ($statusOutput -join "`n") | ConvertFrom-Json } catch { throw 'The managed FreeLLMAPI sidecar status was not valid JSON. No application files were changed.' }
+  $bundledManifest = Get-Content -LiteralPath (Join-Path $SourceDirectory 'vendor\freellmapi\runtime-manifest.json') -Raw | ConvertFrom-Json
+  if ($bundledManifest.format -ne 'ryze-freellmapi-runtime-v1' -or $bundledManifest.version -notmatch '^\d+\.\d+\.\d+$') { throw 'The bundled FreeLLMAPI runtime manifest is invalid. No application files were changed.' }
+  $sidecarWasRunning = [bool]$sidecarStatus.running
+  $sidecarNeedsUpdate = -not ([bool]$sidecarStatus.installed -and [bool]$sidecarStatus.runtimeComplete -and [string]::Equals([string]$sidecarStatus.installedVersion, [string]$bundledManifest.version, [StringComparison]::Ordinal))
+  if ($sidecarNeedsUpdate) {
+    Write-Host "A new or incomplete FreeLLMAPI runtime is required; checking available space before changing application files."
+    Assert-SidecarUpdateSpace (Join-Path $env:LOCALAPPDATA 'RyzeFramework\freellmapi-sidecar')
+  } else {
+    Write-Host "FreeLLMAPI $($bundledManifest.version) is already installed and complete; its runtime will not be rebuilt."
+  }
 }
 
 $DataRoot = Join-Path $env:LOCALAPPDATA 'RyzeFramework'
@@ -50,33 +79,61 @@ foreach ($pidName in @('ryze.pid', 'opencode.pid')) {
 }
 
 $WorkerEntry = [IO.Path]::GetFullPath((Join-Path $InstallDirectory 'worker\ryze_telegram_worker.py'))
+function Get-RyzeTelegramWorkerProcess([int]$ProcessId) {
+  Get-CimInstance Win32_Process -Filter "ProcessId = $ProcessId" -ErrorAction SilentlyContinue
+}
+function Test-RyzeTelegramWorkerProcess($Candidate) {
+  return ($Candidate -and $Candidate.Name -match '^pythonw?\.exe$' -and $Candidate.CommandLine -and
+    $Candidate.CommandLine.IndexOf($WorkerEntry, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+}
 $workerProcesses = @(Get-CimInstance Win32_Process | Where-Object {
   $_.Name -match '^pythonw?\.exe$' -and $_.CommandLine -and
   $_.CommandLine.IndexOf($WorkerEntry, [StringComparison]::OrdinalIgnoreCase) -ge 0
 })
 foreach ($workerProcess in $workerProcesses) {
-  Write-Host "Stopping the existing Ryze Telegram worker (PID $($workerProcess.ProcessId)) before replacing worker code."
-  Stop-Process -Id $workerProcess.ProcessId -Force -ErrorAction Stop
-  try { Wait-Process -Id $workerProcess.ProcessId -Timeout 10 -ErrorAction SilentlyContinue } catch { }
-  if (Get-Process -Id $workerProcess.ProcessId -ErrorAction SilentlyContinue) {
-    throw "Telegram worker PID $($workerProcess.ProcessId) could not be stopped; no application files were updated."
+  $WorkerProcessId = [int]$workerProcess.ProcessId
+  $currentWorker = Get-RyzeTelegramWorkerProcess -ProcessId $WorkerProcessId
+  if (-not $currentWorker) {
+    Write-Host "Telegram worker PID $WorkerProcessId had already exited."
+    continue
+  }
+  if (-not (Test-RyzeTelegramWorkerProcess -Candidate $currentWorker)) {
+    Write-Host "Telegram worker PID $WorkerProcessId changed identity; leaving the new process untouched."
+    continue
+  }
+  Write-Host "Stopping the existing Ryze Telegram worker (PID $WorkerProcessId) before replacing worker code."
+  try {
+    Stop-Process -Id $WorkerProcessId -Force -ErrorAction Stop
+  } catch {
+    $afterStop = Get-RyzeTelegramWorkerProcess -ProcessId $WorkerProcessId
+    if (-not $afterStop) {
+      Write-Host "Telegram worker PID $WorkerProcessId exited during shutdown."
+      continue
+    }
+    if (-not (Test-RyzeTelegramWorkerProcess -Candidate $afterStop)) {
+      Write-Host "Telegram worker PID $WorkerProcessId changed identity; leaving the new process untouched."
+      continue
+    }
+    throw "Telegram worker PID $WorkerProcessId could not be stopped; no application files were updated."
+  }
+  try { Wait-Process -Id $WorkerProcessId -Timeout 10 -ErrorAction SilentlyContinue } catch { }
+  $afterWait = Get-RyzeTelegramWorkerProcess -ProcessId $WorkerProcessId
+  if ($afterWait -and (Test-RyzeTelegramWorkerProcess -Candidate $afterWait)) {
+    throw "Telegram worker PID $WorkerProcessId could not be stopped; no application files were updated."
+  }
+  if ($afterWait) {
+    Write-Host "Telegram worker PID $WorkerProcessId changed identity after shutdown; leaving the new process untouched."
   }
 }
 
-if (Test-Path -LiteralPath $doctorScript -PathType Leaf) {
-  $statusOutput = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Status -InstallDirectory $SourceDirectory 2>&1)
-  if ($LASTEXITCODE -ne 0) { throw 'Could not determine the managed FreeLLMAPI sidecar state before update. No application files were changed.' }
-  try { $sidecarStatus = ($statusOutput -join "`n") | ConvertFrom-Json } catch { throw 'The managed FreeLLMAPI sidecar status was not valid JSON. No application files were changed.' }
-  $sidecarWasRunning = [bool]$sidecarStatus.running
-  if ($sidecarWasRunning) {
-    Write-Host 'Stopping the managed FreeLLMAPI sidecar before replacing its active runtime.' -ForegroundColor Cyan
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Stop -InstallDirectory $SourceDirectory
-    if ($LASTEXITCODE -ne 0) { throw 'The managed FreeLLMAPI sidecar could not be stopped. No application files were changed.' }
-    $afterStop = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Status -InstallDirectory $SourceDirectory 2>&1)
-    if ($LASTEXITCODE -ne 0) { throw 'Could not verify that the managed FreeLLMAPI sidecar stopped. No application files were changed.' }
-    try { $afterStopStatus = ($afterStop -join "`n") | ConvertFrom-Json } catch { throw 'The managed FreeLLMAPI post-stop status was not valid JSON. No application files were changed.' }
-    if ([bool]$afterStopStatus.running) { throw 'The managed FreeLLMAPI sidecar is still running. No application files were changed.' }
-  }
+if ($sidecarNeedsUpdate -and $sidecarWasRunning) {
+  Write-Host 'Stopping the managed FreeLLMAPI sidecar before replacing its active runtime.' -ForegroundColor Cyan
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Stop -InstallDirectory $SourceDirectory
+  if ($LASTEXITCODE -ne 0) { throw 'The managed FreeLLMAPI sidecar could not be stopped. No application files were changed.' }
+  $afterStop = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sidecarManager -Action Status -InstallDirectory $SourceDirectory 2>&1)
+  if ($LASTEXITCODE -ne 0) { throw 'Could not verify that the managed FreeLLMAPI sidecar stopped. No application files were changed.' }
+  try { $afterStopStatus = ($afterStop -join "`n") | ConvertFrom-Json } catch { throw 'The managed FreeLLMAPI post-stop status was not valid JSON. No application files were changed.' }
+  if ([bool]$afterStopStatus.running) { throw 'The managed FreeLLMAPI sidecar is still running. No application files were changed.' }
 }
 
 Write-Host 'This update replaces application code only. It preserves the installed .env, SQLite database, local files, and logs.'
@@ -149,13 +206,17 @@ Write-Host 'Checking and preparing the Python/MemPalace dependency runtime. Exis
 if ($LASTEXITCODE -ne 0) { throw 'Python/MemPalace dependency setup failed. Resolve the dependency issue and rerun the updater.' }
 
 if (Test-Path -LiteralPath (Join-Path $InstallDirectory 'vendor\freellmapi\runtime-manifest.json')) {
-  Write-Host 'Updating the pinned FreeLLMAPI Windows sidecar. Existing provider-key data remains in its separate encrypted database.'
-  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1') -Action Install -InstallDirectory $InstallDirectory
-  if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI sidecar update failed. Existing Ryze configuration and data were preserved.' }
-  if ($sidecarWasRunning) {
-    Write-Host 'Restarting the managed FreeLLMAPI sidecar after the successful update.' -ForegroundColor Cyan
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1') -Action Start -InstallDirectory $InstallDirectory
-    if ($LASTEXITCODE -ne 0) { throw 'The FreeLLMAPI sidecar was updated but could not be restarted. Review freellmapi-error.log before starting Ryze.' }
+  if ($sidecarNeedsUpdate) {
+    Write-Host 'Updating the pinned FreeLLMAPI Windows sidecar. Existing provider-key data remains in its separate encrypted database.'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1') -Action Install -InstallDirectory $InstallDirectory
+    if ($LASTEXITCODE -ne 0) { throw 'FreeLLMAPI sidecar update failed. Existing Ryze configuration and data were preserved.' }
+    if ($sidecarWasRunning) {
+      Write-Host 'Restarting the managed FreeLLMAPI sidecar after the successful update.' -ForegroundColor Cyan
+      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1') -Action Start -InstallDirectory $InstallDirectory
+      if ($LASTEXITCODE -ne 0) { throw 'The FreeLLMAPI sidecar was updated but could not be restarted. Review freellmapi-error.log before starting Ryze.' }
+    }
+  } else {
+    Write-Host 'FreeLLMAPI already matches the pinned version and is complete; skipped npm ci and runtime replacement.' -ForegroundColor Green
   }
 } else {
   Write-Host 'This update package does not include the FreeLLMAPI sidecar payload; the existing gateway configuration was preserved.' -ForegroundColor Yellow
