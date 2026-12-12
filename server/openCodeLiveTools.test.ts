@@ -5,6 +5,7 @@ describe("live OpenCode Ryze tool registry", () => {
   it("registers only the bounded owner-scoped tools", () => {
     const definitions = createOpenCodeLiveToolRegistry().list();
     expect(definitions.map(definition => definition.name)).toEqual([
+      "ryze_inspect_capabilities",
       "ryze_read_memory",
       "ryze_list_files",
       "ryze_generate_note",
@@ -15,6 +16,7 @@ describe("live OpenCode Ryze tool registry", () => {
       "ryze_simulate_controlled_script",
     ]);
     expect(definitions.map(definition => definition.risk)).toEqual([
+      "L0_READ",
       "L0_READ",
       "L0_READ",
       "L1_LOCAL_WRITE",
@@ -28,6 +30,7 @@ describe("live OpenCode Ryze tool registry", () => {
 
   it("validates the result contracts before a live result can be returned", () => {
     const registry = createOpenCodeLiveToolRegistry();
+    const capability = registry.get("ryze_inspect_capabilities");
     const memory = registry.get("ryze_read_memory");
     const note = registry.get("ryze_generate_note");
     const catalog = registry.get("ryze_search_public_api_catalog");
@@ -36,6 +39,7 @@ describe("live OpenCode Ryze tool registry", () => {
     const proposal = registry.get("ryze_prepare_catalog_adapter_proposal");
     const simulation = registry.get("ryze_simulate_controlled_script");
     expect(memory).toBeDefined();
+    expect(capability).toBeDefined();
     expect(note).toBeDefined();
     expect(catalog).toBeDefined();
     expect(weather).toBeDefined();
@@ -43,6 +47,8 @@ describe("live OpenCode Ryze tool registry", () => {
     expect(proposal).toBeDefined();
     expect(simulation).toBeDefined();
     expect(memory!.validateResult({ entries: [] })).toEqual({ entries: [] });
+    expect(capability!.validateInput({})).toEqual({});
+    expect(() => capability!.validateInput({ query: "not allowed" })).toThrow();
     expect(() => memory!.validateResult({ entries: [{ id: "mem_1", content: 42 }] })).toThrow();
     expect(note!.validateResult({ fileId: "file_12345678901234", originalName: "ryze-note-task.md", byteSize: 10 })).toEqual({
       fileId: "file_12345678901234",
@@ -77,5 +83,20 @@ describe("live OpenCode Ryze tool registry", () => {
     expect(simulation!.risk).toBe("L2_CONTROLLED_EXECUTION");
     expect(simulation!.validateInput({ scriptName: "approval-test.ps1", scriptText: "Write-Output test", dryRun: true })).toEqual({ scriptName: "approval-test.ps1", scriptText: "Write-Output test", dryRun: true });
     expect(() => simulation!.validateInput({ scriptName: "approval-test.ps1", scriptText: "Write-Output test", dryRun: false })).toThrow();
+  });
+
+  it("executes capability inspection as a bounded read-only owner tool", async () => {
+    const capability = createOpenCodeLiveToolRegistry().get("ryze_inspect_capabilities");
+    expect(capability).toBeDefined();
+    const result = await capability!.execute({}, {
+      ownerId: 42,
+      origin: { kind: "dashboard", ownerId: 42 },
+      requestedBy: "owner",
+      ownerConfirmed: false,
+      runtime: "enabled",
+      maximumRisk: "L0_READ",
+    });
+    expect(result).toMatchObject({ readOnly: true, health: expect.objectContaining({ state: expect.any(String) }) });
+    expect(JSON.stringify(result)).not.toMatch(/PRIVATE_CONFIGURATION_ERROR|manifestSha256|C:\\private|\/private\\/);
   });
 });

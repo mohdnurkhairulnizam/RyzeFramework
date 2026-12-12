@@ -2,6 +2,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import DashboardLayout from "@/components/DashboardLayout";
 import MemoryGovernancePanel from "@/components/MemoryGovernancePanel";
 import SkillCatalogPanel from "@/components/SkillCatalogPanel";
+import SelfCapabilityPanel from "@/components/SelfCapabilityPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,10 +56,11 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-type View = "workspace" | "memory" | "files" | "catalog" | "settings";
+type View = "workspace" | "capability" | "memory" | "files" | "catalog" | "settings";
 
 const viewItems: { id: View; label: string; icon: typeof Activity }[] = [
   { id: "workspace", label: "Workspace", icon: Activity },
+  { id: "capability", label: "My capability", icon: Gauge },
   { id: "memory", label: "Memory vault", icon: BrainCircuit },
   { id: "files", label: "File manifest", icon: FolderOpen },
   { id: "catalog", label: "Skills & catalogs", icon: Sparkles },
@@ -200,6 +202,10 @@ export default function Home() {
   const integrationStatus = trpc.ryze.integrationStatus.useQuery(undefined, {
     enabled: localBuild && isAuthenticated,
     refetchInterval: 10000,
+  });
+  const selfCapabilityInspection = trpc.ryze.selfCapabilityInspection.useQuery(undefined, {
+    enabled: isAuthenticated,
+    refetchInterval: 15000,
   });
   const pendingApprovals = trpc.ryze.pendingApprovalRequests.useQuery(undefined, {
     enabled: localBuild && isAuthenticated,
@@ -649,7 +655,7 @@ export default function Home() {
         </div>
         <p className="mt-2 text-xs leading-5 text-slate-500">
           {localBuild
-            ? "OpenCode exposes seven bounded owner-scoped Ryze tools, including catalog discovery, an approved weather adapter, governed adapter proposals, and an owner-approved controlled-script simulation. Shell, credentials, and external delivery remain denied."
+            ? "OpenCode exposes nine bounded owner-scoped Ryze tools, including self-capability inspection, catalog discovery, an approved weather adapter, governed adapter proposals, and an owner-approved controlled-script simulation. Shell, credentials, and external delivery remain denied."
             : "Shell, external LLM, email, and Telegram actions are disabled in this hosted test environment."}
         </p>
       </div>
@@ -723,6 +729,15 @@ export default function Home() {
           pendingApprovals={pendingApprovals.data ?? []}
           resolvingApproval={resolveApproval.isPending}
           onResolveApproval={(id, decision) => resolveApproval.mutate({ id, decision })}
+        />
+      )}
+      {activeView === "capability" && (
+        <SelfCapabilityPanel
+          report={selfCapabilityInspection.data}
+          loading={selfCapabilityInspection.isLoading}
+          error={selfCapabilityInspection.error?.message}
+          onRefresh={() => void selfCapabilityInspection.refetch()}
+          refreshing={selfCapabilityInspection.isFetching}
         />
       )}
       {activeView === "memory" && (

@@ -9,7 +9,27 @@ import { createCatalogAdapterProposal, validateCatalogAdapterProposal } from "./
 import { getActiveCatalogAdapterProposal } from "./catalogAdapterPersistence";
 import { BROWSER_BRIDGE_MAX_ERROR_CHARS, BROWSER_BRIDGE_MAX_MARKDOWN_CHARS, BROWSER_BRIDGE_PROVIDER_KEY, browserBridgeRecipeRegistry, isFixedBrowserBridgeProposal, validateBrowserBridgeInput } from "./browserBridgeAdapter";
 import { createOpenMeteoWeatherAdapter, validateWeatherInput } from "./weatherAdapter";
+import { requestSelfCapabilityInspection } from "./selfCapabilityInspection";
 import path from "node:path";
+
+const selfCapabilityInput = z.object({}).strict();
+const selfCapabilityResult = z.object({
+  summary: z.string().max(500),
+  readOnly: z.literal(true),
+  scannedAt: z.string().max(40),
+  health: z.object({
+    state: z.enum(["healthy", "degraded", "not_configured", "unavailable"]),
+    checkedAt: z.string().max(40),
+    integration: z.object({ localMode: z.boolean(), openCode: z.enum(["connected", "unavailable", "not_configured"]), freeLlmApi: z.enum(["connected", "unavailable", "unauthorized", "not_configured"]), chatReady: z.boolean() }).strict(),
+    browserBridge: z.object({ prepared: z.boolean(), running: z.boolean(), supervised: z.boolean(), health: z.enum(["healthy", "unreachable", "unexpected-response"]), startOnRyzeStart: z.boolean() }).strict(),
+    watchdog: z.object({ state: z.enum(["running", "stopped", "stale", "not_detected", "unavailable"]), rollbackRequired: z.boolean(), serviceStatuses: z.record(z.string(), z.string()), restartCounts: z.record(z.string(), z.number().int().nonnegative()) }).strict(),
+    memory: z.object({ mode: z.string().max(64), enabled: z.boolean(), searchable: z.boolean(), failClosed: z.boolean(), reconciliationStatus: z.string().max(64), canonicalSqliteAvailable: z.boolean() }).strict(),
+  }).strict(),
+  capabilities: z.array(z.object({ name: z.string().max(80), description: z.string().max(500), risk: z.string().max(32) }).strict()).max(100),
+  serviceSurfaces: z.array(z.object({ id: z.string().max(80), label: z.string().max(160), mode: z.string().max(80), state: z.enum(["present", "missing"]) }).strict()).max(20),
+  structure: z.array(z.object({ path: z.string().max(120), present: z.boolean(), files: z.number().int().nonnegative(), directories: z.number().int().nonnegative(), skippedSensitiveEntries: z.number().int().nonnegative(), truncated: z.boolean() }).strict()).max(20),
+  limitations: z.array(z.string().max(300)).max(30),
+}).strict();
 
 const readMemoryInput = z.object({ query: z.string().trim().max(500) }).strict();
 const readMemoryResult = z.object({ entries: z.array(z.object({ id: z.string(), content: z.string().max(5000), kind: z.string().max(64), category: z.string().nullable(), memoryType: z.string().nullable() })).max(8) }).strict();
@@ -79,6 +99,30 @@ function getPublicApiCatalog() {
 
 export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
   const registry = new OpenCodeToolRegistry();
+  registry.register({
+    name: "ryze_inspect_capabilities",
+    description: "Inspect Ryze's current registered capabilities, known limits, approved service surfaces, and bounded local health status. This is read-only, skips sensitive names, returns no file contents or secrets, and cannot change the system.",
+    risk: "L0_READ",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    validateInput: value => selfCapabilityInput.parse(value),
+    execute: async (_rawInput, context) => {
+      if (!context) throw new Error("Owner context is required.");
+      const report = await requestSelfCapabilityInspection(context.ownerId);
+      return {
+        summary: report.summary,
+        readOnly: true as const,
+        scannedAt: report.scannedAt,
+        health: report.health,
+        capabilities: report.tools.map(tool => ({ name: tool.name, description: tool.description, risk: tool.risk })),
+        serviceSurfaces: report.serviceSurfaces.map(surface => ({ id: surface.id, label: surface.label, mode: surface.mode, state: surface.state })),
+        structure: report.structure,
+        limitations: [...report.limitations],
+      };
+    },
+    validateResult: value => selfCapabilityResult.parse(value),
+    timeoutMs: 20_000,
+    maxResultBytes: 120_000,
+  });
   registry.register({
     name: "ryze_read_memory",
     description: "Search the authenticated owner's non-secret Ryze memory and return bounded matching entries.",

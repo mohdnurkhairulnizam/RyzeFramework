@@ -74,7 +74,7 @@ WP-6 acceptance target:
 - Missing folders, unavailable probes, and unhealthy services are reported honestly rather than inferred as healthy.
 - Health output is bounded and redacted; it does not become a filesystem browser or diagnostic-secret channel.
 
-WP-6 request-path status: implemented and tested. The route is authenticated and owner-scoped, but it is not yet mounted in the dashboard or live tool registry.
+WP-6 status: implemented and internally tested. The authenticated owner-scoped route is mounted in the dashboard as **My capability**, and the live registry includes the read-only `ryze_inspect_capabilities` tool. Pending acceptance is limited to the owner's live dashboard/conversation test on the installed build.
 
 ## WP-7 -- Bounded Task Completion Loop
 
