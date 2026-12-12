@@ -23,11 +23,25 @@ const teachingMocks = vi.hoisted(() => ({
 const selfCapabilityMocks = vi.hoisted(() => ({
   requestSelfCapabilityInspection: vi.fn(),
 }));
+const catalogAdapterPersistenceMocks = vi.hoisted(() => ({
+  activateBrowserBridgeCatalogAdapterProposal: vi.fn(),
+  approveCatalogAdapterProposal: vi.fn(),
+  blockCatalogAdapterProposal: vi.fn(),
+  editCatalogAdapterProposal: vi.fn(),
+  getCatalogAdapterProposal: vi.fn(),
+  listCatalogAdapterProposals: vi.fn(),
+  removeCatalogAdapterProposal: vi.fn(),
+  restoreCatalogAdapterProposal: vi.fn(),
+  retryBlockedCatalogAdapterProposal: vi.fn(),
+  saveCatalogAdapterProposal: vi.fn(),
+  validateStoredCatalogAdapterProposal: vi.fn(),
+}));
 
 vi.mock("./db", () => dbMocks);
 vi.mock("./storage", () => storageMocks);
 vi.mock("./conversationalTeaching", () => teachingMocks);
 vi.mock("./selfCapabilityInspection", () => selfCapabilityMocks);
+vi.mock("./catalogAdapterPersistence", () => catalogAdapterPersistenceMocks);
 
 import { appRouter } from "./routers";
 
@@ -99,6 +113,32 @@ describe("authenticated PROJECT RYZE procedures", () => {
       res: {} as TrpcContext["res"],
     });
     await expect(anonymous.ryze.selfCapabilityInspection()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+
+  it("inspects catalog adapter proposals only within the signed-in owner's scope", async () => {
+    const ownerProposal = {
+      id: "catalog_adapter_1234567890abcdef",
+      proposalHash: "a".repeat(64),
+      status: "validated",
+      ownerScope: "owner:1",
+      validationEvidence: "catalog-adapter-static-v1:aaaaaaaaaaaaaaaa",
+      ownerApprovalId: null,
+      rollbackCheckpointId: null,
+      recipeKey: "weather-v1",
+    };
+    catalogAdapterPersistenceMocks.listCatalogAdapterProposals.mockImplementation(async (userId: number) => userId === 1 ? [ownerProposal] : []);
+    catalogAdapterPersistenceMocks.getCatalogAdapterProposal.mockImplementation(async (userId: number, id: string) => userId === 1 && id === ownerProposal.id ? ownerProposal : null);
+
+    const owner = callerFor(1);
+    const otherUser = callerFor(2);
+    await expect(owner.ryze.catalogAdapterProposals()).resolves.toEqual([ownerProposal]);
+    await expect(owner.ryze.catalogAdapterProposal({ id: ownerProposal.id })).resolves.toEqual(ownerProposal);
+    await expect(otherUser.ryze.catalogAdapterProposals()).resolves.toEqual([]);
+    await expect(otherUser.ryze.catalogAdapterProposal({ id: ownerProposal.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(catalogAdapterPersistenceMocks.listCatalogAdapterProposals).toHaveBeenNthCalledWith(1, 1, undefined);
+    expect(catalogAdapterPersistenceMocks.listCatalogAdapterProposals).toHaveBeenNthCalledWith(2, 2, undefined);
+    expect(catalogAdapterPersistenceMocks.getCatalogAdapterProposal).toHaveBeenNthCalledWith(1, 1, ownerProposal.id);
+    expect(catalogAdapterPersistenceMocks.getCatalogAdapterProposal).toHaveBeenNthCalledWith(2, 2, ownerProposal.id);
   });
 
   it("retries a recoverable generated-note storage failure through the actual authenticated task procedure", async () => {

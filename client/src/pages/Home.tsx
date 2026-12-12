@@ -3,6 +3,7 @@ import DashboardLayout from "@/components/DashboardLayout";
 import MemoryGovernancePanel from "@/components/MemoryGovernancePanel";
 import SkillCatalogPanel from "@/components/SkillCatalogPanel";
 import SelfCapabilityPanel from "@/components/SelfCapabilityPanel";
+import CatalogAdapterReviewPanel from "@/components/CatalogAdapterReviewPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1749,6 +1750,7 @@ function BrowserBridgeAdapterCard({
   }, [selectedId, selected]);
   const bridge = reference?.browserBridge;
   return (
+    <CatalogAdapterReviewPanel>
     <section className="rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.035] p-5 xl:col-span-2">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100"><Network className="size-4 text-cyan-300" /> Governed adapter registry</div>
@@ -1799,6 +1801,7 @@ function BrowserBridgeAdapterCard({
       </div>
       {proposals.some(proposal => ["proposed", "isolated", "validated"].includes(proposal.status)) ? <div className="mt-4 rounded-xl border border-violet-300/15 bg-violet-300/[0.035] p-3"><label className="text-xs font-semibold text-violet-100">Edit a pre-approval proposal (JSON metadata only)</label><select value={selectedId} onChange={event => setSelectedId(event.target.value)} className="mt-2 h-9 w-full rounded-lg border border-white/10 bg-black/20 px-2 text-xs text-slate-100"><option value="">Select a proposal</option>{proposals.filter(proposal => ["proposed", "isolated", "validated"].includes(proposal.status)).map(proposal => <option key={proposal.id} value={proposal.id}>{proposal.boundary?.providerKey} · {proposal.status}</option>)}</select><Textarea value={draft} onChange={event => setDraft(event.target.value)} className="mt-2 min-h-36 border-white/10 bg-black/20 font-mono text-[11px] text-slate-100" placeholder="Select a proposal to edit its bounded metadata."/><Button disabled={!selectedId || editing} onClick={() => { try { edit({ id: selectedId, proposal: JSON.parse(draft) }); } catch { toast.error("The adapter JSON is invalid."); } }} className="mt-2 bg-violet-400/15 text-violet-100 hover:bg-violet-400/25">{editing ? "Saving…" : "Save versioned edit"}</Button></div> : null}
     </section>
+    </CatalogAdapterReviewPanel>
   );
 }
 

@@ -5,6 +5,8 @@ import path from "node:path";
 import { catalogAdapterProposalHash, createCatalogAdapterProposal, validateCatalogAdapterInIsolation } from "./catalogAdapterEvolution";
 import { browserBridgeRecipeRegistry, createBrowserBridgeAdapterProposal } from "./browserBridgeAdapter";
 import type { PublicApiCatalogEntry } from "./publicApiCatalog";
+import { eq } from "drizzle-orm";
+import { ryzeCatalogAdapterProposals } from "../drizzle/schema";
 
 const dataRoot = mkdtempSync(path.join(os.tmpdir(), "ryze-catalog-adapter-persistence-"));
 vi.stubEnv("RYZE_DATA_DIR", dataRoot);
@@ -85,6 +87,28 @@ describe("durable governed catalog-adapter proposals", () => {
     const tampered = candidate(owner!.id);
     tampered.boundary = { ...tampered.boundary, allowedPaths: ["/v1/other"] };
     await expect(persistence.saveCatalogAdapterProposal(owner!.id, tampered)).rejects.toThrow(/proposal_hash_mismatch/);
+  });
+
+  it("fails closed when a persisted proposal has malformed JSON or a mismatched hash", async () => {
+    const owner = await db.getUserByOpenId("catalog-persistence-owner");
+    const database = await db.getDb();
+    const malformed = await persistence.saveCatalogAdapterProposal(owner!.id, candidate(owner!.id));
+    await database.update(ryzeCatalogAdapterProposals)
+      .set({ catalogSnapshot: "{malformed" })
+      .where(eq(ryzeCatalogAdapterProposals.id, malformed.id));
+    await expect(persistence.getCatalogAdapterProposal(owner!.id, malformed.id)).rejects.toThrow(/malformed/);
+    await database.update(ryzeCatalogAdapterProposals)
+      .set({ catalogSnapshot: JSON.stringify(malformed.catalog) })
+      .where(eq(ryzeCatalogAdapterProposals.id, malformed.id));
+
+    const mismatched = await persistence.saveCatalogAdapterProposal(owner!.id, candidate(owner!.id));
+    await database.update(ryzeCatalogAdapterProposals)
+      .set({ proposalHash: "b".repeat(64) })
+      .where(eq(ryzeCatalogAdapterProposals.id, mismatched.id));
+    await expect(persistence.getCatalogAdapterProposal(owner!.id, mismatched.id)).rejects.toThrow(/hash mismatch/);
+    await database.update(ryzeCatalogAdapterProposals)
+      .set({ proposalHash: mismatched.proposalHash })
+      .where(eq(ryzeCatalogAdapterProposals.id, mismatched.id));
   });
 
   it("rejects invalid lifecycle transitions and prevents approval or activation bypasses", async () => {

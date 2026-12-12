@@ -84,7 +84,7 @@ import { browseSkillCatalog, getSkillCatalogEntry } from "../skillCatalog";
 import { activateSkillCatalogProposal, approveSkillCatalogProposal, createSkillCatalogProposal, disableSkillTreeEntry, reviewSkillCatalogProposal, rollbackSkillTreeEntry, validateSkillCatalogProposal } from "../skillCatalogGovernance";
 import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
 import { createCatalogAdapterProposal } from "../catalogAdapterEvolution";
-import { activateBrowserBridgeCatalogAdapterProposal, approveCatalogAdapterProposal, blockCatalogAdapterProposal, editCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, restoreCatalogAdapterProposal, retryBlockedCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
+import { activateBrowserBridgeCatalogAdapterProposal, approveCatalogAdapterProposal, blockCatalogAdapterProposal, editCatalogAdapterProposal, getCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, restoreCatalogAdapterProposal, retryBlockedCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
 import { browserBridgeAdapterReference, createBrowserBridgeAdapterProposal } from "../browserBridgeAdapter";
 import { browserBridgeStatus, prepareBrowserBridge, startBrowserBridge, stopBrowserBridge } from "../browserBridgeService";
 import {
@@ -541,6 +541,13 @@ export const ryzeRouter = router({
   catalogAdapterProposals: protectedProcedure
     .input(z.object({ providerKey: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).optional() }).optional())
     .query(({ ctx, input }) => listCatalogAdapterProposals(ctx.user.id, input?.providerKey)),
+  catalogAdapterProposal: protectedProcedure
+    .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))
+    .query(async ({ ctx, input }) => {
+      const proposal = await getCatalogAdapterProposal(ctx.user.id, input.id);
+      if (!proposal) throw new TRPCError({ code: "NOT_FOUND", message: "Catalog adapter proposal was not found for this owner." });
+      return proposal;
+    }),
   addCatalogAdapterProposal: protectedProcedure
     .input(z.object({
       catalog: z.object({ name: z.string().trim().min(1).max(160), description: z.string().max(500), auth: z.string().max(80), https: z.enum(["Yes", "No", "Unknown"]), documentationUrl: z.string().url().max(512), category: z.string().max(100) }),

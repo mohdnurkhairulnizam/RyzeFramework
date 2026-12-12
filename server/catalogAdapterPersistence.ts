@@ -31,7 +31,7 @@ function parseJson<T>(value: string, field: string): T {
 }
 
 function toCandidate(row: typeof ryzeCatalogAdapterProposals.$inferSelect): CatalogAdapterProposal {
-  return {
+  const candidate = {
     proposal: parseJson<CatalogAdapterProposal["proposal"]>(row.proposal, "proposal"),
     catalog: parseJson<CatalogAdapterProposal["catalog"]>(row.catalogSnapshot, "catalogSnapshot"),
     boundary: parseJson<CatalogAdapterProposal["boundary"]>(row.boundary, "boundary"),
@@ -42,6 +42,11 @@ function toCandidate(row: typeof ryzeCatalogAdapterProposals.$inferSelect): Cata
     rollbackCheckpointId: row.rollbackCheckpointId,
     recipeKey: row.recipeKey,
   };
+  const recomputedHash = catalogAdapterProposalHash({ proposal: candidate.proposal, catalog: candidate.catalog, boundary: candidate.boundary });
+  if (recomputedHash !== row.proposalHash) {
+    throw new Error("Catalog adapter proposal hash mismatch; inspection failed closed.");
+  }
+  return candidate;
 }
 
 function toStoredCandidate(row: typeof ryzeCatalogAdapterProposals.$inferSelect): StoredCatalogAdapterProposal {
