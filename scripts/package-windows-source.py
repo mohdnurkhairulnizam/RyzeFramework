@@ -44,6 +44,7 @@ REQUIRED_FILES = [
     "scripts/windows/ensure-opencode-config.mjs",
     "scripts/windows/Start-Watchdog.cmd",
     "scripts/windows/Stop-Watchdog.cmd",
+    "scripts/windows/Stop-Watchdog.ps1",
     "scripts/windows/Get-WatchdogStatus.ps1",
     "scripts/windows/Test-RyzeWatchdogRestart.ps1",
     "scripts/windows/Restart-Ryze-ForWatchdog.ps1",

@@ -269,7 +269,7 @@ function Get-RunningProcess() {
     [void][int]::TryParse((Get-Content -LiteralPath $PidPath -Raw), [ref]$recordedPid)
     if ($recordedPid -gt 0) {
       $process = Get-CimInstance Win32_Process -Filter "ProcessId = $recordedPid" -ErrorAction SilentlyContinue
-      if ($process -and $process.Name -match '^node(\.exe)?$' -and $process.CommandLine -match 'server[\\/]dist[\\/]index\.js') { return $process }
+      if (Test-FreeLLMAPIProcess -Candidate $process) { return $process }
     }
     Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue
   }
@@ -280,6 +280,14 @@ function Get-RunningProcess() {
   } | Select-Object -First 1)
   if ($orphan.Count -gt 0) { return $orphan[0] }
   return $null
+}
+function Test-FreeLLMAPIProcess($Candidate) {
+  if (-not $Candidate -or $Candidate.Name -notmatch '^node(\.exe)?$' -or [string]::IsNullOrWhiteSpace($Candidate.CommandLine)) { return $false }
+  $entryPoint = [IO.Path]::GetFullPath((Join-Path $CurrentPath 'server\dist\index.js'))
+  if ($Candidate.CommandLine.IndexOf($entryPoint, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+  # Accept the pre-fix relative launch form for one upgrade cycle, but never
+  # accept a PID based on its number alone.
+  return ($Candidate.CommandLine -match 'server[\\/]dist[\\/]index\.js')
 }
 function Invoke-Health($Manifest) {
   $url = "http://127.0.0.1:$((Read-SidecarEnv).PORT)$($Manifest.healthPath)"
@@ -437,7 +445,8 @@ function Start-Sidecar($Manifest) {
   if ($existing) { return (Invoke-Health $Manifest) }
   $envValues = Read-SidecarEnv
   foreach ($entry in $envValues.GetEnumerator()) { Set-Item -Path ("Env:" + $entry.Key) -Value $entry.Value }
-  $process = Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList @('server\dist\index.js') -WorkingDirectory $CurrentPath -WindowStyle Hidden -PassThru -RedirectStandardOutput $StdoutLog -RedirectStandardError $StderrLog
+  $entryPoint = [IO.Path]::GetFullPath((Join-Path $CurrentPath 'server\dist\index.js'))
+  $process = Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList @($entryPoint) -WorkingDirectory $CurrentPath -WindowStyle Hidden -PassThru -RedirectStandardOutput $StdoutLog -RedirectStandardError $StderrLog
   Set-Content -LiteralPath $PidPath -Value $process.Id -NoNewline
   for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 1
@@ -454,11 +463,30 @@ function Start-Sidecar($Manifest) {
 function Stop-Sidecar() {
   $process = Get-RunningProcess
   if (-not $process) { Write-Host 'FreeLLMAPI sidecar is not marked as running.'; return }
-  Stop-Process -Id ([int]$process.ProcessId) -ErrorAction Stop
-  try { Wait-Process -Id ([int]$process.ProcessId) -Timeout 10 -ErrorAction SilentlyContinue } catch { }
-  if (Get-Process -Id ([int]$process.ProcessId) -ErrorAction SilentlyContinue) { throw 'FreeLLMAPI sidecar did not stop cleanly.' }
-  Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue
-  Write-Host 'FreeLLMAPI sidecar stopped.'
+  $targetPid = [int]$process.ProcessId
+  $current = Get-CimInstance Win32_Process -Filter "ProcessId = $targetPid" -ErrorAction SilentlyContinue
+  if (-not $current) {
+    Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue
+    Write-Host 'FreeLLMAPI sidecar had already exited.'
+    return
+  }
+  if (-not (Test-FreeLLMAPIProcess -Candidate $current)) {
+    throw "The recorded FreeLLMAPI PID $targetPid does not match the managed sidecar; no process was stopped and the PID file was preserved."
+  }
+  Stop-Process -Id $targetPid -ErrorAction Stop
+  for ($i = 0; $i -lt 40; $i++) {
+    Start-Sleep -Milliseconds 250
+    $afterStop = Get-CimInstance Win32_Process -Filter "ProcessId = $targetPid" -ErrorAction SilentlyContinue
+    if (-not $afterStop) {
+      Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue
+      Write-Host 'FreeLLMAPI sidecar stopped.'
+      return
+    }
+    if (-not (Test-FreeLLMAPIProcess -Candidate $afterStop)) {
+      throw "FreeLLMAPI PID $targetPid changed identity while stopping; the new process was left untouched and the PID file was preserved."
+    }
+  }
+  throw "FreeLLMAPI sidecar PID $targetPid did not exit within 10 seconds; its PID file was preserved."
 }
 $manifest = Get-Manifest
 switch ($Action) {

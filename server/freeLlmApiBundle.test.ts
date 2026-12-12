@@ -130,6 +130,20 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(manager).not.toContain("The recorded FreeLLMAPI PID does not match the managed sidecar");
   });
 
+  it("stops the sidecar by verified identity and treats exit races as success", () => {
+    const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8").replace(/\r\n/g, "\n");
+    expect(manager).toContain("function Test-FreeLLMAPIProcess($Candidate)");
+    expect(manager).toContain("if (-not (Test-FreeLLMAPIProcess -Candidate $current))");
+    expect(manager).toContain("FreeLLMAPI sidecar had already exited.");
+    expect(manager).toContain("FreeLLMAPI PID $targetPid changed identity while stopping");
+    expect(manager).toContain("the new process was left untouched and the PID file was preserved");
+    expect(manager).toContain("if (-not $afterStop)");
+    expect(manager).toContain("Start-Sleep -Milliseconds 250");
+    expect(manager).toContain("-ArgumentList @($entryPoint)");
+    expect(manager).not.toContain("Get-Process -Id $targetPid");
+    expect(manager).not.toContain("The managed FreeLLMAPI sidecar could not be stopped cleanly.");
+  });
+
   it("captures native ACL output instead of returning it from Read-SidecarEnv", () => {
     const manager = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "utf8");
     expect(manager).toContain("[hashtable]$values = @{}");
@@ -212,9 +226,16 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
       expect(source).not.toContain("if (Get-Process -Id $workerProcess.ProcessId");
     }
     const stop = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Stop-Ryze.ps1"), "utf8");
-    expect(stop).toContain("[string]$InstallRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))");
+    expect(stop).toContain("[string]$InstallRoot");
+    expect(stop).toContain("if ([string]::IsNullOrWhiteSpace($InstallRoot))");
+    expect(stop).toContain("$InstallRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)");
     expect(stop).toContain("Join-Path $InstallRoot 'scripts\\windows\\Stop-Watchdog.cmd'");
     expect(stop).toContain("$InstallRoot = [IO.Path]::GetFullPath($InstallRoot)");
+    expect(stop).toContain("function Get-RyzeTimerProcess");
+    expect(stop).toContain("function Test-RyzeTimerProcess");
+    expect(stop).toContain("Ryze timer runner PID $timerPid had already exited.");
+    expect(stop).toContain("Ryze timer runner PID $timerPid changed identity");
+    expect(stop).not.toContain("if (Get-Process -Id $timerProcess.ProcessId");
   });
 
   it("covers the Windows Start-Ryze.cmd to managed sidecar startup chain", () => {
@@ -226,6 +247,19 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(startScript).toContain("$sidecarManifest = Join-Path $InstallDirectory 'vendor\\freellmapi\\runtime-manifest.json'");
     expect(startScript).toContain("-File $sidecarManager -Action Start -InstallDirectory $InstallDirectory");
     expect(startScript).toContain("The managed FreeLLMAPI sidecar could not be started");
+  });
+
+  it("stops the watchdog through an identity-safe PowerShell helper", () => {
+    const cmd = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Stop-Watchdog.cmd"), "utf8");
+    const script = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Stop-Watchdog.ps1"), "utf8");
+    expect(cmd).toContain("Stop-Watchdog.ps1");
+    expect(cmd).toContain("-File \"%STOP_SCRIPT%\"");
+    expect(script).toContain("function Test-WatchdogProcess($Candidate)");
+    expect(script).toContain("Watchdog PID $targetPid had already exited.");
+    expect(script).toContain("changed identity while stopping");
+    expect(script).toContain("the new process was left untouched");
+    expect(script).toContain("Start-Sleep -Milliseconds 250");
+    expect(script).not.toContain("Get-Process -Id $targetPid");
   });
 
   it("does not use PowerShell's read-only PID automatic variable", () => {

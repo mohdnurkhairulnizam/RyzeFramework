@@ -1,10 +1,13 @@
 [CmdletBinding()]
 param(
   [switch]$WatchdogRestart,
-  [string]$InstallRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+  [string]$InstallRoot
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($InstallRoot)) {
+  $InstallRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+}
 if (-not $WatchdogRestart) {
   $StopWatchdogCmd = Join-Path $InstallRoot 'scripts\windows\Stop-Watchdog.cmd'
   if (Test-Path -LiteralPath $StopWatchdogCmd -PathType Leaf) {
@@ -26,6 +29,14 @@ function Get-RyzeTelegramWorkerProcess([int]$ProcessId) {
 function Test-RyzeTelegramWorkerProcess($Candidate) {
   return ($Candidate -and $Candidate.Name -match '^pythonw?\.exe$' -and $Candidate.CommandLine -and
     $Candidate.CommandLine.IndexOf($WorkerEntry, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+}
+function Get-RyzeTimerProcess([int]$ProcessId) {
+  Get-CimInstance Win32_Process -Filter "ProcessId = $ProcessId" -ErrorAction SilentlyContinue
+}
+function Test-RyzeTimerProcess($Candidate) {
+  return ($Candidate -and $Candidate.Name -match '^pythonw?\.exe$' -and $Candidate.CommandLine -and
+    $Candidate.CommandLine.IndexOf($TimerRunnerEntry, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+    $Candidate.CommandLine -match '(^|\s)run(\s|$)')
 }
 $workerProcesses = @(Get-CimInstance Win32_Process | Where-Object {
   $_.Name -match '^pythonw?\.exe$' -and $_.CommandLine -and
@@ -74,10 +85,38 @@ $timerProcesses = @(Get-CimInstance Win32_Process | Where-Object {
   $_.CommandLine -match '(^|\s)run(\s|$)'
 })
 foreach ($timerProcess in $timerProcesses) {
-  Stop-Process -Id $timerProcess.ProcessId -ErrorAction Stop
-  try { Wait-Process -Id $timerProcess.ProcessId -Timeout 10 -ErrorAction SilentlyContinue } catch { }
-  if (Get-Process -Id $timerProcess.ProcessId -ErrorAction SilentlyContinue) {
-    throw "Ryze timer runner PID $($timerProcess.ProcessId) could not be stopped. Scheduled timer data remains saved."
+  $timerPid = [int]$timerProcess.ProcessId
+  $currentTimer = Get-RyzeTimerProcess -ProcessId $timerPid
+  if (-not $currentTimer) {
+    Write-Host "Ryze timer runner PID $timerPid had already exited."
+    continue
+  }
+  if (-not (Test-RyzeTimerProcess -Candidate $currentTimer)) {
+    Write-Host "Ryze timer runner PID $timerPid changed identity; leaving the new process untouched."
+    continue
+  }
+  try {
+    Stop-Process -Id $timerPid -ErrorAction Stop
+  } catch {
+    $afterStop = Get-RyzeTimerProcess -ProcessId $timerPid
+    if (-not $afterStop) {
+      Write-Host "Ryze timer runner PID $timerPid exited during shutdown."
+      $stopped += 'Ryze timer runner'
+      continue
+    }
+    if (-not (Test-RyzeTimerProcess -Candidate $afterStop)) {
+      Write-Host "Ryze timer runner PID $timerPid changed identity; leaving the new process untouched."
+      continue
+    }
+    throw "Ryze timer runner PID $timerPid could not be stopped. Scheduled timer data remains saved."
+  }
+  try { Wait-Process -Id $timerPid -Timeout 10 -ErrorAction SilentlyContinue } catch { }
+  $afterWait = Get-RyzeTimerProcess -ProcessId $timerPid
+  if ($afterWait -and (Test-RyzeTimerProcess -Candidate $afterWait)) {
+    throw "Ryze timer runner PID $timerPid could not be stopped. Scheduled timer data remains saved."
+  }
+  if ($afterWait) {
+    Write-Host "Ryze timer runner PID $timerPid changed identity after shutdown; leaving the new process untouched."
   }
   $stopped += 'Ryze timer runner'
 }
