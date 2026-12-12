@@ -136,4 +136,40 @@ describe("authenticated PROJECT RYZE procedures", () => {
     expect(dashboard.tasks).toEqual([expect.objectContaining({ id: "task-generated", status: "COMPLETED", retryCount: 1 })]);
     expect(dashboard.logs).toEqual(expect.arrayContaining([expect.objectContaining({ taskId: "task-generated", level: "warning", message: expect.stringContaining("Attempt 1/3") })]));
   });
+
+  it("mounts the WP-7 alternative-method loop through a normal retry-demo submission", async () => {
+    const persistedTask: Record<string, unknown> = { id: "task_retrydemo01", userId: 1, sessionId: "session-1", prompt: "retry demo with a safe local task", action: "retry_demo", status: "PENDING", retryCount: 0 };
+    const persistedLogs: Array<Record<string, unknown>> = [];
+    dbMocks.ensureSession.mockResolvedValue({ id: "session-1", userId: 1 });
+    dbMocks.createTask.mockResolvedValue(persistedTask);
+    dbMocks.searchMemory.mockResolvedValue([]);
+    dbMocks.addMemory.mockResolvedValue({ id: "memory-wp7", userId: 1 });
+    dbMocks.updateTask.mockImplementation(async (_userId: number, _taskId: string, values: Record<string, unknown>) => Object.assign(persistedTask, values));
+    dbMocks.addTaskLog.mockImplementation(async (_userId: number, taskId: string, actor: string, level: string, message: string) => {
+      persistedLogs.push({ id: persistedLogs.length + 1, userId: 1, taskId, actor, level, message });
+    });
+    dbMocks.getDashboard.mockImplementation(async (userId: number) => ({
+      settings: { userId, externalLlmEnabled: false, emailEnabled: false, telegramEnabled: false },
+      sessions: [{ id: "session-1", userId }],
+      tasks: userId === 1 ? [persistedTask] : [],
+      logs: userId === 1 ? persistedLogs : [],
+      memory: [],
+      skills: [],
+      files: [],
+    }));
+
+    const result = await callerFor(1).ryze.submitTask({ prompt: persistedTask.prompt as string });
+    const dashboard = await callerFor(1).ryze.dashboard();
+
+    expect(result).toEqual({ taskId: "task_retrydemo01", mode: "demo", success: true });
+    expect(dbMocks.searchMemory).toHaveBeenCalledWith(1, expect.stringContaining("wp7"));
+    expect(dbMocks.addMemory).toHaveBeenCalledTimes(2);
+    expect(dbMocks.addMemory).toHaveBeenNthCalledWith(1, 1, expect.objectContaining({ kind: "wp7_method_attempt", outcome: "FAIL", content: expect.stringContaining("method=demo:retry:primary") }));
+    expect(dbMocks.addMemory).toHaveBeenNthCalledWith(2, 1, expect.objectContaining({ kind: "wp7_method_attempt", outcome: "SUCCESS", content: expect.stringContaining("method=demo:retry:fallback") }));
+    expect(dbMocks.updateTask).toHaveBeenLastCalledWith(1, "task_retrydemo01", expect.objectContaining({ status: "COMPLETED", retryCount: 1 }));
+    expect(dashboard.logs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: expect.stringContaining("WP-7 attempt 1") }),
+      expect.objectContaining({ message: expect.stringContaining("Fallback safe-demo method") }),
+    ]));
+  });
 });

@@ -59,6 +59,7 @@ import {
   executeWithBoundedRetry,
   RecoverableDemoError,
 } from "../ryzeExecution";
+import { runBoundedTaskCompletion } from "../boundedTaskCompletion";
 import {
   createOpenCodeConversation,
   getIntegrationStatus,
@@ -158,13 +159,46 @@ export async function runSafeDemo(
     return { summary, success: false };
   }
 
+  if (action === "retry_demo") {
+    const bounded = await runBoundedTaskCompletion({
+      ownerId: userId,
+      taskId: task.id,
+      goal: task.prompt,
+      methods: [
+        {
+          id: "demo:retry:primary",
+          label: "Primary safe-demo method",
+          execute: async () => {
+            throw new RecoverableDemoError("The primary safe-demo method reported a recoverable parser warning.");
+          },
+          verify: () => ({ ok: false, reason: "The primary method did not produce a verifiable result." }),
+        },
+        {
+          id: "demo:retry:fallback",
+          label: "Fallback safe-demo method",
+          execute: async () => ({ summary: "Ryze switched to a different bounded method and completed the safe local demonstration." }),
+          verify: value => ({ ok: Boolean(value?.summary), reason: "Fallback summary was produced and verified." }),
+        },
+      ],
+    });
+    for (const attempt of bounded.attempts) {
+      await addTaskLog(userId, task.id, "nerd", attempt.outcome === "success" ? "success" : attempt.outcome === "skipped" ? "info" : "warning", `WP-7 attempt ${attempt.attempt || "skip"}: ${attempt.methodLabel} — ${attempt.reason}`);
+    }
+    if (bounded.status === "completed") {
+      const summary = bounded.value?.summary ?? "The bounded task completed.";
+      await addTaskLog(userId, task.id, "ryze", "success", `WP-7 stopped after verified completion using ${bounded.attempts.length} method record(s).`);
+      await updateTask(userId, task.id, { status: "COMPLETED", summary, retryCount: Math.max(0, bounded.attempts.filter(attempt => attempt.outcome !== "skipped").length - 1), completedSteps: 1, completedAt: new Date() });
+      return { summary, success: true };
+    }
+    const summary = `The bounded task loop stopped safely: ${bounded.stopReason.replaceAll("_", " ")}.`;
+    await addTaskLog(userId, task.id, "system", "error", summary);
+    await updateTask(userId, task.id, { status: "FAILED", summary, completedAt: new Date() });
+    return { summary, success: false };
+  }
+
   try {
     const execution = await executeWithBoundedRetry(
       async attempt => {
-        if (action === "retry_demo" && attempt === 1)
-          throw new RecoverableDemoError(
-            "Demo parser returned a simulated recoverable warning."
-          );
         let summary =
           "Ryze classified the request and Nerd completed the safe local demonstration without invoking an external provider.";
         let skillDomain = "general";
