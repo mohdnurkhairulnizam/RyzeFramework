@@ -118,6 +118,7 @@ describe("durable governed catalog-adapter proposals", () => {
     await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "active" })).rejects.toThrow(/dedicated owner-reviewed adapter lifecycle/);
     await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "approved", ownerApprovalId: "forged-approval" })).rejects.toThrow(/dedicated owner-reviewed adapter lifecycle/);
 
+    await expect(persistence.approveCatalogAdapterProposal(owner!.id, saved.id, "b".repeat(64))).rejects.toThrow(/hash is stale/);
     const approved = await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
     expect(approved?.status).toBe("approved");
     await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, {
@@ -155,6 +156,7 @@ describe("durable governed catalog-adapter proposals", () => {
     expect(validated?.status).toBe("validated");
     const approved = await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
     expect(approved?.status).toBe("approved");
+    await expect(persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id, "b".repeat(64))).rejects.toThrow(/hash is stale/);
     const active = await persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id);
     expect(active).toMatchObject({
       status: "active",

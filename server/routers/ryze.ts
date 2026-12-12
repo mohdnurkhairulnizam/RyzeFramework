@@ -99,6 +99,7 @@ import {
   submitTelegramLoginInput,
 } from "../telegramBridge";
 import { requestSelfCapabilityInspection } from "../selfCapabilityInspection";
+import { catalogAdapterPromotionCommandSchema, parseCatalogAdapterPromotionCommand } from "../catalogAdapterPromotion";
 
 const maxUploadBytes = 5 * 1024 * 1024;
 const allowedMimeTypes = new Set([
@@ -573,15 +574,21 @@ export const ryzeRouter = router({
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal validation failed." }); }
     }),
   approveCatalogAdapterProposal: protectedProcedure
-    .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))
+    .input(catalogAdapterPromotionCommandSchema)
     .mutation(async ({ ctx, input }) => {
-      try { return await approveCatalogAdapterProposal(ctx.user.id, input.id); }
+      try {
+        const command = parseCatalogAdapterPromotionCommand(input);
+        return await approveCatalogAdapterProposal(ctx.user.id, command.proposalId, command.expectedProposalHash);
+      }
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal approval failed." }); }
     }),
   activateBrowserBridgeCatalogAdapterProposal: protectedProcedure
-    .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))
+    .input(catalogAdapterPromotionCommandSchema)
     .mutation(async ({ ctx, input }) => {
-      try { return await activateBrowserBridgeCatalogAdapterProposal(ctx.user.id, input.id); }
+      try {
+        const command = parseCatalogAdapterPromotionCommand(input);
+        return await activateBrowserBridgeCatalogAdapterProposal(ctx.user.id, command.proposalId, command.expectedProposalHash);
+      }
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Browser Bridge activation failed." }); }
     }),
   retryBlockedCatalogAdapterProposal: protectedProcedure

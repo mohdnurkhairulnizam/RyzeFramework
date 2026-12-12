@@ -791,9 +791,9 @@ export default function Home() {
               addingBrowserBridgeAdapter={addBrowserBridgeAdapter.isPending}
               validateCatalogAdapterProposal={id => validateCatalogAdapterProposal.mutate({ id })}
               validatingCatalogAdapterProposal={validateCatalogAdapterProposal.isPending}
-              approveCatalogAdapterProposal={id => approveCatalogAdapterProposal.mutate({ id })}
+              approveCatalogAdapterProposal={proposal => approveCatalogAdapterProposal.mutate({ proposalId: proposal.id, expectedProposalHash: proposal.proposalHash, ownerConfirmed: true, requestedFrom: "dashboard" })}
               approvingCatalogAdapterProposal={approveCatalogAdapterProposal.isPending}
-              activateBrowserBridgeCatalogAdapterProposal={id => activateBrowserBridgeCatalogAdapterProposal.mutate({ id })}
+              activateBrowserBridgeCatalogAdapterProposal={proposal => activateBrowserBridgeCatalogAdapterProposal.mutate({ proposalId: proposal.id, expectedProposalHash: proposal.proposalHash, ownerConfirmed: true, requestedFrom: "dashboard" })}
               activatingBrowserBridgeCatalogAdapterProposal={activateBrowserBridgeCatalogAdapterProposal.isPending}
               retryBlockedCatalogAdapterProposal={id => retryBlockedCatalogAdapterProposal.mutate({ id })}
               retryingBlockedCatalogAdapterProposal={retryBlockedCatalogAdapterProposal.isPending}
@@ -1787,8 +1787,8 @@ function BrowserBridgeAdapterCard({
             <div className="flex flex-wrap justify-end gap-2">
               {!proposal.archivedAt ? <>
                 {["proposed", "isolated"].includes(proposal.status) ? <Button variant="outline" disabled={validating} onClick={() => validate(proposal.id)} className="border-cyan-300/20 text-xs text-cyan-100 hover:bg-cyan-300/10">{validating ? "Validating…" : "Static validate"}</Button> : null}
-                {proposal.status === "validated" ? <Button disabled={approving} onClick={() => approve(proposal.id)} className="bg-emerald-400/15 text-xs text-emerald-100 hover:bg-emerald-400/25">{approving ? "Approving…" : "Approve owner action"}</Button> : null}
-                {proposal.status === "approved" ? <Button disabled={activating} onClick={() => activate(proposal.id)} className="bg-cyan-400/15 text-xs text-cyan-100 hover:bg-cyan-400/25">{activating ? "Activating…" : "Activate live adapter"}</Button> : null}
+                {proposal.status === "validated" ? <Button disabled={approving} onClick={() => approve(proposal)} className="bg-emerald-400/15 text-xs text-emerald-100 hover:bg-emerald-400/25">{approving ? "Approving…" : "Approve owner action"}</Button> : null}
+                {proposal.status === "approved" ? <Button disabled={activating} onClick={() => activate(proposal)} className="bg-cyan-400/15 text-xs text-cyan-100 hover:bg-cyan-400/25">{activating ? "Activating…" : "Activate live adapter"}</Button> : null}
                 {proposal.status === "blocked" ? <Button variant="outline" disabled={retrying} onClick={() => retry(proposal.id)} className="border-amber-300/20 text-xs text-amber-100 hover:bg-amber-300/10">{retrying ? "Retrying…" : "Retry proposal"}</Button> : null}
                 {proposal.status !== "blocked" ? <Button variant="outline" disabled={blocking} onClick={() => block(proposal.id)} className="border-amber-300/20 text-xs text-amber-100 hover:bg-amber-300/10">{blocking ? "Blocking…" : "Block"}</Button> : null}
                 <Button variant="outline" disabled={removing} onClick={() => remove(proposal.id)} className="border-rose-300/20 text-xs text-rose-200 hover:bg-rose-300/10">{removing ? "Removing…" : "Remove"}</Button>
@@ -1975,9 +1975,9 @@ function SettingsView({
   restoringCatalogAdapterProposal: boolean;
   validateCatalogAdapterProposal: (id: string) => void;
   validatingCatalogAdapterProposal: boolean;
-  approveCatalogAdapterProposal: (id: string) => void;
+  approveCatalogAdapterProposal: (proposal: any) => void;
   approvingCatalogAdapterProposal: boolean;
-  activateBrowserBridgeCatalogAdapterProposal: (id: string) => void;
+  activateBrowserBridgeCatalogAdapterProposal: (proposal: any) => void;
   activatingBrowserBridgeCatalogAdapterProposal: boolean;
   retryBlockedCatalogAdapterProposal: (id: string) => void;
   retryingBlockedCatalogAdapterProposal: boolean;

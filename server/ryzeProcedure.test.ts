@@ -141,6 +141,27 @@ describe("authenticated PROJECT RYZE procedures", () => {
     expect(catalogAdapterPersistenceMocks.getCatalogAdapterProposal).toHaveBeenNthCalledWith(2, 2, ownerProposal.id);
   });
 
+  it("requires the inspected hash and explicit dashboard confirmation for approval and activation", async () => {
+    const owner = callerFor(1);
+    const command = {
+      proposalId: "catalog_adapter_1234567890abcdef",
+      expectedProposalHash: "a".repeat(64),
+      ownerConfirmed: true as const,
+      requestedFrom: "dashboard" as const,
+    };
+    catalogAdapterPersistenceMocks.approveCatalogAdapterProposal.mockResolvedValue({ status: "approved" });
+    catalogAdapterPersistenceMocks.activateBrowserBridgeCatalogAdapterProposal.mockResolvedValue({ status: "active" });
+
+    await expect(owner.ryze.approveCatalogAdapterProposal(command)).resolves.toEqual({ status: "approved" });
+    await expect(owner.ryze.activateBrowserBridgeCatalogAdapterProposal(command)).resolves.toEqual({ status: "active" });
+    expect(catalogAdapterPersistenceMocks.approveCatalogAdapterProposal).toHaveBeenCalledWith(1, command.proposalId, command.expectedProposalHash);
+    expect(catalogAdapterPersistenceMocks.activateBrowserBridgeCatalogAdapterProposal).toHaveBeenCalledWith(1, command.proposalId, command.expectedProposalHash);
+
+    await expect(owner.ryze.approveCatalogAdapterProposal({ ...command, ownerConfirmed: false })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(owner.ryze.activateBrowserBridgeCatalogAdapterProposal({ ...command, requestedFrom: "api" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(owner.ryze.approveCatalogAdapterProposal({ ...command, expectedProposalHash: "stale" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   it("retries a recoverable generated-note storage failure through the actual authenticated task procedure", async () => {
     const persistedTask: Record<string, unknown> = { id: "task-generated", userId: 1, sessionId: "session-1", prompt: "create a briefing note", action: "generate_note", status: "PENDING", retryCount: 0 };
     const persistedLogs: Array<Record<string, unknown>> = [];

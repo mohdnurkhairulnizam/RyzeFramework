@@ -59,6 +59,12 @@ function assertOwner(candidate: CatalogAdapterProposal, userId: number) {
   }
 }
 
+function assertExpectedProposalHash(candidate: CatalogAdapterProposal, expectedProposalHash?: string) {
+  if (expectedProposalHash !== undefined && candidate.proposalHash !== expectedProposalHash) {
+    throw new Error("Catalog adapter proposal hash is stale; reload the owner inspection before retrying.");
+  }
+}
+
 function assertPersistable(candidate: CatalogAdapterProposal) {
   const validationCandidate = candidate.status === "approved" || candidate.status === "active"
     ? { ...candidate, status: "validated" as const }
@@ -200,9 +206,10 @@ export async function validateStoredCatalogAdapterProposal(userId: number, id: s
 }
 
 /** Record owner approval only after static validation; activation remains a separate transition. */
-export async function approveCatalogAdapterProposal(userId: number, id: string) {
+export async function approveCatalogAdapterProposal(userId: number, id: string, expectedProposalHash?: string) {
   const current = await getCatalogAdapterProposal(userId, id);
   if (!current) return null;
+  assertExpectedProposalHash(current, expectedProposalHash);
   if (current.status !== "validated") throw new Error(`Catalog adapter proposal ${current.status} cannot be approved; static validation is required first.`);
   if (current.validationEvidence !== `catalog-adapter-static-v1:${current.proposalHash.slice(0, 16)}`) {
     throw new Error("Catalog adapter approval requires current static validation evidence matching the proposal hash.");
@@ -219,9 +226,10 @@ export async function approveCatalogAdapterProposal(userId: number, id: string) 
 }
 
 /** Promote only the approved fixed Browser Bridge proposal into the callable registry. */
-export async function activateBrowserBridgeCatalogAdapterProposal(userId: number, id: string) {
+export async function activateBrowserBridgeCatalogAdapterProposal(userId: number, id: string, expectedProposalHash?: string) {
   const current = await getCatalogAdapterProposal(userId, id);
   if (!current) return null;
+  assertExpectedProposalHash(current, expectedProposalHash);
   if (current.status !== "approved") throw new Error(`Catalog adapter proposal ${current.status} cannot be activated; owner approval is required first.`);
   if (current.boundary.providerKey !== BROWSER_BRIDGE_PROVIDER_KEY || !isFixedBrowserBridgeProposal(current)) {
     throw new Error("Only the fixed Browser Bridge proposal can be activated through this control.");
