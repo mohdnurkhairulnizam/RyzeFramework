@@ -139,3 +139,12 @@ The bounded independent watchdog and Windows lifecycle acceptance is now **PASS 
 The next implementation branch is `feature/stage3-governed-promotion`. Milestone 1 reconciles this handoff's historical status with the released evidence. Milestone 2 will add owner-facing inspection and promotion around the existing durable catalog-adapter proposal lifecycle. The initial scaffold is intentionally non-operative: `server/catalogAdapterPromotion.ts` validates only explicit dashboard owner intent; `server/catalogAdapterPromotion.test.ts` covers its fail-closed boundary; and `client/src/components/CatalogAdapterReviewPanel.tsx` is not mounted until owner-scoped tRPC procedures and integration tests are complete.
 
 The authoritative plan is [`stage-3-milestones-1-2-plan-2026-12-12.md`](./stage-3-milestones-1-2-plan-2026-12-12.md). Preserve the existing restrictions: no generic HTTP capability, no generated-code execution, no raw credential storage, no automatic promotion, and no changes to databases, `.env`, provider-key data, files, or Telegram sessions during development or Windows acceptance.
+
+
+## WP-6 and WP-7 owner-requested additions -- 12 December 2026
+
+The owner added two Stage 3 capability areas. **WP-6 Self-Capability Inspection** will let Ryze describe its actual installed tools, reviewed adapters, service surfaces, missing pieces, and limitations through a fresh read-only scan. Its initial `server/selfCapabilityScan.ts` slice is implemented and tested, but it is not yet exposed as a user-facing tool or dashboard action. It cannot read secrets or arbitrary folders and cannot modify the system.
+
+**WP-7 Bounded Task Completion Loop** will let Ryze check relevant prior attempts, verify results, try a different suitable method after a useful failure, avoid repeating the same failed method, and stop within explicit limits. It remains design-only; no retry loop or automatic execution was added. External, public, financial, destructive, credentialed, and irreversible actions remain separately gated.
+
+The Stage 3 overall status remains **INCOMPLETE**. The bounded watchdog/Windows lifecycle gate is passed only for the documented disposable synthetic scope. The authoritative roadmap is [`stage-3-milestones-1-2-plan-2026-12-12.md`](./stage-3-milestones-1-2-plan-2026-12-12.md), and the next WP-6 implementation step is to add an owner-scoped read-only request path and plain-language report tests before mounting it in the dashboard or live tool registry.

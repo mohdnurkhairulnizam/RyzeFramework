@@ -31,3 +31,27 @@ The final audited source-update package is `RyzeFramework-Windows-Stage3-Service
 The owner then completed the disposable Windows run. Package hash and source marker verification passed; the updater preserved existing configuration and local data and skipped FreeLLMAPI `npm ci` because the pinned 0.9.9 runtime was complete. Startup passed, including the timer runner without the prior Unicode-arrow parser failure. The watchdog heartbeat was fresh and all four monitored services were healthy. Installed lifecycle scripts matched the tested package. The normal installed stop passed with the watchdog stopped, already-exited Telegram and timer processes treated safely, and Ryze, OpenCode, and FreeLLMAPI stopped cleanly. Restart passed. The targeted recovery test stopped only Ryze, the watchdog restarted Ryze successfully, and the watchdog remained running. Post-recovery evidence recorded one Ryze restart and zero restarts for OpenCode, FreeLLMAPI, and Browser Bridge. FreeLLMAPI remained healthy-auth-required with HTTP 401. The final normal stop passed.
 
 Acceptance disposition: the bounded Stage 3 watchdog gate is `PASS -- owner-reported` for the disposable Windows profile and synthetic data used in this run. This is not a claim of production acceptance, signed MSI delivery, unrestricted tools, or completion of later Stage 3/Stage 4 work. Preserve the documented limitations and continue to protect databases, `.env`, provider-key data, files, and Telegram sessions.
+
+## WP-6 and WP-7 capability roadmap -- 12 December 2026
+
+The origin Stage 3 blueprint's goal is governed self-improvement and self-recovery, not unrestricted autonomous access. Two additional owner-requested work packages are now added to the active plan.
+
+### WP-6 -- Self-Capability Inspection
+
+Ryze should be able to answer a request such as `What is your current capability?` by inspecting its actual installed, registered, and available state. The result must distinguish registered tools, active reviewed adapters, proposals, missing components, and unavailable or unchecked services, and must explain current limitations in plain language.
+
+The first implementation slice is the read-only `server/selfCapabilityScan.ts` inventory. It reads only allowlisted directory metadata and registered tool definitions, skips secret-like names, and returns no file contents, credentials, databases, Telegram sessions, or `.env` values. It performs no filesystem mutation, activation, repair, or external request. Service health is explicitly `not_checked` until existing bounded health APIs are connected and tested. Focused tests cover safe metadata, secret skipping, unchanged files, and honest health reporting.
+
+WP-6 remains incomplete until an owner-scoped request can produce a fresh capability answer from the actual installation and the answer is checked against missing/unhealthy components without exposing sensitive data.
+
+### WP-7 -- Bounded Task Completion Loop
+
+Ryze should be able to check relevant prior attempts, choose a suitable approved method, verify the result, and try a different suitable method after a useful failure. It must not repeat the same failed method indefinitely. Attempts require stable method identity, bounded time/count/cost limits, sanitized owner-scoped outcome records, and a clear stopping reason.
+
+WP-7 does not authorize automatic external, public, financial, destructive, credentialed, or irreversible actions. Those actions retain their own approval and policy gates. The loop may plan a marketing workflow and measure approved actions; it cannot promise revenue or spend/send/publish without action-specific authorization.
+
+WP-7 is design-only. No retry loop, scheduler, memory replay policy, or automatic execution was added by this update.
+
+### Updated Stage 3 status
+
+The bounded Windows watchdog/lifecycle gate remains passed for its disposable synthetic scope. WP-1 registry metadata, WP-2 package/configuration boundaries, bounded provider adapters, catalog proposal preparation, and initial WP-6 self-scan inventory are implemented foundations. Full controlled evolving-skill activation, executable promotion, rollback demonstration, capability-gap-to-skill flow, WP-7 task loop, complete monitoring, notification, and correction-to-learning integration remain pending. Stage 3 overall remains **INCOMPLETE**.

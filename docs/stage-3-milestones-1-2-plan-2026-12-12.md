@@ -57,3 +57,28 @@ docs/current-stage-handoff.md  # status reconciliation entry
 ```
 
 The initial scaffold is intentionally non-operative: the client panel is not mounted and the command contract does not call persistence or external services. The next implementation commit should add the reviewed owner-scoped tRPC procedures and their integration tests before mounting the panel.
+
+## WP-6 -- Self-Capability Inspection
+
+WP-6 adds a read-only self-scan so Ryze can answer what it can currently do from its installed state rather than from a manually supplied report. The first slice is `server/selfCapabilityScan.ts`.
+
+The initial scan reports registered tool names and risk levels, presence/counts for allowlisted Ryze folders, presence of known service surfaces, and fixed plain-language limitations. It skips secret-like names and never reads file contents, databases, provider keys, Telegram sessions, `.env` files, or unrelated paths. It does not write, edit, delete, move, install, activate, or repair anything. Health is deliberately reported as `not_checked` until existing bounded service-health APIs are integrated separately.
+
+WP-6 acceptance target:
+
+- `What is your current capability?` can be answered from a fresh owner-scoped scan.
+- Active, registered, missing, and unavailable capability states are not conflated.
+- The scan reports limitations as clearly as capabilities.
+- Secret-like entries are skipped and no sensitive content is returned.
+- A scan leaves the filesystem unchanged.
+- Missing folders and unhealthy services are reported honestly rather than inferred as healthy.
+
+## WP-7 -- Bounded Task Completion Loop
+
+WP-7 will add a bounded attempt loop for safe task completion. It will check relevant prior task outcomes, select a suitable approved method, verify each result, and try a different method only when the first method failed for a reason that makes another method useful.
+
+WP-7 must stop on success, unsafe or unauthorized action, exhausted time/attempt/cost limits, or when all suitable methods have already failed. Each method attempt needs a stable identity, a result, a bounded failure reason, and a no-repeat decision. Memory records must be owner-scoped, sanitized, and useful for future planning without treating one old result as permanent truth.
+
+External, destructive, public, financial, credentialed, or irreversible actions remain separately gated even when the planning loop itself needs no approval. The marketing example may be planned and measured, but Ryze must not promise revenue or spend/send/publish without the action-specific control.
+
+WP-7 status: design only; no loop, retry, scheduler, or automatic execution has been added.
