@@ -20,10 +20,14 @@ const storageMocks = vi.hoisted(() => ({ storagePut: vi.fn() }));
 const teachingMocks = vi.hoisted(() => ({
   handleConversationalTeaching: vi.fn().mockResolvedValue({ handled: false }),
 }));
+const selfCapabilityMocks = vi.hoisted(() => ({
+  requestSelfCapabilityInspection: vi.fn(),
+}));
 
 vi.mock("./db", () => dbMocks);
 vi.mock("./storage", () => storageMocks);
 vi.mock("./conversationalTeaching", () => teachingMocks);
+vi.mock("./selfCapabilityInspection", () => selfCapabilityMocks);
 
 import { appRouter } from "./routers";
 
@@ -79,6 +83,22 @@ describe("authenticated PROJECT RYZE procedures", () => {
     expect(otherDashboard.sessions).toEqual([]);
     expect(ownerExport.files).toEqual([{ id: "file-1", userId: 1 }]);
     expect(otherExport.files).toEqual([]);
+  });
+
+  it("exposes WP-6 only through an authenticated owner-scoped read-only request", async () => {
+    const report = { readOnly: true, summary: "bounded self-report" };
+    selfCapabilityMocks.requestSelfCapabilityInspection.mockResolvedValue(report);
+
+    const owner = callerFor(1);
+    await expect(owner.ryze.selfCapabilityInspection()).resolves.toEqual(report);
+    expect(selfCapabilityMocks.requestSelfCapabilityInspection).toHaveBeenCalledWith(1);
+
+    const anonymous = appRouter.createCaller({
+      user: null,
+      req: {} as TrpcContext["req"],
+      res: {} as TrpcContext["res"],
+    });
+    await expect(anonymous.ryze.selfCapabilityInspection()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   });
 
   it("retries a recoverable generated-note storage failure through the actual authenticated task procedure", async () => {

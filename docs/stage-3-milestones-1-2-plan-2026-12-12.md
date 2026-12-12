@@ -62,16 +62,19 @@ The initial scaffold is intentionally non-operative: the client panel is not mou
 
 WP-6 adds a read-only self-scan so Ryze can answer what it can currently do from its installed state rather than from a manually supplied report. The first slice is `server/selfCapabilityScan.ts`.
 
-The initial scan reports registered tool names and risk levels, presence/counts for allowlisted Ryze folders, presence of known service surfaces, and fixed plain-language limitations. It skips secret-like names and never reads file contents, databases, provider keys, Telegram sessions, `.env` files, or unrelated paths. It does not write, edit, delete, move, install, activate, or repair anything. Health is deliberately reported as `not_checked` until existing bounded service-health APIs are integrated separately.
+The initial scan reports registered tool names and risk levels, presence/counts for allowlisted Ryze folders, presence of known service surfaces, and fixed plain-language limitations. It skips secret-like names and never reads file contents, databases, provider keys, Telegram sessions, `.env` files, or unrelated paths. It does not write, edit, delete, move, install, activate, or repair anything. `server/selfCapabilityInspection.ts` now combines that scan with bounded OpenCode/FreeLLMAPI, Browser Bridge, watchdog, and memory-provider status checks. Sensitive paths, configuration errors, hashes, keys, and raw diagnostics are excluded.
 
 WP-6 acceptance target:
 
-- `What is your current capability?` can be answered from a fresh owner-scoped scan.
+- `What is your current capability?` can be answered from a fresh owner-scoped `ryze.selfCapabilityInspection` request.
 - Active, registered, missing, and unavailable capability states are not conflated.
 - The scan reports limitations as clearly as capabilities.
 - Secret-like entries are skipped and no sensitive content is returned.
 - A scan leaves the filesystem unchanged.
-- Missing folders and unhealthy services are reported honestly rather than inferred as healthy.
+- Missing folders, unavailable probes, and unhealthy services are reported honestly rather than inferred as healthy.
+- Health output is bounded and redacted; it does not become a filesystem browser or diagnostic-secret channel.
+
+WP-6 request-path status: implemented and tested. The route is authenticated and owner-scoped, but it is not yet mounted in the dashboard or live tool registry.
 
 ## WP-7 -- Bounded Task Completion Loop
 

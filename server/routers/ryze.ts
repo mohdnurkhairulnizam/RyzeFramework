@@ -97,6 +97,7 @@ import {
   stopTelegramWorker,
   submitTelegramLoginInput,
 } from "../telegramBridge";
+import { requestSelfCapabilityInspection } from "../selfCapabilityInspection";
 
 const maxUploadBytes = 5 * 1024 * 1024;
 const allowedMimeTypes = new Set([
@@ -383,6 +384,7 @@ export async function runOpenCodeChat(
 
 export const ryzeRouter = router({
   dashboard: protectedProcedure.query(({ ctx }) => getDashboard(ctx.user.id)),
+  selfCapabilityInspection: protectedProcedure.query(({ ctx }) => requestSelfCapabilityInspection(ctx.user.id)),
   skillRegistryInspection: adminProcedure
     .input(z.object({ skillId: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80).optional(), revisionId: z.string().trim().max(160).optional() }).optional())
     .query(async ({ ctx, input }) => {
