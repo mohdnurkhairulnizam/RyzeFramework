@@ -17,10 +17,10 @@ For the packaged owner-reviewed local Crawl4AI bridge, open **Settings → Gover
 ## Current capability boundary
 
 - **Safe local demo:** allowlisted memory, recall, metadata-inspection, generated-Markdown, and retry-demo workflows are available using local storage.
-- **OpenCode + FreeLLMAPI text chat:** the local OpenCode sidecar and Ryze adapter are implemented. The owner must enter the actual OpenAI-compatible gateway HTTPS base URL (or a loopback URL) and unified API key using `Configure-FreeLLMAPI.cmd`; the model ID may be blank so FreeLLMAPI can choose an available model automatically. This ZIP contains no gateway URL or credentials. The dashboard reports both service statuses. Chat prompts leave the computer for the configured gateway. OpenCode tool permissions are denied, so chat cannot run shell commands, access local files, or send messages.
-- **Not enabled:** Telegram account setup, inbound authorization, outbound replies, and owner approval for external actions remain incomplete. The ZIP does not configure a Telegram session. A demo result is not a live model answer or live Telegram result.
+- **OpenCode + FreeLLMAPI text chat:** configure the OpenAI-compatible gateway URL, optional model, and unified key in **Ryze Settings → OpenCode + FreeLLMAPI**. Use the FreeLLMAPI Dashboard button to configure upstream provider keys. Save the selected profile and restart Ryze so OpenCode reloads it. The dashboard's gateway status checks `/models`; send a prompt to verify inference. Chat prompts leave the computer for the configured gateway.
+- **Telegram user-account bridge:** configure the API ID, API hash, and phone in **Ryze Settings → Telegram account bridge**, complete the interactive login, then choose **Start receiving**. The saved startup preference restores receiving after later Ryze restarts. In groups where the account is already a member, the configured admin or sub-admin can address Ryze by mentioning or replying to it; no per-group approval list is required.
 
-The FreeLLMAPI key is stored in the protected local `.env`; it is not encrypted by Ryze and may be included in a user-created backup. Keep backups private.
+The FreeLLMAPI key is stored in the protected local `.env`; it is not encrypted by Ryze and may be included in a user-created backup. Keep backups private. Telegram credentials and session data are stored in the protected local worker folder; do not include them in Git or send them in support messages.
 
 ## Development
 

@@ -92,6 +92,28 @@ class WorkerSafetyTests(unittest.TestCase):
         self.assertEqual(api.call[2]["chatTitle"], "Approved group")
         self.assertTrue(api.call[2]["isAddressed"])
 
+    def test_file_rejection_report_sends_only_reason_and_auth_identity(self):
+        report = load_method("RuntimeApi", "report_file_rejection")
+
+        class FakeApi:
+            config = type("Config", (), {"worker_id": "primary"})()
+
+            def request(self, method, path, payload):
+                self.call = (method, path, payload)
+                return {"accepted": True}
+
+        api = FakeApi()
+        report(api, sender_id="12345", sender_username="owner", reason="invalid_content")
+        method, path, payload = api.call
+        self.assertEqual((method, path), ("POST", "/file-rejections"))
+        self.assertEqual(payload, {
+            "workerId": "primary", "senderId": "12345", "senderUsername": "owner", "reason": "invalid_content",
+        })
+        self.assertNotIn("fileName", payload)
+        self.assertNotIn("content", payload)
+        self.assertNotIn("chatId", payload)
+        self.assertNotIn("messageId", payload)
+
     def test_filename_sanitization_blocks_path_components(self):
         safe_name = load_function("safe_telegram_filename", {"Path": Path})
         self.assertEqual(safe_name("../../private notes.md"), "private_notes.md")

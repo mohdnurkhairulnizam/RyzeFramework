@@ -85,16 +85,26 @@ function Invoke-Pnpm {
   if ($LASTEXITCODE -ne 0) { throw "pnpm command failed with exit code $LASTEXITCODE." }
 }
 
+function Assert-SqlitePrebuildPolicy {
+  $workspaceConfig = Join-Path $InstallDirectory 'pnpm-workspace.yaml'
+  if (-not (Test-Path -LiteralPath $workspaceConfig -PathType Leaf)) {
+    throw 'The pnpm workspace policy is missing. Refusing to install dependencies because better-sqlite3 could fall back to node-gyp.'
+  }
+  $configText = Get-Content -LiteralPath $workspaceConfig -Raw
+  if ($configText -notmatch '(?ms)^ignoredBuiltDependencies:\s*\r?\n\s*-\s*better-sqlite3\s*(?:\r?\n|$)') {
+    throw 'The pnpm workspace policy does not block better-sqlite3 build scripts. Refusing dependency installation to avoid an unexpected node-gyp build.'
+  }
+}
+
 Push-Location $InstallDirectory
 try {
   Write-Host 'Installing locked application dependencies. Internet access is required for this step.'
-  # Hoisted links are intentional here: the production server uses native
-  # better-sqlite3 and the OpenCode Windows sidecar from direct dependencies.
-  # --force repairs a partially-created virtual store left by interrupted or
-  # security-scanned installs without copying private source node_modules.
-  Invoke-Pnpm install --frozen-lockfile --force --config.node-linker=hoisted
-  Write-Host 'Rebuilding native/runtime packages and the OpenCode sidecar.'
-  Invoke-Pnpm rebuild @opencode/cli better-sqlite3 --config.node-linker=hoisted
+  # pnpm-workspace.yaml blocks only better-sqlite3's lifecycle build hook;
+  # other approved package setup scripts remain enabled.
+  Assert-SqlitePrebuildPolicy
+  Invoke-Pnpm install --frozen-lockfile --config.node-linker=hoisted
+  Write-Host 'Preparing the OpenCode Windows sidecar.'
+  Invoke-Pnpm rebuild @opencode/cli --config.node-linker=hoisted
   Write-Host 'Checking the packaged SQLite runtime; no C++ build tools are required.'
   & node -e "const path=require.resolve('better-sqlite3'); const Database=require('better-sqlite3'); const db=new Database(':memory:'); db.close(); console.log(path);"
   if ($LASTEXITCODE -ne 0) { throw 'The installed dependency layout cannot load better-sqlite3. Retry the installer with security software allowing the install directory.' }
@@ -159,5 +169,6 @@ Write-Host ''
 Write-Host 'Ryze local installation is prepared.' -ForegroundColor Green
 Write-Host "Start it with: $InstallDirectory\scripts\windows\Start-Ryze.cmd"
 Write-Host 'Ryze uses local SQLite and files. The pinned FreeLLMAPI runtime is installed as a separate localhost sidecar.'
-Write-Host 'Open FreeLLMAPI on its local dashboard to configure provider keys, then add its unified gateway key in Ryze Settings.'
+Write-Host 'Open FreeLLMAPI on its local dashboard to configure upstream provider keys. In Ryze Settings, save a FreeLLMAPI gateway profile and prepare Telegram; no separate configuration scripts are needed for a new install.'
+Write-Host 'Restart Ryze after saving gateway settings. Complete Telegram login in the dashboard, then choose Start receiving to enable automatic receiving after future Ryze restarts.'
 Write-Host 'Optional Telegram private-chat replies and source-bound file transfer are supported; verify the new file workflow on target Windows before relying on it.' -ForegroundColor Yellow

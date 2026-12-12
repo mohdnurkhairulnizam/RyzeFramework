@@ -133,7 +133,6 @@ writeFileSync(path.join(pluginDir, "package.json"), `${JSON.stringify(pluginPack
 writeFileSync(path.join(pluginDir, "index.mjs"), pluginSource, { mode: 0o600 });
 const gatewayUrl = readEnv("RYZE_FREELLMAPI_BASE_URL").replace(/\/+$/, "");
 const gatewayKey = readEnv("RYZE_FREELLMAPI_API_KEY");
-const gatewayModel = readEnv("RYZE_FREELLMAPI_MODEL").trim();
 const gatewayConfigured = Boolean(gatewayUrl && gatewayKey);
 const toolPermissions = [
   { action: "*", resource: "*", effect: "deny" },
@@ -147,7 +146,7 @@ const toolPermissions = [
   { action: "ryze_simulate_controlled_script", resource: "*", effect: "allow" },
 ];
 const selectedModel = gatewayConfigured
-  ? { name: gatewayModel ? `FreeLLMAPI (${gatewayModel})` : "FreeLLMAPI (automatic model selection)", modelID: gatewayModel || "auto" }
+  ? { name: "FreeLLMAPI (automatic selection; configured in FreeLLMAPI)", modelID: "auto" }
   : null;
 const config = {
   $schema: "https://opencode.ai/config.json",
@@ -176,5 +175,5 @@ const config = {
 };
 writeFileSync(path.join(workspace, "opencode.json"), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
 console.log(gatewayConfigured
-  ? `Managed OpenCode configuration with bounded Ryze tools is ready${gatewayModel ? "." : " with automatic model selection."}`
-  : "Managed OpenCode configuration with bounded Ryze tools is ready; add the FreeLLMAPI URL and key to enable AI chat. The model ID is optional and may be left blank for automatic selection.");
+  ? "Managed OpenCode configuration with bounded Ryze tools is ready; model and provider selection remain with FreeLLMAPI."
+  : "Managed OpenCode configuration with bounded Ryze tools is ready; add the FreeLLMAPI URL and key to enable AI chat.");

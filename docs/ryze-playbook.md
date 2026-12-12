@@ -1,6 +1,6 @@
 # RyzeFramework playbook
 
-**Applies to:** `feature/ryze-governed-group-chat-stable` (current branch build)
+**Applies to:** `main` (current source build)
 
 This guide covers the local Windows dashboard, configuration, Telegram account bridge, and the owner-controlled Skills & catalogs workflow. Keep Ryze on localhost; do not expose its dashboard or worker API to your network.
 
@@ -30,7 +30,7 @@ Open **Settings** in the dashboard.
 
 The **Sandbox provider profile** controls the safe local demo settings. **Demo engine** permits only the listed safe workflows. The Ryze and Nerd display-model fields are labels; they do not select the live FreeLLMAPI model.
 
-Under **OpenCode + FreeLLMAPI**, add the gateway profile used by this Ryze installation:
+If you use the bundled local gateway, first configure upstream provider keys in the **FreeLLMAPI Dashboard** button. Then, under **OpenCode + FreeLLMAPI**, add the gateway profile used by this Ryze installation:
 
 1. Enter a profile name.
 2. Enter the OpenAI-compatible gateway base URL, including `/v1` when required by that gateway.
@@ -40,7 +40,7 @@ Under **OpenCode + FreeLLMAPI**, add the gateway profile used by this Ryze insta
 
 Use **Use** to switch to a saved profile. **Remove** deletes a stored profile. Ryze displays only a masked key and encrypts the credential at rest. An encrypted profile export requires a passphrase of at least 12 characters. This is separate from upstream provider keys managed inside FreeLLMAPI.
 
-If the bundled local sidecar needs setup, use `Configure-FreeLLMAPI.cmd`. Do not paste `.env`, API keys, login codes, recovery codes, or backup files into support messages.
+The dashboard status checks whether the gateway's `/models` endpoint responds; it does not test an inference request. Send a harmless prompt in the workspace to verify a model reply. Do not paste `.env`, API keys, login codes, recovery codes, or backup files into support messages.
 
 ## 3. Connect Telegram and set sender permissions
 
@@ -53,7 +53,9 @@ Open **Settings → Telegram account bridge**.
 3. After the bridge reports authorization, choose **Start receiving**.
 4. Use **Pause**, **Resume**, or **Stop worker** to control message intake.
 
-The Telegram account must already be a member of any group where you want Ryze to respond. There is no approved-group list, group ID field, title field, or group-enable step.
+No separate Telegram configuration script is needed for a new installation. The one-time login and worker configuration are managed in this dashboard. Start receiving saves the startup preference; the authorized session and worker files remain local.
+
+The Telegram account must already be a member of any group where you want Ryze to respond. No approved-group list or per-group setup is required. Ryze responds when the configured admin or a sub-admin mentions it or replies to one of its messages.
 
 ### Set the owner and sub-admin identities
 

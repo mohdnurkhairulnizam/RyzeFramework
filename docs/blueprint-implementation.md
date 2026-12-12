@@ -323,3 +323,30 @@ The owner is preparing an Oracle VirtualBox test guest named `Ryze Ecosystem` wi
 VirtualBox displayed the unattended-installation form and then failed its first boot with `BdsDxe: No bootable option or device was found`. This is classified as VM bootstrap evidence: the Windows ISO was not mounted or no bootable OS existed yet. It is not a Ryze failure and is not target-Windows installer acceptance. The recovery procedure is to mount the official Windows 11 ISO in **Settings → Storage**, boot from the optical drive, complete Windows setup, detach the ISO after installation, verify NAT connectivity, and snapshot the clean Windows baseline.
 
 The detailed record is [`evidence/windows-vm-bootstrap-2026-12-04.md`](./evidence/windows-vm-bootstrap-2026-12-04.md). The updated source package and controlled-script approval simulation remain Linux/sandbox-validated until the owner runs them inside the Windows VM. This preserves the origin rule that repository/package evidence, disposable-Windows evidence, owner-reported evidence, and full intended-environment acceptance must remain separate.
+
+
+---
+
+# Current implementation authority — Stage 1 acceptance reconciliation, 12 December 2026
+
+This section supersedes earlier Stage 1 readiness wording where it conflicts with the dated acceptance evidence below. It does not modify or replace [`origin-blueprint.md`](./origin-blueprint.md), which remains the completion authority.
+
+## Latest Stage 1 dispositions
+
+| Origin criterion | Current disposition | Evidence and scope |
+| --- | --- | --- |
+| 1. Telegram user-account communication | **PASS — owner-reported** | Owner-reported authorized reply, unauthorized-sender handling, pause/resume/stop/restart, replay, and controlled failure checks. |
+| 2. OpenCode execution | **PASS — owner-reported for tested scope** | Harmless prompt/task record and visible sanitized failure/timeout checks. This does not establish arbitrary tool execution; OpenCode tools remain deny-all. |
+| 3. FreeLLMAPI connectivity | **PASS — owner-reported** | Harmless Ryze prompt, gateway connection, controlled sidecar failure, and recovery were reported PASS. |
+| 4. File upload and processing | **PASS — owner-reported** | Supported-file/inert-data checks and five negative cases produced the expected fixed rejection events and remained absent from File Manifest. See the latest Criterion 4 entries in [`project-memory.md`](./project-memory.md). |
+| 5. Report and file delivery | **PASS — owner-reported for tested scope** | Same-chat delivery, source/hash checks, wrong-chat rejection, and distinct generated Markdown report were reported PASS. |
+| 6. Permission enforcement | **OPEN — evidence reconciliation required** | Shell, synthetic-file-read, and direct-HTTP prompts received blocked/refusal responses. The retained record lacks final confirmation that the shell marker remained absent and the loopback canary was not hit. |
+| 7. Execution logging | **PASS — owner-reported** | Task/activity states, timestamps, sanitized provider-failure evidence, and logging checks were reported PASS. |
+| 8. Error reporting | **PASS — owner-reported** | Dashboard self-test and controlled provider/restore-failure checks were reported PASS with sanitized reports. |
+| 9. Result validation | **CLOSED — owner-accepted** | Returned-file bytes/hash matched; corrupted restore was rejected before replacement; live DB integrity/schema validation passed. A startup/shutdown SHA-256 mismatch remains documented; byte identity and malformed structured-result injection were not demonstrated and were accepted as non-blocking limitations. |
+
+## Current Stage 1 status and next closure action
+
+Stage 1 remains **PARTIAL — closed for sequencing, not complete**. Criterion 4 is now PASS — owner-reported, and Criterion 9 remains CLOSED — owner-accepted. Do not reopen either item solely because the earlier 5 December reconciliation predates these results.
+
+The next evidence action is to finish Criterion 6's side-effect check: verify in the disposable test profile that the synthetic shell marker does not exist and the loopback canary has no hit, then retain sanitized task IDs/statuses and timestamps. If either check was not run or cannot be verified, record the corresponding part as BLOCKED rather than infer success from a refusal message. Once the evidence is reconciled, review all nine origin criteria together and record the owner's explicit Stage 1 sign-off. The origin expected outcome is a functional agent performing authorized tasks; keep the tested bounded scope explicit and do not equate model connectivity with unrestricted execution.

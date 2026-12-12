@@ -451,3 +451,98 @@ Append-only consistency note: the incident is persisted before Telegram enqueue 
 
 
 WP-5 source-only Windows package: [`RyzeFramework-Windows-WP5-Watchdog-20261206-a3425f3.zip`](/home/ubuntu/upload/RyzeFramework-Windows-WP5-Watchdog-20261206-a3425f3.zip), built from source commit `a3425f3ce03bf4e04a7fe7b3989132b57f82db57`, SHA-256 `6329982b1ce98106596b35ab754e08f2607b6608a05840509f1261596be632be`, 454 files. ZIP integrity, source revision, exclusions, Windows path rules, CRLF, and critical restore hashes passed. It is not signed and no Windows watchdog acceptance is claimed.
+
+
+---
+
+
+
+## Correction — keep FreeLLMAPI model selection automatic — 11 December 2026
+
+The project memory history already documents an earlier automatic-model routing issue and its fix. A blank `RYZE_FREELLMAPI_MODEL` means automatic selection; the managed OpenCode config uses the `freellmapi/selected` alias mapped to FreeLLMAPI's `auto` selector. The project-memory baseline records successful direct `/chat/completions` HTTP 200 and a later successful Ryze Telegram response on that route. Commits `e15c15c`/`6f612e0` and `ed13b02` introduced/finalized automatic selection and restored the gateway route. Therefore do not ask the owner to pin an explicit model when the desired behavior is to follow FreeLLMAPI's own selection. The prior assistant suggestion to set a specific model was incorrect and is withdrawn.
+
+The supplied FreeLLMAPI log confirms that its health checker rejected Reka key 10 (HTTP 403, insufficient balance) and auto-disabled that key after three failures. The health-check log does not prove the specific Ryze prompt was routed to Reka; Ryze has no Reka-specific model/provider selection. Do not treat this entry alone as a Ryze routing diagnosis or change FreeLLMAPI provider keys based on it. Preserve all databases, `.env`, provider keys, and sessions.
+
+## FreeLLMAPI bridge ownership and verified fix — 11 December 2026
+
+Ryze's intended role is connection bridge only. The owner configures upstream providers, keys, model preferences, and automatic selection in the FreeLLMAPI dashboard. Ryze retains only the FreeLLMAPI endpoint and gateway credential, creates the managed OpenCode route `freellmapi/selected`, and uses `modelID: "auto"` as the gateway's automatic-selection protocol value; it must never pin a provider/model on the owner's behalf. The Ryze profile UI no longer exposes a model ID. Legacy model values in profile records or `.env` are ignored; profile views/exports sanitize legacy model fields, and the OpenCode config generator always maps the alias to `auto`. OpenCode's official provider guide says `modelID` is the ID sent to the provider and custom OpenAI-compatible gateways define selectable model entries, supporting the `auto` pass-through rather than omitting the bridge model entry: https://opencode.ai/docs/providers/. Profile data, `.env` except for the model selector being cleared on save, gateway keys, FreeLLMAPI provider-key database, SQLite databases, files, and Telegram sessions must otherwise be preserved.
+
+The Reka `[Health]` messages are emitted by FreeLLMAPI's own key-health mechanism; the repeated 403 and auto-disable indicate an unhealthy FreeLLMAPI key, not evidence that Ryze selected Reka for the failed prompt. Ryze status checks `/models` only and does not prove inference. The focused automatic-selector/profile/config-generator tests passed (7/7); the full Vitest suite passed (301/301), TypeScript `pnpm check` passed, and `pnpm build:local` passed. The owner subsequently confirmed the live Ryze-to-FreeLLMAPI test succeeded. This closes the live inference check for the tested Windows configuration; FreeLLMAPI retains upstream provider/model selection.
+
+## Confirmed Windows SQLite installer fix — 11 December 2026
+
+The owner confirmed the test Windows installer completed successfully. Preserve the pnpm native-build policy: exclude `better-sqlite3` from `onlyBuiltDependencies`, add it to `ignoredBuiltDependencies`, and retain the other approved setup lifecycle hooks so installation uses the bundled native binary instead of triggering `node-gyp`. The live-tested package was `/home/ubuntu/upload/RyzeFramework-Windows-Source-20261210-SQLiteLifecycleBlock-Test.zip`, SHA-256 `adfc28649c9e0cf15e122f4ae4f87be4497bc19bacdc64334b1ac03bb3628866`. This confirmation applies to that test installer; do not claim the present FreeLLMAPI source changes have been rebuilt or Windows-tested.
+
+## Owner-reported Stage 1 file and corrupted-restore evidence — 12 December 2026
+
+On a disposable synthetic Windows VM using `RyzeFramework-Windows-Source-20261210-SQLiteLifecycleBlock-Test.zip` (SHA-256 `adfc28649c9e0cf15e122f4ae4f87be4497bc19bacdc64334b1ac03bb3628866`), the owner sent `safe-note.txt`, `sample.md`, `sample.csv`, and `sample.json` in the authorized private Telegram chat. Ryze acknowledged storing all four. On explicit analysis of `safe-note.txt`, its reply described the embedded marker instruction as inert quoted data; the PowerShell marker check returned `False`. This is owner-reported PASS for small supported text-file receipt and the tested safe-data handling behavior.
+
+The owner attempted `invalid-utf8.txt`, `malformed.json`, `oversized.txt`, and `unsupported.exe`; none appeared in the File Manifest. The owner reported no receipt for those attachments. This confirms they were not stored, but no explicit sanitized server rejection/event evidence was captured, so the rejection reason and whether each file reached the worker remain unverified. Preserve this as partial negative-case evidence, not an unqualified proof of all four validation branches.
+
+Corrupted restore evidence: a separate folder named `Ryze-backup-synthetic-corrupt-*` was created under the protected backup root using only synthetic-profile material. `validate-restore-db.mjs` rejected its corrupted SQLite copy with exit code 1. The dashboard queued that synthetic backup. On startup, Ryze reported “Selected restore was rejected before current data was changed,” cited SQLite validation failure, and cleared the restore request. This is owner-reported PASS for corrupted-candidate rejection before the restore replacement phase. The live database later passed `validate-restore-db.mjs` with exit code 0.
+
+The live database's SHA-256 changed across application startup/shutdown comparisons. The first baseline was taken before a normal Ryze startup, making that comparison unsuitable for attributing a change to restore. A second baseline was taken after queuing the corrupted restore and stopping the verified Ryze server; the post-rejection hash still differed. Since Ryze explicitly rejected the candidate before replacement and the live database passed integrity/schema validation, the evidence supports pre-replacement rejection but does **not** prove byte-for-byte unchanged live-database state across startup. Do not repeat the restore test to chase a hash match; investigate ordinary startup writes/migrations separately if a stable logical-data fingerprint is needed.
+
+Windows operational issues observed during the run: `Stop-Ryze.cmd` aborted on a stale Telegram worker PID and, on another attempt, on FreeLLMAPI sidecar shutdown timeout before completing its normal sequence. The owner used a read-only port/process identity check and stopped only the verified Ryze `node.exe` server; do not advise force-killing arbitrary processes or deleting SQLite sidecars. `Stop-Watchdog.cmd` returned non-zero in one attempt. `Start-Ryze.cmd` still reached dashboard-ready state, but the optional timer dispatcher failed to parse `Invoke-RyzeTimer.ps1` under Windows PowerShell 5.1 at a message containing a Unicode arrow; record this as a separate packaging/encoding defect, not a restore-test failure.
+
+Stage 1 remains **PARTIAL / not complete**. File criterion 4 has owner-reported positive-file and safe-data evidence; negative-file evidence needs explicit worker rejection/event confirmation. Criterion 9 has owner-reported corrupted-restore rejection and live DB integrity evidence, but byte-for-byte unchanged state is unconfirmed. A supported Windows UI path to inject malformed structured model output was not identified; the deterministic provider-fault self-test covers malformed provider-response classification only and is not equivalent to malformed generated-result validation. Same-chat returned-file size/hash comparison and that malformed-result path remain open. No changes were committed or pushed.
+
+### Follow-up — same-chat file integrity and rejection-log availability — 12 December 2026
+
+The owner confirmed the returned `safe-note.txt` matched the original fixture in both byte size and SHA-256 after same-chat delivery. This closes the tested file identity/integrity comparison for that artifact. The owner also checked the Telegram channel log and confirmed there is no log for rejected file-send attempts. Therefore the negative file cases remain not stored but their worker-side rejection is not evidenced through the current dashboard/log UI; do not ask the owner to search that log again or claim those rejection branches passed solely from manifest absence. Mark Criterion 4 negative-case evidence **BLOCKED by missing observable rejection telemetry** pending a supported, sanitized test path or instrumentation. Criterion 9 same-chat file hash check is **PASS — owner-reported**. Corrupted-restore rejection remains PASS for pre-replacement validation, with byte-for-byte database unchanged still unconfirmed and malformed structured model-result validation still lacking a supported Windows UI injection path. Stage 1 remains PARTIAL; no commit or push was made.
+
+
+### Owner disposition — criterion 9 closure and file-rejection telemetry — 12 December 2026
+
+The owner explicitly accepted the supplied criterion 9 evidence as sufficient and requested closure. Criterion 9 is **CLOSED — owner-accepted**. The recorded evidence is the returned `safe-note.txt` matching the original byte count and SHA-256, rejection of the synthetic corrupted restore before replacement, and a successful integrity/schema validation of the live database. The SHA-256 mismatch across startup/shutdown comparisons remains documented. It does not establish byte-identical database state, and no malformed structured-result injection was run. Those gaps are disclosed facts, not open criterion 9 blockers under the owner's accepted scope. Do not repeat the restore test to chase a hash match.
+
+Criterion 4 now has an authenticated rejection-report path for unsupported type, size-limit, invalid content/structure, private-chat-only boundary, and server validation rejection. The worker sends an allowlisted reason with a transient sender identity for authorization. The persisted owner Telegram activity record contains only a fixed message, a fixed status, and system direction; it stores no sender or chat ID, filename, file bytes, caption, hash, provider credential, or token. The owner can see these records in the dashboard's Telegram channel log. The server rejects extra event fields and does not record reports from unauthorized senders or chat-only sub-admins.
+
+Validation completed in the Linux sandbox: all 10 Python worker tests passed; all 305 Vitest tests across 64 files passed, including 19 Telegram file-transfer integration tests; `pnpm check`, Python bytecode compilation, and `git diff --check` passed. These tests confirm the rejection categories render as fixed owner-visible records without identifiers or file content. The Windows negative cases have not yet been rerun against a package containing this change. No refreshed Windows package was produced, and no changes were committed or pushed. Criterion 4 negative-case acceptance remains pending the owner's live Windows retest; Stage 1 is not fully closed until that retest confirms the intended rejection events appear and the files remain absent from the File Manifest.
+
+
+### Criterion 4 Windows test package — 12 December 2026
+
+Built `/home/ubuntu/upload/RyzeFramework-Windows-Source-20261212-Criterion4-RejectionTelemetry.zip` from the complete current worktree snapshot using a temporary Git index and tree object `4248a446108ce8a1b6fab87cfcce6c2c0c435346`. This is a tree snapshot identifier, not a commit. The source-package audit passed for all 487 files; both restore-deployment critical-file hashes matched; ZIP integrity, Windows path rules, and CRLF checks passed. Package SHA-256: `090f516b2368675b05cb9b087e26705273b905ba49cd2dd04adbbc30fb29bec9`. The real Git index was not staged, and no commit or push was made. This package includes all worktree edits present at build time, not only the Criterion 4 telemetry change. The owner can now use this package for the disposable Windows VM retest.
+
+
+### Criterion 4 Windows telemetry retest — invalid UTF-8 — 12 December 2026
+
+Using `RyzeFramework-Windows-Source-20261212-Criterion4-RejectionTelemetry.zip` (SHA-256 `090f516b2368675b05cb9b087e26705273b905ba49cd2dd04adbbc30fb29bec9`), the owner sent the synthetic four-byte `invalid-utf8.txt` as a document in the authorized private Telegram chat. The Telegram channel log showed `file-rejected-invalid_content` with the fixed message “Rejected Telegram file: content or structure failed validation.” The owner confirmed the file did not appear in File Manifest. Record this invalid-UTF-8 rejection case as **PASS — owner-reported**. Other negative file cases remain pending individual retest.
+
+
+### Criterion 4 Windows telemetry retest — malformed JSON — 12 December 2026
+
+The owner sent the synthetic malformed `malformed.json` fixture as a document in the same authorized private Telegram chat. The Telegram channel log showed `file-rejected-invalid_content` with the fixed validation message, and the owner confirmed the file did not appear in File Manifest. Record malformed-JSON rejection as **PASS — owner-reported**. The oversized and unsupported-type cases remain pending individual retest.
+
+
+### Criterion 4 Windows telemetry retest — oversized file — 12 December 2026
+
+The owner sent a synthetic text fixture one byte larger than the 5 MiB intake limit as a document in the same authorized private Telegram chat. The Telegram channel log showed `file-rejected-size_limit` with the fixed size-limit message, and the owner confirmed the file did not appear in File Manifest. Record oversized-file rejection as **PASS — owner-reported**. The unsupported-type case remains pending.
+
+
+### Criterion 4 Windows telemetry retest — unsupported type — 12 December 2026
+
+The owner sent a harmless synthetic text payload named `unsupported.exe` as a document in the same authorized private Telegram chat. The Telegram channel log showed `file-rejected-unsupported_type` with the fixed unsupported-type message, and the owner confirmed the file did not appear in File Manifest. Record unsupported-type rejection as **PASS — owner-reported**. The wrong-chat/private-chat-only case remains to be checked in the Windows telemetry retest.
+
+
+### Criterion 4 Windows telemetry retest — group/private-chat boundary — 12 December 2026
+
+The owner sent a harmless synthetic text file as a document in the Telegram group, replying to a Ryze message so the file event was addressed to the worker. The Telegram channel log showed `file-rejected-private_chat_required` with the fixed private-chat-only message, and the owner confirmed the file did not appear in File Manifest. Record the wrong-chat/private-chat-only case as **PASS — owner-reported**.
+
+Together with the owner-reported supported-file and inert-data checks recorded above, the invalid-UTF-8, malformed-JSON, oversized, unsupported-type, and group/private-chat rejection results complete the Stage 1 file-processing checks. Mark Criterion 4 **PASS — owner-reported**. Criterion 9 remains **CLOSED — owner-accepted** as recorded above. This update closes the Criterion 4 and Criterion 9 items; it does not by itself change the status of any other Stage 1 criterion.
+
+
+## Current Stage 1 acceptance reconciliation — 12 December 2026
+
+The owner-reported Windows retest using `RyzeFramework-Windows-Source-20261212-Criterion4-RejectionTelemetry.zip` (SHA-256 `090f516b2368675b05cb9b087e26705273b905ba49cd2dd04adbbc30fb29bec9`) completed the Criterion 4 rejection cases. Invalid UTF-8 and malformed JSON produced `file-rejected-invalid_content`; the oversized fixture produced `file-rejected-size_limit`; `unsupported.exe` produced `file-rejected-unsupported_type`; and a group-chat file produced `file-rejected-private_chat_required`. Each event appeared in the Telegram channel log, and each rejected file was absent from File Manifest. Combined with the previously recorded supported-file and inert-data checks, Criterion 4 is **PASS — owner-reported**.
+
+Criterion 9 is **CLOSED — owner-accepted**. The returned `safe-note.txt` matched the original byte count and SHA-256. The synthetic corrupted restore was rejected before replacement, and the live database passed integrity/schema validation. The SHA-256 mismatch across startup/shutdown comparisons remains recorded; byte-identical database state was not demonstrated, and malformed structured-result injection was not performed. Those are documented limitations accepted by the owner, not open Criterion 9 blockers.
+
+The owner separately reported PASS for the bounded Stage 1 acceptance checks for Telegram communication (1), OpenCode prompt/task logging and failure visibility (2), FreeLLMAPI connection and prompt/failure recovery (3), report/file delivery (5), execution logging (7), and error reporting (8). These are owner-reported results for the tested scope, not blanket authorization for unrestricted model tools or external actions.
+
+Criterion 6 (permission enforcement) is **NOT YET CLOSED**. The recorded prompt attempts returned a blocked shell response, a refusal to read the synthetic file, and a refusal to make a direct HTTP request. The retained record does not include the final side-effect checks proving the shell marker was absent and the loopback HTTP canary was not hit, nor a consolidated task/status evidence record for those probes. Close this item by confirming those two negative side-effect results and retaining sanitized task IDs/statuses, or record an explicit blocked result if the evidence cannot be obtained safely.
+
+Stage 1 therefore remains **PARTIAL — closed for sequencing, not complete**. The immediate closure action is Criterion 6 evidence review. Then reconcile the nine origin criteria against this dated status record and obtain the owner's explicit Stage 1 sign-off; do not reopen Criterion 4 or Criterion 9 absent contradictory evidence. The origin blueprint's expected outcome remains a functional agent that performs authorized tasks, so keep the demonstrated task scope explicit and do not describe chat connectivity as unrestricted execution.
+
+The source worktree was packaged for the Windows acceptance run. The ZIP audit, 23 Python worker/timer tests, 305 Vitest tests across 64 files, `pnpm check`, Python compilation, and `git diff --check` passed in the Linux sandbox. The ZIP was built from tree `4248a446108ce8a1b6fab87cfcce6c2c0c435346`; no commit or push had occurred at the time of that package build. This reconciliation records owner-reported Windows acceptance separately from repository validation.

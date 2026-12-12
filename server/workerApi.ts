@@ -91,6 +91,12 @@ const eventSchema = z.object({
   eventType: z.string().trim().min(1).max(100),
   message: z.string().trim().min(1).max(2000),
 });
+const fileRejectionSchema = z.object({
+  workerId: workerIdSchema,
+  senderId: z.string().trim().regex(/^\d{1,32}$/),
+  senderUsername: z.string().trim().max(64).optional(),
+  reason: z.enum(["unsupported_type", "size_limit", "invalid_content", "private_chat_required", "server_rejected"]),
+}).strict();
 const ackSchema = telegramAcknowledgementSchema;
 const fileCommandSchema = z.object({
   fileId: fileIdSchema,
@@ -595,6 +601,32 @@ export function registerWorkerRoutes(app: Express) {
     const userId = await ownerId();
     await addWorkerEvent(userId, input.data);
     res.json({ ok: true });
+  }));
+
+  app.post("/api/worker/v1/file-rejections", workerAuth, router(async (req, res) => {
+    const input = fileRejectionSchema.safeParse(parsePayload(req.body));
+    if (!input.success) return void jsonError(res, 400, "INVALID_FILE_REJECTION", "File rejection event is invalid.");
+    const userId = await ownerId();
+    const worker = await getWorkerForUser(userId, input.data.workerId);
+    if (!worker) return void jsonError(res, 404, "WORKER_NOT_FOUND", "Telegram worker is not registered.");
+    const authorization = await getTelegramSenderAuthorization(userId, input.data.senderId, input.data.senderUsername);
+    if (!authorization) return void res.status(202).json({ accepted: false, ignored: true });
+    if (authorization.kind === "subadmin" && authorization.permission === "chat_only") {
+      return void res.status(202).json({ accepted: false, ignored: true });
+    }
+    const messages = {
+      unsupported_type: "Rejected Telegram file: unsupported file type.",
+      size_limit: "Rejected Telegram file: file size is outside the allowed limit.",
+      invalid_content: "Rejected Telegram file: content or structure failed validation.",
+      private_chat_required: "Rejected Telegram file: file intake is private-chat-only.",
+      server_rejected: "Rejected Telegram file: server validation failed.",
+    } as const;
+    await addTelegramLog(userId, {
+      direction: "system",
+      messagePreview: messages[input.data.reason],
+      status: `file-rejected-${input.data.reason}`,
+    });
+    res.status(202).json({ accepted: true });
   }));
 
   app.post("/api/worker/v1/inbound", workerAuth, router(async (req, res) => {

@@ -2,8 +2,9 @@ packages:
   - .
 onlyBuiltDependencies:
   - '@opencode/cli'
-  - better-sqlite3
   - esbuild
+ignoredBuiltDependencies:
+  - better-sqlite3
 overrides:
   tailwindcss>nanoid: 3.3.7
 patchedDependencies:

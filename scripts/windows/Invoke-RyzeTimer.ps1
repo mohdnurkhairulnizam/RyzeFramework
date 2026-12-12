@@ -18,7 +18,7 @@ $python = Join-Path $WorkerRoot '.venv\Scripts\python.exe'
 $runner = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\worker\ryze_timer_runner.py'))
 $allowedEnvironmentNames = @('RYZE_API_BASE_URL', 'RYZE_WORKER_TOKEN', 'RYZE_WORKER_ID')
 if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) { throw 'Configure the Ryze Telegram worker first; its protected worker.env supplies the local API token.' }
-if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw 'The protected Telegram worker Python environment is missing. Run Configure-TelegramWorker.ps1 first.' }
+if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw 'The protected Telegram worker Python environment is missing. Prepare Telegram in Ryze Settings → Telegram account bridge first.' }
 if (-not (Test-Path -LiteralPath $runner -PathType Leaf)) { throw "Ryze timer runner is missing: $runner" }
 
 foreach ($line in Get-Content -LiteralPath $envFile) {

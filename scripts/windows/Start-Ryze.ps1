@@ -162,7 +162,7 @@ Write-Host "Ryze dashboard: http://127.0.0.1:$Port/"
 Write-Host "OpenCode API: http://127.0.0.1:$OpenCodePort/ (loopback only; authenticated)."
 if (Test-Path -LiteralPath $sidecarManifest -PathType Leaf) { Write-Host 'FreeLLMAPI sidecar: http://127.0.0.1:31415/ (loopback only; configure provider keys in its local dashboard).' }
 if ([string]::IsNullOrWhiteSpace($freeLlmApiKey)) {
-  Write-Host 'AI chat is not configured yet. Run Configure-FreeLLMAPI.cmd from the installed folder.' -ForegroundColor Yellow
+  Write-Host 'AI chat is not configured yet. Open Ryze Settings to add and activate a FreeLLMAPI gateway profile, then restart Ryze.' -ForegroundColor Yellow
 } else {
   Write-Host 'FreeLLMAPI key is configured; verify the gateway status in the dashboard.' -ForegroundColor Green
 }

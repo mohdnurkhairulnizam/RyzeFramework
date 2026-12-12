@@ -253,6 +253,14 @@ class RuntimeApi:
             "message": message[:2000],
         })
 
+    def report_file_rejection(self, *, sender_id: str, sender_username: str, reason: str) -> dict[str, Any]:
+        return self.request("POST", "/file-rejections", {
+            "workerId": self.config.worker_id,
+            "senderId": sender_id[:32],
+            "senderUsername": sender_username[:64],
+            "reason": reason,
+        })
+
 
 async def authenticate() -> None:
     api_id, api_hash, phone, session_path = telegram_config()
@@ -429,6 +437,7 @@ class Worker:
                     if telegram_file:
                         if is_group:
                             LOGGER.info("group Telegram file ignored; group file intake is private-chat-only")
+                            await asyncio.to_thread(self.api.report_file_rejection, sender_id=sender_id, sender_username=sender_username, reason="private_chat_required")
                             return
                         original_name = str(getattr(telegram_file, "name", "") or "")
                         mime_type = infer_file_mime(original_name, getattr(telegram_file, "mime_type", None))
@@ -437,24 +446,35 @@ class Worker:
                             extension = next((suffix for suffix, value in FILE_EXTENSIONS.items() if value == mime_type), ".bin")
                             original_name = f"telegram-{message_id}{extension}"
                         filename = safe_telegram_filename(original_name)
-                        if not mime_type or size <= 0 or size > MAX_FILE_BYTES:
-                            LOGGER.warning("private Telegram file rejected by local type or declared-size check")
+                        if not mime_type:
+                            LOGGER.warning("private Telegram file rejected by local type check")
+                            await asyncio.to_thread(self.api.report_file_rejection, sender_id=sender_id, sender_username=sender_username, reason="unsupported_type")
+                            return
+                        if size <= 0 or size > MAX_FILE_BYTES:
+                            LOGGER.warning("private Telegram file rejected by local declared-size check")
+                            await asyncio.to_thread(self.api.report_file_rejection, sender_id=sender_id, sender_username=sender_username, reason="size_limit")
                             return
                         downloaded = await event.message.download_media(file=bytes)
                         if not isinstance(downloaded, bytes) or not validate_file_bytes(downloaded, mime_type, filename, size):
                             LOGGER.warning("private Telegram file failed local actual-byte validation")
+                            await asyncio.to_thread(self.api.report_file_rejection, sender_id=sender_id, sender_username=sender_username, reason="invalid_content")
                             return
-                        receipt = await asyncio.to_thread(
-                            self.api.upload_file,
-                            chat_id=chat_id,
-                            sender_id=sender_id,
-                            sender_username=sender_username,
-                            message_id=message_id,
-                            filename=filename,
-                            mime_type=mime_type,
-                            data=downloaded,
-                            has_caption=bool(text),
-                        )
+                        try:
+                            receipt = await asyncio.to_thread(
+                                self.api.upload_file,
+                                chat_id=chat_id,
+                                sender_id=sender_id,
+                                sender_username=sender_username,
+                                message_id=message_id,
+                                filename=filename,
+                                mime_type=mime_type,
+                                data=downloaded,
+                                has_caption=bool(text),
+                            )
+                        except RuntimeError as exc:
+                            if str(exc).startswith("Runtime API rejected Telegram file: HTTP "):
+                                await asyncio.to_thread(self.api.report_file_rejection, sender_id=sender_id, sender_username=sender_username, reason="server_rejected")
+                            raise
                         file_id = str(receipt.get("fileId", ""))
                         if receipt.get("accepted") and text and file_id:
                             await asyncio.to_thread(

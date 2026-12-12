@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { catalogAdapterProposalHash, createCatalogAdapterProposal, validateCatalogAdapterInIsolation } from "./catalogAdapterEvolution";
-import { createBrowserBridgeAdapterProposal } from "./browserBridgeAdapter";
+import { browserBridgeRecipeRegistry, createBrowserBridgeAdapterProposal } from "./browserBridgeAdapter";
 import type { PublicApiCatalogEntry } from "./publicApiCatalog";
 
 const dataRoot = mkdtempSync(path.join(os.tmpdir(), "ryze-catalog-adapter-persistence-"));
@@ -80,23 +80,29 @@ describe("durable governed catalog-adapter proposals", () => {
     await expect(persistence.saveCatalogAdapterProposal(other!.id, proposal)).rejects.toThrow(/not owned/);
   });
 
-  it("rejects invalid lifecycle transitions and requires all active-gate evidence", async () => {
+  it("rejects a stale proposal hash after any boundary field is tampered with", async () => {
+    const owner = await db.getUserByOpenId("catalog-persistence-owner");
+    const tampered = candidate(owner!.id);
+    tampered.boundary = { ...tampered.boundary, allowedPaths: ["/v1/other"] };
+    await expect(persistence.saveCatalogAdapterProposal(owner!.id, tampered)).rejects.toThrow(/proposal_hash_mismatch/);
+  });
+
+  it("rejects invalid lifecycle transitions and prevents approval or activation bypasses", async () => {
     const owner = await db.getUserByOpenId("catalog-persistence-owner");
     const saved = await persistence.saveCatalogAdapterProposal(owner!.id, candidate(owner!.id));
-    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "active" })).rejects.toThrow(/validated -> active/);
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "proposed" })).rejects.toThrow(/validated -> proposed/);
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "active" })).rejects.toThrow(/dedicated owner-reviewed adapter lifecycle/);
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "approved", ownerApprovalId: "forged-approval" })).rejects.toThrow(/dedicated owner-reviewed adapter lifecycle/);
 
-    const approved = await persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "approved" });
+    const approved = await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
     expect(approved?.status).toBe("approved");
-    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "active" })).rejects.toThrow(/require validation evidence/);
-
-    const active = await persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, {
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, {
       status: "active",
       validationEvidence: saved.validationEvidence,
-      ownerApprovalId: "approval_catalog_001",
+      ownerApprovalId: approved!.ownerApprovalId,
       rollbackCheckpointId: "rollback_catalog_001",
-    });
-    expect(active).toMatchObject({ status: "active", ownerApprovalId: "approval_catalog_001", rollbackCheckpointId: "rollback_catalog_001" });
-    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "validated" })).rejects.toThrow(/active -> validated/);
+    })).rejects.toThrow(/dedicated owner-reviewed adapter lifecycle/);
+    await expect(persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id)).rejects.toThrow(/Only the fixed Browser Bridge proposal/);
   });
 
   it("requires static validation before owner approval and keeps activation separate", async () => {
@@ -106,12 +112,16 @@ describe("durable governed catalog-adapter proposals", () => {
     pending.proposalHash = catalogAdapterProposalHash({ proposal: pending.proposal, catalog: pending.catalog, boundary: pending.boundary });
     const saved = await persistence.saveCatalogAdapterProposal(owner!.id, { ...pending, status: "proposed", validationEvidence: null });
     await expect(persistence.approveCatalogAdapterProposal(owner!.id, saved.id)).rejects.toThrow(/static validation is required/);
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, {
+      status: "validated",
+      validationEvidence: `catalog-adapter-static-v1:${saved.proposalHash.slice(0, 16)}`,
+    })).rejects.toThrow(/dedicated static adapter validation workflow/);
 
     const validated = await persistence.validateStoredCatalogAdapterProposal(owner!.id, saved.id);
     expect(validated).toMatchObject({ status: "validated", validationEvidence: expect.stringMatching(/^catalog-adapter-static-v1:/) });
     const approved = await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
     expect(approved).toMatchObject({ status: "approved", ownerApprovalId: expect.stringMatching(/^adapter_approval_/) });
-    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "active" })).rejects.toThrow(/require validation evidence, owner approval, and a rollback checkpoint/);
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "active" })).rejects.toThrow(/dedicated owner-reviewed adapter lifecycle/);
   });
 
   it("activates an approved Browser Bridge proposal with a rollback checkpoint", async () => {
@@ -173,6 +183,27 @@ describe("durable governed catalog-adapter proposals", () => {
     const blocked = await persistence.blockCatalogAdapterProposal(owner!.id, saved.id);
     expect(blocked).toMatchObject({ status: "blocked", archivedAt: null });
     expect(await persistence.listCatalogAdapterProposals(owner!.id)).toContainEqual(expect.objectContaining({ id: saved.id, status: "blocked", archivedAt: null }));
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "proposed" })).rejects.toThrow(/blocked -> proposed/);
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "isolated" })).rejects.toThrow(/blocked -> isolated/);
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "validated" })).rejects.toThrow(/dedicated static adapter validation workflow/);
+    await expect(persistence.validateStoredCatalogAdapterProposal(owner!.id, saved.id)).rejects.toThrow(/blocked cannot be statically validated/);
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "approved" })).rejects.toThrow(/dedicated owner-reviewed adapter lifecycle/);
+    await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "active" })).rejects.toThrow(/dedicated owner-reviewed adapter lifecycle/);
+  });
+
+  it("does not expose or mutate another owner's proposal through lifecycle operations", async () => {
+    const owner = await db.getUserByOpenId("catalog-persistence-owner");
+    await db.upsertUser({ openId: "catalog-persistence-lifecycle-intruder", name: "Lifecycle intruder", role: "user" });
+    const intruder = await db.getUserByOpenId("catalog-persistence-lifecycle-intruder");
+    const unique = candidate(owner!.id);
+    unique.boundary = { ...unique.boundary, providerKey: "synthetic-weather-owner-scope" };
+    unique.proposalHash = catalogAdapterProposalHash({ proposal: unique.proposal, catalog: unique.catalog, boundary: unique.boundary });
+    const saved = await persistence.saveCatalogAdapterProposal(owner!.id, unique);
+    expect(await persistence.getCatalogAdapterProposal(intruder!.id, saved.id)).toBeNull();
+    expect(await persistence.validateStoredCatalogAdapterProposal(intruder!.id, saved.id)).toBeNull();
+    expect(await persistence.approveCatalogAdapterProposal(intruder!.id, saved.id)).toBeNull();
+    expect(await persistence.activateBrowserBridgeCatalogAdapterProposal(intruder!.id, saved.id)).toBeNull();
+    expect((await persistence.getCatalogAdapterProposal(owner!.id, saved.id))?.status).toBe("validated");
   });
 
   it("archives an active adapter without deleting it and restores it only as blocked", async () => {
@@ -186,9 +217,11 @@ describe("durable governed catalog-adapter proposals", () => {
     await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
     await persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id);
     expect((await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge"))?.id).toBe(saved.id);
+    expect(browserBridgeRecipeRegistry.getActive("ryze-browser-bridge")).toBeDefined();
 
     const archived = await persistence.removeCatalogAdapterProposal(owner!.id, saved.id);
     expect(archived).toMatchObject({ status: "blocked", archivedAt: expect.any(Date) });
+    expect(browserBridgeRecipeRegistry.getActive("ryze-browser-bridge")).toBeUndefined();
     expect(await persistence.getCatalogAdapterProposal(owner!.id, saved.id)).toMatchObject({ id: saved.id, status: "blocked" });
     expect(await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge")).toBeNull();
 
@@ -196,6 +229,21 @@ describe("durable governed catalog-adapter proposals", () => {
     expect(restored).toMatchObject({ status: "blocked", archivedAt: null });
     expect(await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge")).toBeNull();
     await expect(persistence.restoreCatalogAdapterProposal(owner!.id, saved.id)).rejects.toThrow(/Only archived/);
+  });
+
+  it("revokes runtime access when an active adapter transitions to blocked", async () => {
+    const owner = await db.getUserByOpenId("catalog-persistence-owner");
+    const proposal = createBrowserBridgeAdapterProposal(owner!.id);
+    proposal.proposal.revision = "2.0.2";
+    proposal.proposalHash = catalogAdapterProposalHash({ proposal: proposal.proposal, catalog: proposal.catalog, boundary: proposal.boundary });
+    const saved = await persistence.saveCatalogAdapterProposal(owner!.id, proposal);
+    await persistence.validateStoredCatalogAdapterProposal(owner!.id, saved.id);
+    await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
+    await persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id);
+    expect(browserBridgeRecipeRegistry.getActive("ryze-browser-bridge")).toBeDefined();
+    const blocked = await persistence.blockCatalogAdapterProposal(owner!.id, saved.id);
+    expect(blocked?.status).toBe("blocked");
+    expect(browserBridgeRecipeRegistry.getActive("ryze-browser-bridge")).toBeUndefined();
   });
 
   it("retries a blocked proposal as a new hash and preserves the blocked row", async () => {

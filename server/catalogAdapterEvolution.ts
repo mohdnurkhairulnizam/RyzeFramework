@@ -177,6 +177,9 @@ export function createCatalogAdapterRegistry() {
     getActive(providerKey: string): CatalogAdapterProposal | undefined {
       return active.get(providerKey);
     },
+    deactivate(providerKey: string): boolean {
+      return active.delete(providerKey);
+    },
     promote(input: {
       candidate: CatalogAdapterProposal;
       validationPassed: boolean;

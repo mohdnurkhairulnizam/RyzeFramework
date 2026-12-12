@@ -114,12 +114,26 @@ function Invoke-Pnpm {
   if ($LASTEXITCODE -ne 0) { throw "pnpm update command failed with exit code $LASTEXITCODE." }
 }
 
+function Assert-SqlitePrebuildPolicy {
+  $workspaceConfig = Join-Path $InstallDirectory 'pnpm-workspace.yaml'
+  if (-not (Test-Path -LiteralPath $workspaceConfig -PathType Leaf)) {
+    throw 'The pnpm workspace policy is missing. Refusing to update dependencies because better-sqlite3 could fall back to node-gyp.'
+  }
+  $configText = Get-Content -LiteralPath $workspaceConfig -Raw
+  if ($configText -notmatch '(?ms)^ignoredBuiltDependencies:\s*\r?\n\s*-\s*better-sqlite3\s*(?:\r?\n|$)') {
+    throw 'The pnpm workspace policy does not block better-sqlite3 build scripts. Refusing dependency update to avoid an unexpected node-gyp build.'
+  }
+}
+
 Push-Location $InstallDirectory
 try {
   Write-Host 'Updating locked application dependencies. Internet access is required.'
-  Invoke-Pnpm install --frozen-lockfile --force --config.node-linker=hoisted
-  Write-Host 'Rebuilding native/runtime packages and the OpenCode sidecar.'
-  Invoke-Pnpm rebuild @opencode/cli better-sqlite3 --config.node-linker=hoisted
+  # pnpm-workspace.yaml blocks only better-sqlite3's lifecycle build hook;
+  # other approved package setup scripts remain enabled.
+  Assert-SqlitePrebuildPolicy
+  Invoke-Pnpm install --frozen-lockfile --config.node-linker=hoisted
+  Write-Host 'Preparing the OpenCode Windows sidecar.'
+  Invoke-Pnpm rebuild @opencode/cli --config.node-linker=hoisted
   Write-Host 'Checking the packaged SQLite runtime; no C++ build tools are required.'
   & node -e "const path=require.resolve('better-sqlite3'); const Database=require('better-sqlite3'); const db=new Database(':memory:'); db.close(); console.log(path);"
   if ($LASTEXITCODE -ne 0) { throw 'The installed dependency layout cannot load better-sqlite3; the local database was not opened or deleted.' }

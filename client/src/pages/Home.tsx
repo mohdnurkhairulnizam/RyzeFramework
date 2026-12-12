@@ -890,21 +890,21 @@ function IntegrationStatusBanner({
 }) {
   const gatewayMessage =
     status?.freeLlmApi === "connected"
-      ? "Connected"
+      ? "Models API responding"
       : status?.freeLlmApi === "unauthorized"
         ? "Key rejected — reconfigure the key"
-        : status?.freeLlmApi === "unavailable"
+      : status?.freeLlmApi === "unavailable"
           ? "Not reachable — check the configured gateway"
-          : "Not configured — run Configure-FreeLLMAPI.cmd from the installed Ryze folder";
+          : "Not configured — add a gateway profile in Settings";
   const openCodeMessage =
     status?.openCode === "connected" ? "Running" : "Offline — restart Ryze";
   const guidance = !status
     ? "Checking the local chat services…"
     : status.chatReady
-      ? "Chat is ready. Prompts go through FreeLLMAPI; seven bounded owner-scoped Ryze tools are available, including catalog discovery, an approved weather adapter, governed adapter proposals, and an owner-approved controlled-script simulation."
+      ? "OpenCode is running and FreeLLMAPI’s models endpoint responds. This check does not test a model reply; send a prompt to verify chat."
       : status.freeLlmApi === "not_configured"
-        ? "Safe local demo actions remain available. Configure the gateway URL, model, and key to enable AI chat."
-        : "AI chat is unavailable until both services show Connected. Local demo actions remain available; chat errors will be recorded clearly.";
+        ? "Safe local demo actions remain available. Add and activate a gateway profile in Ryze Settings, then restart Ryze to enable AI chat."
+        : "AI chat is unavailable until OpenCode and the FreeLLMAPI models endpoint respond. Local demo actions remain available; chat errors will be recorded clearly.";
   return (
     <section className="ryze-glass mx-auto mb-5 flex max-w-7xl flex-col gap-2 rounded-2xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
@@ -951,10 +951,10 @@ function IntegrationSettingsCard({
   importProfiles,
 }: {
   status?: { openCode: string; freeLlmApi: string; chatReady: boolean };
-  configure: (input: { baseUrl: string; model: string; apiKey: string }) => void;
+  configure: (input: { baseUrl: string; apiKey: string }) => void;
   saving: boolean;
-  profiles: Array<{ id: string; label: string; baseUrl: string; model: string; apiKeyMask: string; selected: boolean }>;
-  saveProfile: (input: { label: string; baseUrl: string; model: string; apiKey: string; selected: boolean }) => void;
+  profiles: Array<{ id: string; label: string; baseUrl: string; apiKeyMask: string; selected: boolean }>;
+  saveProfile: (input: { label: string; baseUrl: string; apiKey: string; selected: boolean }) => void;
   savingProfile: boolean;
   selectProfile: (id: string) => void;
   deleteProfile: (id: string) => void;
@@ -964,17 +964,16 @@ function IntegrationSettingsCard({
   const fileInput = useRef<HTMLInputElement>(null);
   const [label, setLabel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
-  const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const gateway =
     status?.freeLlmApi === "connected"
-      ? "Connected"
+      ? "Models API responding"
       : status?.freeLlmApi === "unauthorized"
         ? "Key rejected"
         : status?.freeLlmApi === "unavailable"
           ? "Not reachable"
-          : "Not configured";
+          : "Not configured — use a profile below";
   const openCode =
     status?.openCode === "connected"
       ? "Running"
@@ -998,12 +997,12 @@ function IntegrationSettingsCard({
           OpenCode: <span className="text-slate-200">{openCode}</span>
         </p>
         <p>
-          FreeLLMAPI: <span className="text-slate-200">{gateway}</span>
+          FreeLLMAPI models endpoint: <span className="text-slate-200">{gateway}</span>
         </p>
       </div>
       <div className="mt-4 space-y-2">
         {profiles.map(profile => <div key={profile.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-black/10 px-3 py-3 text-xs">
-          <div><p className="font-semibold text-slate-200">{profile.label} {profile.selected ? <span className="ml-2 text-emerald-300">active</span> : null}</p><p className="mt-1 text-slate-500">{profile.baseUrl} · {profile.model || "automatic model"} · {profile.apiKeyMask}</p></div>
+          <div><p className="font-semibold text-slate-200">{profile.label} {profile.selected ? <span className="ml-2 text-emerald-300">active</span> : null}</p><p className="mt-1 text-slate-500">{profile.baseUrl} · FreeLLMAPI-managed selection · {profile.apiKeyMask}</p></div>
           <div className="flex gap-2"><Button type="button" variant="outline" disabled={profile.selected} onClick={() => selectProfile(profile.id)} className="border-white/10 text-slate-200">Use</Button><Button type="button" variant="outline" onClick={() => deleteProfile(profile.id)} className="border-rose-300/20 text-rose-200">Remove</Button></div>
         </div>)}
         {!profiles.length ? <p className="rounded-xl border border-dashed border-white/10 px-3 py-3 text-xs text-slate-500">No saved profiles yet. Add the gateway connection used by this Ryze installation.</p> : null}
@@ -1012,13 +1011,12 @@ function IntegrationSettingsCard({
         className="mt-4 space-y-3"
         onSubmit={event => {
           event.preventDefault();
-          saveProfile({ label: label || "FreeLLMAPI profile", baseUrl, model, apiKey, selected: true });
+          saveProfile({ label: label || "FreeLLMAPI profile", baseUrl, apiKey, selected: true });
           setApiKey("");
         }}
       >
         <Input value={label} onChange={event => setLabel(event.target.value)} placeholder="Profile name, e.g. Local gateway" aria-label="FreeLLMAPI profile name" />
         <Input value={baseUrl} onChange={event => setBaseUrl(event.target.value)} placeholder="https://gateway.example/v1" aria-label="FreeLLMAPI base URL" required />
-        <Input value={model} onChange={event => setModel(event.target.value)} placeholder="Optional model ID — leave blank for automatic selection" aria-label="FreeLLMAPI model ID (optional)" />
         <Input value={apiKey} onChange={event => setApiKey(event.target.value)} placeholder="API key (write-only)" aria-label="FreeLLMAPI API key" type="password" minLength={8} maxLength={512} required autoComplete="new-password" />
         <Button type="submit" disabled={_saving || savingProfile} className="w-full rounded-xl bg-cyan-500 text-slate-950 hover:bg-cyan-400">
           {_saving || savingProfile ? <Loader2 className="mr-2 size-4 animate-spin" /> : <KeyRound className="mr-2 size-4" />}
@@ -1028,7 +1026,7 @@ function IntegrationSettingsCard({
       <div className="mt-4 grid gap-2 sm:grid-cols-2"><Input value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="Export/import passphrase (12+ chars)" type="password" /><div className="flex gap-2"><Button type="button" disabled={passphrase.length < 12} onClick={() => void exportProfiles(passphrase)} className="flex-1 bg-white/[0.08] text-slate-100">Export</Button><Button type="button" disabled={passphrase.length < 12} onClick={() => fileInput.current?.click()} className="flex-1 bg-white/[0.08] text-slate-100">Import</Button></div></div>
       <input ref={fileInput} type="file" accept="application/json,.json" className="hidden" onChange={async event => { const file = event.target.files?.[0]; if (!file) return; importProfiles({ serialized: await file.text(), passphrase }); event.target.value = ""; }} />
       <p className="mt-3 text-xs leading-5 text-slate-400">
-        Profiles are owner-scoped and show only masked keys. Ryze encrypts the stored gateway credential; the export is separately encrypted with your passphrase. Upstream provider keys managed by FreeLLMAPI remain in FreeLLMAPI’s own encrypted database and are not copied into Ryze memory or ordinary dashboard exports. Restart Ryze after saving so OpenCode reloads the selected profile.
+        Profiles are owner-scoped and show only masked keys. Ryze stores the gateway URL and encrypted connection credential; all upstream provider keys, model settings, and automatic selection remain managed by FreeLLMAPI. Restart Ryze after saving so OpenCode reloads the selected connection. The status above checks the models endpoint only; send a prompt from the workspace to verify an actual model reply.
       </p>
     </section>
   );
@@ -1115,7 +1113,7 @@ function Workspace({
     <div className="mx-auto flex h-full min-h-0 w-full max-w-screen-2xl flex-col gap-3 sm:gap-4">
       <section className="flex shrink-0 flex-col justify-between gap-4 border-b border-white/[0.07] pb-4 sm:flex-row sm:items-center">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200"><span className="size-1.5 rounded-full bg-emerald-300" />{chatReady ? "Conversation ready" : "Safe workspace"}</div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-cyan-200"><span className="size-1.5 rounded-full bg-emerald-300" />{chatReady ? "AI services reachable" : "Safe workspace"}</div>
           <h1 className="mt-2 truncate text-3xl font-semibold tracking-[-0.04em] text-white">{activeSession?.name || "New conversation"}</h1>
           <p className="mt-1 text-sm text-slate-500">Your conversation, task results, files, and approved context in one place.</p>
         </div>
@@ -1625,7 +1623,7 @@ function TelegramSettingsCard({
   return (
     <section className="rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.035] p-5 xl:col-span-2">
       <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100"><UserRound className="size-4 text-cyan-300" /> Telegram account bridge</div>
-      <p className="mt-3 text-xs leading-5 text-slate-400">One dashboard wizard for one connected Telegram user account. Authorized text can receive a bounded autonomous reply in the exact originating chat. No broadcast, sales funnel, or unrelated automation is enabled.</p>
+      <p className="mt-3 text-xs leading-5 text-slate-400">Set up Telegram here; no separate configuration script is needed. Enter your API ID, API hash, and phone, prepare the local worker, complete Telegram’s login, then choose Start receiving. That choice is saved for future Ryze restarts.</p>
       <div className="mt-4 rounded-xl border border-violet-300/15 bg-violet-300/[0.04] p-3">
         <div className="flex items-center justify-between gap-3"><span className="text-xs font-semibold text-slate-200">Connection wizard</span><Badge className="border border-violet-300/20 bg-violet-300/10 text-violet-200">{bridge?.phase ?? "not_configured"}</Badge></div>
         <p className="mt-2 text-[11px] leading-5 text-slate-500">{bridge?.message ?? "Enter the Telegram API details below to prepare the private local worker."}</p>
@@ -1643,7 +1641,7 @@ function TelegramSettingsCard({
           <Button disabled={bridge?.phase !== "running"} onClick={pauseWorker} variant="outline" className="border-amber-300/20 text-amber-200 hover:bg-amber-300/10">Pause</Button>
           <Button disabled={bridge?.phase !== "paused"} onClick={resumeWorker} variant="outline" className="border-emerald-300/20 text-emerald-200 hover:bg-emerald-300/10">Resume</Button>
         </div>
-        <p className="mt-2 text-[10px] text-slate-500">After Ryze restarts, Telegram receiving is {bridge?.startOnRyzeStart ? "set to start automatically" : "set to stay off"} based on the last Start/Stop or Pause/Resume choice.</p>
+        <p className="mt-2 text-[10px] text-slate-500">Login is a one-time interactive step. After successful login, choose Start receiving; the worker configuration and session are kept locally, and receiving will {bridge?.startOnRyzeStart ? "start automatically" : "stay off"} after Ryze restarts based on the last Start/Stop or Pause/Resume choice.</p>
         {(bridge?.phase === "awaiting_code" || bridge?.phase === "awaiting_2fa") ? <div className="mt-3 flex gap-2"><Input type={bridge.phase === "awaiting_2fa" ? "password" : "text"} value={loginValue} onChange={event => setLoginValue(event.target.value)} placeholder={bridge.phase === "awaiting_2fa" ? "Telegram two-step password" : "Telegram login code"} className="border-white/10 bg-black/20 text-slate-100" /><Button disabled={!loginValue} onClick={() => { (bridge.phase === "awaiting_2fa" ? submitTwoStepPassword : submitLoginCode)(loginValue); setLoginValue(""); }} className="bg-amber-400/15 text-amber-100 hover:bg-amber-400/25">Submit securely</Button></div> : null}
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -1931,10 +1929,10 @@ function SettingsView({
   setSelectedPrivateBackup: (value: string) => void;
   requestPrivateRestore: () => void;
   privateRestoreRunning: boolean;
-  configureFreeLlmApi: (input: { baseUrl: string; model: string; apiKey: string }) => void;
+  configureFreeLlmApi: (input: { baseUrl: string; apiKey: string }) => void;
   configuringFreeLlmApi: boolean;
-  profiles: Array<{ id: string; label: string; baseUrl: string; model: string; apiKeyMask: string; selected: boolean }>;
-  saveProfile: (input: { label: string; baseUrl: string; model: string; apiKey: string; selected: boolean }) => void;
+  profiles: Array<{ id: string; label: string; baseUrl: string; apiKeyMask: string; selected: boolean }>;
+  saveProfile: (input: { label: string; baseUrl: string; apiKey: string; selected: boolean }) => void;
   savingProfile: boolean;
   selectProfile: (id: string) => void;
   deleteProfile: (id: string) => void;

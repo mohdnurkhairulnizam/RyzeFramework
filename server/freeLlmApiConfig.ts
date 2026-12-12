@@ -4,12 +4,13 @@ import { ENV } from "./_core/env";
 
 export type FreeLlmApiInput = {
   baseUrl: string;
-  model: string;
   apiKey: string;
+  /** Accepted only for compatibility with old clients; FreeLLMAPI owns model selection. */
+  model?: string;
 };
 
-export function normalizeFreeLlmApiModel(model: string) {
-  return model.trim() || "auto";
+export function normalizeFreeLlmApiModel(_model?: string) {
+  return "auto";
 }
 
 function validateInput(input: FreeLlmApiInput) {
@@ -18,9 +19,6 @@ function validateInput(input: FreeLlmApiInput) {
   const baseUrl = input.baseUrl.trim();
   if (apiKey.length < 8 || apiKey.length > 512 || !/^[A-Za-z0-9._~+/=-]+$/.test(apiKey)) {
     throw new Error("The FreeLLMAPI key format was not accepted.");
-  }
-  if (model.length > 256 || (model.length > 0 && !/^[A-Za-z0-9._:/-]+$/.test(model))) {
-    throw new Error("The model identifier is invalid. Leave it empty to let FreeLLMAPI choose automatically.");
   }
   let parsed: URL;
   try {
@@ -55,10 +53,11 @@ export const managedOpenCodeToolPermissions = [
   { action: "ryze_simulate_controlled_script", resource: "*", effect: "allow" },
 ];
 
-function writeManagedOpenCodeConfig(model: string, baseUrl: string) {
+function writeManagedOpenCodeConfig(baseUrl: string) {
   const workspace = path.join(ENV.localDataDir, "opencode-workspace");
   mkdirSync(workspace, { recursive: true });
   const pluginDir = path.join(ENV.localDataDir, "opencode-tool-plugin");
+  const model = "auto";
   const config = {
     $schema: "https://opencode.ai/config.json",
     default_agent: "ryze-agent",
@@ -96,7 +95,7 @@ export function configureFreeLlmApi(input: FreeLlmApiInput) {
     contents = readFileSync(envPath, "utf8");
     contents = replaceEnvValue(contents, "RYZE_FREELLMAPI_BASE_URL", JSON.stringify(values.baseUrl));
     contents = replaceEnvValue(contents, "RYZE_FREELLMAPI_API_KEY", values.apiKey);
-    contents = replaceEnvValue(contents, "RYZE_FREELLMAPI_MODEL", JSON.stringify(values.model));
+    contents = replaceEnvValue(contents, "RYZE_FREELLMAPI_MODEL", "");
     writeFileSync(envPath, contents, { mode: 0o600 });
   } catch {
     throw new Error("The protected local configuration could not be updated. Stop Ryze and check the installation ACLs.");
@@ -104,14 +103,14 @@ export function configureFreeLlmApi(input: FreeLlmApiInput) {
 
   process.env.RYZE_FREELLMAPI_BASE_URL = values.baseUrl;
   process.env.RYZE_FREELLMAPI_API_KEY = values.apiKey;
-  process.env.RYZE_FREELLMAPI_MODEL = values.model;
+  process.env.RYZE_FREELLMAPI_MODEL = "auto";
   ENV.freeLlmApiBaseUrl = values.baseUrl;
   ENV.freeLlmApiKey = values.apiKey;
-  ENV.freeLlmApiModel = values.model;
-  writeManagedOpenCodeConfig(values.model, values.baseUrl);
+  ENV.freeLlmApiModel = "auto";
+  writeManagedOpenCodeConfig(values.baseUrl);
   return {
     configured: true,
     restartRequired: true,
-    message: `FreeLLMAPI settings saved${values.model ? ` with model ${values.model}` : " with automatic model selection"}. The API key was not returned. Restart Ryze to reload OpenCode with the new configuration.`,
+    message: "FreeLLMAPI connection saved; model and provider selection remain under the FreeLLMAPI dashboard. The API key was not returned. Restart Ryze to reload OpenCode with the new connection.",
   };
 }

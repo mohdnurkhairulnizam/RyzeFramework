@@ -1,6 +1,6 @@
 # RyzeFramework Telegram user-account worker
 
-This optional package can connect an owner-authorised Telegram **user account** to a configured RyzeFramework worker API. It uses Telethon, not a bot token or webhook. The staged Windows flow is adapted from the private RyzeTel bridge pattern: a separate protected `worker.env`, an owner-controlled session directory, a preflight heartbeat, and explicit `check → login → run` stages.
+This optional package connects an owner-authorised Telegram **user account** to a local RyzeFramework worker API. It uses Telethon, not a bot token or webhook. On Windows, use the Ryze dashboard to prepare configuration, complete the one-time interactive login, and enable receiving. Secrets and the session remain in protected local paths.
 
 ## Local-only secrets
 
@@ -16,22 +16,15 @@ TELEGRAM_PHONE=+60123456789
 TELEGRAM_SESSION_PATH=./data/ryze-user
 ```
 
-For a fresh local Ryze install, the installer creates a separate random `RYZE_WORKER_TOKEN` in the protected application `.env`. `scripts/windows/Configure-TelegramWorker.ps1` copies only that token into a separately protected local worker environment and prompts for Telegram values on the Windows computer. The token is not the owner password and must not be pasted into chat.
+For a fresh local Ryze install, the installer creates a separate random `RYZE_WORKER_TOKEN` in the protected application `.env`. The Ryze Settings dashboard provisions the protected worker environment and prompts for Telegram API ID, API hash, phone, and interactive login. The token is not the owner password and must not be pasted into chat. The standalone PowerShell helper remains a recovery path for diagnosed legacy installations, not the fresh-install flow.
 
-Only private chats are supported. The worker ignores groups and non-private chats; the server independently requires the chat ID to match the sender ID. Within a private chat, the permanent admin sender is allowed; a sender that supplies the exact recovery code is allowed for one hour; every other sender is ignored. Files from unauthorized senders are not stored by the server.
+The connected account supports authorized private chats and addressed group messages. The configured admin or sub-admin may address Ryze by mentioning it or replying to one of its messages in a group where the account is a member; no per-group approval list is required. In private chat, the permanent admin sender is allowed; a sender that supplies the exact recovery code is allowed for one hour; every other sender is ignored. Files from unauthorized senders are not stored by the server.
 
 ## Install and authorize
 
-For the staged Windows flow, run these commands from the installed Ryze `scripts/windows` directory:
+For a fresh Windows installation, use **Settings → Telegram account bridge** in the Ryze dashboard. Enter API ID, API hash, and phone, choose **Prepare Telegram**, complete **Start login**, and then choose **Start receiving**. The last choice saves whether receiving starts automatically after future Ryze restarts.
 
-```bash
-.\Configure-TelegramWorker.ps1
-.\Start-TelegramWorker.ps1 check
-.\Start-TelegramWorker.ps1 login
-.\Start-TelegramWorker.ps1 run
-```
-
-`check` sends one paused heartbeat to the local Ryze server and must pass before Telegram login. `login` creates or reuses the protected Telethon session and requests the phone code and optional two-step password locally. `run` starts the worker. It receives authorized private-chat text and files and may send text/files only to the originating authorized chat. Do not register a scheduled task yet; that supervision mechanism remains a later tested stage.
+Use the Ryze dashboard for setup and normal operation. If a diagnosed legacy installation needs repair, follow the recovery instructions for that installation; do not use standalone scripts for first-run configuration or to bypass dashboard authorization. The first Telegram login is interactive. **Start receiving** saves the preference that restores receiving after later Ryze restarts.
 
 ## Local timer runner
 

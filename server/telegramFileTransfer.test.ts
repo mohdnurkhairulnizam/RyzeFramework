@@ -82,7 +82,41 @@ async function uploadFile(overrides: Record<string, string> = {}, body = Buffer.
   });
 }
 
+async function reportFileRejection(reason: string, senderId = "12345", extra: Record<string, unknown> = {}) {
+  return fetch(`${baseUrl}/api/worker/v1/file-rejections`, {
+    method: "POST",
+    headers: { ...auth, "Content-Type": "application/json" },
+    body: JSON.stringify({ workerId: "primary", senderId, senderUsername: "owner", reason, ...extra }),
+  });
+}
+
 describe("Telegram file transfer boundary", () => {
+  it("shows fixed rejection events in the owner Telegram activity feed without identifiers or file data", async () => {
+    const reasons = ["unsupported_type", "size_limit", "invalid_content", "private_chat_required", "server_rejected"] as const;
+    for (const reason of reasons) {
+      const response = await reportFileRejection(reason);
+      expect(response.status).toBe(202);
+      expect(await response.json()).toEqual({ accepted: true });
+    }
+
+    const logs = (await db.getTelegramControl(ownerId)).logs;
+    const rejectionLogs = logs.filter(log => String(log.status).startsWith("file-rejected-"));
+    expect(rejectionLogs).toHaveLength(reasons.length);
+    expect(rejectionLogs.map(log => log.status).sort()).toEqual(reasons.map(reason => `file-rejected-${reason}`).sort());
+    expect(rejectionLogs.every(log => log.direction === "system" && log.telegramUserId === null && log.chatId === null)).toBe(true);
+    const persisted = JSON.stringify(rejectionLogs);
+    expect(persisted).not.toContain("unsupported.exe");
+    expect(persisted).not.toContain("invalid-utf8.txt");
+    expect(persisted).not.toContain("malformed.json");
+    expect(persisted).not.toContain("private file body");
+
+    const unsafePayload = await reportFileRejection("unsupported_type", "12345", { fileName: "unsupported.exe", fileContent: "private file body" });
+    expect(unsafePayload.status).toBe(400);
+    const unknownSender = await reportFileRejection("unsupported_type", "66666");
+    expect(await unknownSender.json()).toMatchObject({ accepted: false, ignored: true });
+    expect((await db.getTelegramControl(ownerId)).logs.filter(log => String(log.status).startsWith("file-rejected-")).length).toBe(reasons.length);
+  });
+
   it("accepts only explicit timer commands, never natural-language timer requests", () => {
     expect(parseExplicitTimerCommand("/timer in 10s | Reveal the answer")).toEqual({ action: "schedule", when: { after: "10s" }, prompt: "Reveal the answer" });
     expect(parseExplicitTimerCommand("/timer at 5:30pm | Follow up")).toEqual({ action: "schedule", when: { at: "5:30pm" }, prompt: "Follow up" });

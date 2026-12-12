@@ -29,6 +29,7 @@ PREFIX = "RyzeFramework/"
 EXCLUDED_ENTRIES = {"RyzeFramework/.env.example", "RyzeFramework/.env.standalone"}
 REQUIRED_FILES = [
     "package.json",
+    "pnpm-workspace.yaml",
     "ryze-source-revision.txt",
     "browser_bridge.py",
     "Install-Ryze.cmd",
@@ -72,6 +73,9 @@ REQUIRED_FILES = [
     "server/workerApi.ts",
     "client/src/components/SkillCatalogPanel.tsx",
     "client/src/pages/Home.tsx",
+    "README.md",
+    "docs/ryze-playbook.md",
+    "docs/windows-installation.md",
 ]
 FORBIDDEN = [
     (r"(^|/)\.env(\.|$)", "environment file"),
@@ -85,6 +89,28 @@ FORBIDDEN = [
     (r"\.pem$|\.key$|\.session$", "secret material"),
 ]
 RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)", re.IGNORECASE)
+FIRST_RUN_SETUP_FILES = [
+    "client/src/pages/Home.tsx",
+    "README.md",
+    "worker/README.md",
+    "docs/ryze-playbook.md",
+    "docs/windows-installation.md",
+    "docs/stage-1-task-breakdown.md",
+    "scripts/windows/Install-Ryze.ps1",
+    "scripts/windows/Start-Ryze.ps1",
+    "scripts/windows/Start-TelegramWorker.ps1",
+    "scripts/windows/Invoke-RyzeTimer.ps1",
+]
+LEGACY_CONFIGURATION_COMMANDS = (
+    "Configure-FreeLLMAPI.cmd",
+    "Configure-TelegramWorker.cmd",
+    "Configure-FreeLLMAPI.ps1",
+    "Configure-TelegramWorker.ps1",
+)
+WINDOWS_DEPLOYMENT_SCRIPTS = (
+    "scripts/windows/Install-Ryze.ps1",
+    "scripts/windows/Update-Ryze.ps1",
+)
 
 
 def run_git(args: list[str]) -> bytes:
@@ -124,6 +150,46 @@ def main() -> int:
         missing = [path for path in REQUIRED_FILES if f"{PREFIX}{path}" not in names]
         if missing:
             failures.append(f"missing required files: {missing}")
+
+        # Keep fresh-install setup inside Ryze Settings. The legacy helpers are
+        # retained for diagnosed recovery, but must not reappear in first-run
+        # dashboard, installer, startup, or active user-guide instructions.
+        for path in FIRST_RUN_SETUP_FILES:
+            entry_name = f"{PREFIX}{path}"
+            if entry_name not in names:
+                continue
+            content = archive.read(entry_name).decode("utf-8", errors="replace")
+            for command in LEGACY_CONFIGURATION_COMMANDS:
+                if command in content:
+                    failures.append(f"fresh-install guidance references legacy setup command {command}: {path}")
+
+        # The lockfile package contains the Windows SQLite prebuild. Do not
+        # force reinstall or rebuild it from source during Windows deployment.
+        for path in WINDOWS_DEPLOYMENT_SCRIPTS:
+            entry_name = f"{PREFIX}{path}"
+            if entry_name not in names:
+                continue
+            content = archive.read(entry_name).decode("utf-8", errors="replace")
+            if re.search(r"Invoke-Pnpm\s+install\b[^\r\n]*\s--force\b", content, re.IGNORECASE):
+                failures.append(f"Windows deployment forces pnpm install and may compile better-sqlite3: {path}")
+            if re.search(r"Invoke-Pnpm\s+rebuild\b[^\r\n]*\bbetter-sqlite3\b", content, re.IGNORECASE):
+                failures.append(f"Windows deployment rebuilds bundled better-sqlite3 from source: {path}")
+
+        workspace_name = f"{PREFIX}pnpm-workspace.yaml"
+        if workspace_name in names:
+            workspace = archive.read(workspace_name).decode("utf-8", errors="replace")
+            ignored = re.search(
+                r"(?m)^ignoredBuiltDependencies:\s*\r?\n(?P<body>(?:[ \t]+-[^\r\n]*\r?\n)*)",
+                workspace,
+            )
+            approved = re.search(
+                r"(?m)^onlyBuiltDependencies:\s*\r?\n(?P<body>(?:[ \t]+-[^\r\n]*\r?\n)*)",
+                workspace,
+            )
+            if not ignored or not re.search(r"(?m)^\s*-\s*['\"]?better-sqlite3['\"]?\s*$", ignored.group("body")):
+                failures.append("pnpm workspace does not explicitly ignore better-sqlite3 build scripts")
+            if approved and re.search(r"(?m)^\s*-\s*['\"]?better-sqlite3['\"]?\s*$", approved.group("body")):
+                failures.append("pnpm workspace both ignores and approves better-sqlite3 build scripts")
 
         marker_name = f"{PREFIX}ryze-source-revision.txt"
         if marker_name in names and archive.read(marker_name) != f"{revision}\n".encode("ascii"):

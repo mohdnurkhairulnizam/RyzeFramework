@@ -23,7 +23,7 @@ function getFreeLlmApiBaseUrl() {
   if (!raw) return "";
   let url: URL;
   try { url = new URL(raw); }
-  catch { throw new Error("RYZE_FREELLMAPI_BASE_URL must be a valid HTTPS URL (or an HTTP loopback URL). Configure it with Configure-FreeLLMAPI.cmd."); }
+  catch { throw new Error("RYZE_FREELLMAPI_BASE_URL must be a valid HTTPS URL (or an HTTP loopback URL). Set the gateway URL in Ryze Settings."); }
   const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname.toLowerCase());
   if (url.username || url.password || url.search || url.hash || (url.protocol !== "https:" && !(url.protocol === "http:" && loopback))) {
     throw new Error("FreeLLMAPI must use HTTPS unless it is on this computer's loopback address; URL credentials, query strings, and fragments are not allowed.");

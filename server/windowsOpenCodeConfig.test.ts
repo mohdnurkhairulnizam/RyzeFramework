@@ -21,7 +21,7 @@ describe("managed Windows OpenCode configuration", () => {
     mkdirSync(installDir, { recursive: true });
     writeFileSync(
       path.join(installDir, ".env"),
-      "RYZE_FREELLMAPI_BASE_URL=\nRYZE_FREELLMAPI_API_KEY=\nRYZE_FREELLMAPI_MODEL=\n",
+      "RYZE_FREELLMAPI_BASE_URL=http://127.0.0.1:31415/v1\nRYZE_FREELLMAPI_API_KEY=test-gateway-key-123\nRYZE_FREELLMAPI_MODEL=openai/gpt-4o-mini\n",
       "utf8"
     );
 
@@ -43,6 +43,8 @@ describe("managed Windows OpenCode configuration", () => {
           "utf8"
         )
       ) as {
+        model?: string;
+        providers?: Record<string, { models?: Record<string, { modelID: string; name: string }> }>;
         permissions: Array<{
           action: string;
           resource: string;
@@ -105,6 +107,11 @@ describe("managed Windows OpenCode configuration", () => {
         action: "ryze_browser_bridge_browse",
         resource: "*",
         effect: "allow",
+      });
+      expect(config.model).toBe("freellmapi/selected");
+      expect(config.providers?.freellmapi?.models?.selected).toEqual({
+        name: "FreeLLMAPI (automatic selection; configured in FreeLLMAPI)",
+        modelID: "auto",
       });
       expect(config.permissions[0]).toEqual({
         action: "*",

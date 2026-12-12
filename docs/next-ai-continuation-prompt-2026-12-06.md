@@ -1,5 +1,7 @@
 # RyzeFramework — Next AI Continuation Prompt
 
+> **Superseded on 9 December 2026.** This dated prompt contains obsolete branch and configuration-script directions. Do not check out the branch named below or use the old FreeLLMAPI/Telegram setup instructions. The current source is `main`; read the latest checkpoint in `docs/project-memory.md` and follow `docs/ryze-playbook.md` for dashboard-based setup.
+
 **Date:** 6 December 2026  
 **Repository:** `https://github.com/mohdnurkhairulnizam/RyzeFramework.git`  
 **Continuation branch:** `feature/durable-owner-continuation`  

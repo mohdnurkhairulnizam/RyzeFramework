@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { managedOpenCodeToolPermissions, normalizeFreeLlmApiModel } from "./freeLlmApiConfig";
 
-describe("FreeLLMAPI model selection", () => {
-  it("uses the gateway virtual auto model when the optional model is blank", () => {
+describe("FreeLLMAPI bridge selection", () => {
+  it("always uses the gateway automatic selector, ignoring legacy Ryze overrides", () => {
     expect(normalizeFreeLlmApiModel("")).toBe("auto");
     expect(normalizeFreeLlmApiModel("   ")).toBe("auto");
-  });
-
-  it("preserves an explicitly configured model", () => {
-    expect(normalizeFreeLlmApiModel("openai/gpt-4o-mini")).toBe("openai/gpt-4o-mini");
+    expect(normalizeFreeLlmApiModel("openai/gpt-4o-mini")).toBe("auto");
   });
 
   it("allowlists the fixed Browser Bridge tool without weakening deny-by-default", () => {
