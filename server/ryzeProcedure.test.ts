@@ -164,7 +164,8 @@ describe("authenticated PROJECT RYZE procedures", () => {
     expect(result).toEqual({ taskId: "task_retrydemo01", mode: "demo", success: true });
     expect(dbMocks.searchMemory).toHaveBeenCalledWith(1, expect.stringContaining("wp7"));
     expect(dbMocks.addMemory).toHaveBeenCalledTimes(2);
-    expect(dbMocks.addMemory).toHaveBeenNthCalledWith(1, 1, expect.objectContaining({ kind: "wp7_method_attempt", outcome: "FAIL", content: expect.stringContaining("method=demo:retry:primary") }));
+    expect(dbMocks.addMemory).toHaveBeenNthCalledWith(1, 1, expect.objectContaining({ kind: "wp7_method_attempt", outcome: "FAIL", content: expect.stringContaining("goal=retry demo with a safe local task") }));
+    expect(dbMocks.addMemory).toHaveBeenNthCalledWith(1, 1, expect.objectContaining({ content: expect.stringContaining("method=demo:retry:primary") }));
     expect(dbMocks.addMemory).toHaveBeenNthCalledWith(2, 1, expect.objectContaining({ kind: "wp7_method_attempt", outcome: "SUCCESS", content: expect.stringContaining("method=demo:retry:fallback") }));
     expect(dbMocks.updateTask).toHaveBeenLastCalledWith(1, "task_retrydemo01", expect.objectContaining({ status: "COMPLETED", retryCount: 1 }));
     expect(dashboard.logs).toEqual(expect.arrayContaining([

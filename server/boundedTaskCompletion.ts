@@ -83,7 +83,7 @@ export async function runBoundedTaskCompletion<TResult>(input: {
       memoryType: "episodic",
       createdBy: "system_process",
       sourceRef: record.taskId,
-      content: `${WP7_LOOP_VERSION} task=${record.taskId} method=${record.attempt.methodId} outcome=${record.attempt.outcome} verification=${record.attempt.verification} reason=${boundedText(record.attempt.reason)}`,
+      content: `${WP7_LOOP_VERSION} task=${record.taskId} goal=${boundedText(record.goal, 500)} method=${record.attempt.methodId} outcome=${record.attempt.outcome} verification=${record.attempt.verification} reason=${boundedText(record.attempt.reason)}`,
       tags: ["wp7", "method-attempt", record.attempt.outcome, record.attempt.methodId],
       outcome: record.attempt.outcome === "success" ? "SUCCESS" : record.attempt.outcome === "failed" ? "FAIL" : "NEUTRAL",
     });
