@@ -101,6 +101,7 @@ import {
 import { requestSelfCapabilityInspection } from "../selfCapabilityInspection";
 import { catalogAdapterPromotionCommandSchema, parseCatalogAdapterPromotionCommand } from "../catalogAdapterPromotion";
 import { createImageProposal, createSelfModificationApproval, consumeSelfModificationApproval, executeApprovedImageProposal, getSelfModificationProposal, listSelfModificationProposals } from "../selfModification";
+import { readRyzeClock, RYZE_WAKE_INTERVAL_MS } from "../ryzeWakeLoop";
 
 const maxUploadBytes = 5 * 1024 * 1024;
 const allowedMimeTypes = new Set([
@@ -985,6 +986,7 @@ export const ryzeRouter = router({
     .input(z.object({ query: z.string().trim().max(500).optional(), limit: z.number().int().min(1).max(12).default(12) }).optional())
     .query(({ ctx, input }) => retrieveCorrectionLessons(ctx.user.id, input?.query, input?.limit)),
   memoryProviderHealth: protectedProcedure.query(() => getMemoryProviderRuntimeHealth()),
+  clock: protectedProcedure.query(() => ({ clock: readRyzeClock(), wakeIntervalMs: RYZE_WAKE_INTERVAL_MS, wakePolicy: "approved-work-only" as const })),
   identity: protectedProcedure.query(({ ctx }) => ensureRyzeIdentity(ctx.user.id)),
   identityRevisions: protectedProcedure.query(({ ctx }) => listIdentityRevisions(ctx.user.id)),
   updateIdentity: protectedProcedure

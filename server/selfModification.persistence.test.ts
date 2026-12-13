@@ -9,6 +9,7 @@ vi.stubEnv("RYZE_LOCAL_OWNER_OPEN_ID", "self-mod-owner");
 
 const db = await import("./db");
 const selfModification = await import("./selfModification");
+const wakeLoop = await import("./ryzeWakeLoop");
 
 beforeAll(async () => {
   await db.getDb();
@@ -52,6 +53,7 @@ describe("durable governed self-modification approvals", () => {
       approvalId: approval.id, proposalId: proposal!.id, proposalHash: proposal!.proposalHash,
       goal: proposal!.goal, channel: "dashboard", deliveryTarget: selfModification.IMAGE_DELIVERY_TARGET, confirmationCode: "cat-secret-2026",
     })).rejects.toThrow(/consumed/);
+    await wakeLoop.runApprovedWorkWake();
   });
 
   it("executes only the consumed approved proposal and records a generated artifact", async () => {
@@ -65,9 +67,9 @@ describe("durable governed self-modification approvals", () => {
       approvalId: approval.id, proposalId: proposal!.id, proposalHash: proposal!.proposalHash,
       goal: proposal!.goal, channel: "telegram", deliveryTarget: selfModification.IMAGE_DELIVERY_TARGET, confirmationCode: "cat-secret-2027",
     });
-    const result = await selfModification.executeApprovedImageProposal(owner!.id, proposal!.id, approval.id);
-    expect(result.mimeType).toBe("image/svg+xml");
-    expect(result.fileId).toMatch(/^file_/);
+    const wake = await wakeLoop.runApprovedWorkWake();
+    expect(wake.checked).toBe(1);
+    expect(wake.executed).toBe(1);
     expect((await selfModification.getSelfModificationProposal(owner!.id, proposal!.id))?.status).toBe("delivered");
   });
 });

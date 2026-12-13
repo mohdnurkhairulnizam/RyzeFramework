@@ -18,6 +18,7 @@ import { startFileRetentionSweeper } from "../fileRetention";
 import { initializeMemoryProviderRuntime } from "../memoryProviderRuntime";
 import { restorePreviouslyEnabledServices } from "../restoreRuntimeServices";
 import { registerWatchdogRoutes } from "../watchdogApi";
+import { startRyzeWakeLoop } from "../ryzeWakeLoop";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -77,6 +78,7 @@ async function startServer() {
   }
   await initializeMemoryProviderRuntime();
   startFileRetentionSweeper();
+  const wakeLoop = startRyzeWakeLoop();
 
   const app = express();
   const server = createServer(app);
@@ -128,7 +130,7 @@ async function startServer() {
     throw new Error(`Ryze cannot start: localhost port ${port} is already in use. Close the other program or change PORT in the protected .env file.`);
   }
 
-  server.on("close", () => { void closeDb(); });
+  server.on("close", () => { wakeLoop.stop(); void closeDb(); });
   server.listen(port, ENV.localMode ? "127.0.0.1" : undefined, () => {
     console.log(`Server running on http://${ENV.localMode ? "127.0.0.1" : "localhost"}:${port}/`);
     if (ENV.localMode) void restorePreviouslyEnabledServices();

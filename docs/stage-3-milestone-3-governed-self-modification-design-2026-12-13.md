@@ -245,3 +245,11 @@ The first bounded capability is `local-bounded-svg-v1`. It creates a real image 
 Internal evidence passed: 9 focused tests covering proposal policy, stable hashing, forbidden paths and markers, exact task binding, wrong-code rejection, one-time replay rejection, owner-scoped persistence, approved execution, and artifact delivery. `pnpm check` passed.
 
 This checkpoint is not the final Milestone 3 exit. The local SVG recipe is a provider-free first capability and has not yet exercised a real image provider or Telegram file delivery. Full isolated source snapshots, exact diff presentation, repair retries, installed-build dashboard testing, and live owner delivery remain pending.
+
+## Clock and approved-work wake checkpoint — 13 December 2026
+
+Ryze now has an application-native clock snapshot through `server/ryzeWakeLoop.ts`. It exposes the current epoch, ISO timestamp, local date, local time, timezone offset, and weekday through the protected `ryze.clock` procedure.
+
+The same module starts a five-second wake cycle with the application. Each cycle checks durable self-modification proposals and can claim only the explicit `owner_approved` state for the registered image capability. It cannot create a task, approve a task, widen a proposal, select a new provider, or execute generic pending work. A process-local guard prevents overlapping wake executions. Server shutdown stops the loop.
+
+The wake path is tested against a temporary SQLite profile. An approved image proposal was consumed, discovered by the wake worker without another prompt, executed, and marked delivered. The wake loop therefore provides unattended continuation only after the owner approval already exists. It does not constitute consciousness, independent intent, or blanket autonomy.
