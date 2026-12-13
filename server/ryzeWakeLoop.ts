@@ -4,6 +4,7 @@ import { executeApprovedImageProposal } from "./selfModification";
 import { ryzeSelfModificationProposals, ryzeTasks, users } from "../drizzle/schema";
 
 export const RYZE_WAKE_INTERVAL_MS = 5_000;
+export const RYZE_IMAGE_TASK_TIMEOUT_MS = 2 * 60 * 1_000;
 
 export type RyzeClockSnapshot = {
   epochMs: number;
@@ -98,6 +99,23 @@ export async function runApprovedWorkWake(now = new Date()): Promise<WakeResult>
       const summary = `The approved bounded image capability generated and delivered ${filename}.`;
       await addTaskLog(row.userId, row.taskId, "ryze", "success", `Wake-cycle reconciliation finalized the already-delivered artifact: ${filename}.`);
       await updateTask(row.userId, row.taskId, { status: "COMPLETED", summary, completedSteps: 2, totalSteps: 2, completedAt: new Date() });
+    }
+    const nowMs = checkedAt.epochMs;
+    const imageTasks = await db.select({ id: ryzeTasks.id, userId: ryzeTasks.userId, createdAt: ryzeTasks.createdAt })
+      .from(ryzeTasks)
+      .where(and(eq(ryzeTasks.action, "create_image"), ne(ryzeTasks.status, "COMPLETED"), ne(ryzeTasks.status, "FAILED")));
+    const proposalRows = await db.select({ taskId: ryzeSelfModificationProposals.taskId })
+      .from(ryzeSelfModificationProposals)
+      .where(eq(ryzeSelfModificationProposals.capabilityKey, "ryze_image_generation"));
+    const proposalTaskIds = new Set(proposalRows.map(row => row.taskId).filter((taskId): taskId is string => Boolean(taskId)));
+    for (const task of imageTasks) {
+      if (proposalTaskIds.has(task.id) || !task.createdAt || nowMs - task.createdAt.getTime() < RYZE_IMAGE_TASK_TIMEOUT_MS) continue;
+      await addTaskLog(task.userId, task.id, "system", "error", "Image task timed out before a governed proposal was prepared. No image work was approved or executed.");
+      await updateTask(task.userId, task.id, {
+        status: "FAILED",
+        summary: "Image request stopped safely because no governed proposal was prepared within the two-minute limit. Submit the request again if you still want to continue.",
+        completedAt: new Date(nowMs),
+      });
     }
     return { checkedAt, checked: rows.length, executed, skipped: Math.max(0, rows.length - executed - errors), errors };
   } finally {
