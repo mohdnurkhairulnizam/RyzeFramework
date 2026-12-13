@@ -81,8 +81,15 @@ function Invoke-Pnpm {
   if (-not $pnpm) {
     throw 'pnpm.cmd was not found. Install pnpm 10.18.0 with npm.cmd, open a new PowerShell window, and rerun the installer.'
   }
-  & $pnpm.Source @PnpmArgs
-  if ($LASTEXITCODE -ne 0) { throw "pnpm command failed with exit code $LASTEXITCODE." }
+  $previousNodeOptions = $env:NODE_OPTIONS
+  try {
+    $env:NODE_OPTIONS = if ([string]::IsNullOrWhiteSpace($previousNodeOptions)) { '--max-old-space-size=4096' } else { "$previousNodeOptions --max-old-space-size=4096" }
+    Write-Host 'Using a 4 GiB Node.js heap for the locked dependency/build command.'
+    & $pnpm.Source @PnpmArgs
+    if ($LASTEXITCODE -ne 0) { throw "pnpm command failed with exit code $LASTEXITCODE." }
+  } finally {
+    $env:NODE_OPTIONS = $previousNodeOptions
+  }
 }
 
 function Assert-SqlitePrebuildPolicy {
