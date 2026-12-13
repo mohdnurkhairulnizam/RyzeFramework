@@ -1,5 +1,7 @@
 # Stage 3 Milestone 3: governed self-modification workspace
 
+> **Superseded active plan notice — 14 December 2026:** This original image-slice design remains historical context and acceptance evidence. Active Stage 3 planning now uses [`stage-3-governed-opencode-self-evolution-plan-2026-12-14.md`](./stage-3-governed-opencode-self-evolution-plan-2026-12-14.md), which reuses OpenCode as the governed builder and adds durable action journaling, watchdog crash recovery, checkpoint rollback, and bounded retry. The task-specific confirmation-code wording below is superseded by the Settings-configured master approval code.
+
 Branch: `feature/stage3-governed-promotion`
 
 Date: 13 December 2026
@@ -126,7 +128,7 @@ rejected, blocked, test_failed, promotion_failed, execution_failed, delivery_fai
 
 A proposal cannot skip from `requested` to `promoted`. A failed or expired approval cannot be reused. A changed proposal hash invalidates the approval.
 
-## Owner approval from dashboard and Telegram
+## Owner approval from dashboard and Telegram — historical contract
 
 The dashboard and Telegram should create the same structured approval command. The channel is different, but the authorization rules must be identical.
 
@@ -141,9 +143,9 @@ An approval must include:
 - Expiry time.
 - One-time nonce.
 - Risk class.
-- Confirmation code verification result.
+- Master-code verification result.
 
-The confirmation code must be short-lived and single-use. It must be stored only as a protected verifier or equivalent, not as plaintext. It must never be copied into model context, task memory, logs, Telegram messages, exports, or generated code. It must not authorize a later unrelated task.
+The current implementation uses one owner-configured master approval code from Settings. It is stored only as a SHA-256 verifier and is never returned to the dashboard, copied into model context, task memory, logs, Telegram messages, exports, or generated code. The master code is not blanket authorization: every approval remains bound to the exact proposal ID, proposal hash, goal, channel, delivery target, and expiry. The earlier task-specific-code design is retained here only as historical context and must not be used for active testing.
 
 Telegram approval should only be accepted from an already authorized owner chat or owner account. A message from an unknown chat, a forwarded message, or a message that omits the exact proposal binding must fail closed.
 
@@ -162,7 +164,7 @@ Ryze: Image generation is not currently installed. I prepared proposal
       Expiry: 10 minutes
       Approval required: yes
 
-Owner: Approve proposal_123 for this cat image. Confirmation code: <entered privately>
+Owner: Approve proposal_123 for this cat image with the master code configured in Settings.
 
 Ryze: Proposal approved. Static tests passed. Checkpoint created.
       Generating one image through the registered provider recipe.
@@ -244,7 +246,7 @@ The first bounded capability is `local-bounded-svg-v1`. It creates a real image 
 
 Internal evidence passed: 9 focused tests covering proposal policy, stable hashing, forbidden paths and markers, exact task binding, wrong-code rejection, one-time replay rejection, owner-scoped persistence, approved execution, and artifact delivery. `pnpm check` passed.
 
-This checkpoint is not the final Milestone 3 exit. The local SVG recipe is a provider-free first capability and has not yet exercised a real image provider or Telegram file delivery. Full isolated source snapshots, exact diff presentation, repair retries, installed-build dashboard testing, and live owner delivery remain pending.
+This checkpoint was not the final Milestone 3 exit. At the time of this original checkpoint, the local SVG recipe was provider-free and full isolated source snapshots, exact diff presentation, repair retries, installed-build dashboard testing, and live owner delivery were pending. Later Windows/dashboard acceptance and governed Telegram image deliveries are recorded in [`current-stage-handoff.md`](./current-stage-handoff.md). The real external-provider and governed OpenCode self-evolution work remains pending.
 
 ## Clock and approved-work wake checkpoint — 13 December 2026
 
