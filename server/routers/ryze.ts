@@ -100,6 +100,7 @@ import {
 } from "../telegramBridge";
 import { requestSelfCapabilityInspection } from "../selfCapabilityInspection";
 import { catalogAdapterPromotionCommandSchema, parseCatalogAdapterPromotionCommand } from "../catalogAdapterPromotion";
+import { createImageProposal, createSelfModificationApproval, consumeSelfModificationApproval, executeApprovedImageProposal, getSelfModificationProposal, listSelfModificationProposals } from "../selfModification";
 
 const maxUploadBytes = 5 * 1024 * 1024;
 const allowedMimeTypes = new Set([
@@ -145,6 +146,15 @@ export async function runSafeDemo(
   );
   if (proposal) {
     await addTaskLog(userId, task.id, "ryze", "info", `Structured action proposal v1 accepted: ${proposal.action} (${proposal.permission}); external side effects disabled.`);
+  }
+
+  if (action === "create_image") {
+    const imageProposal = await createImageProposal(userId, task.id, { prompt: task.prompt });
+    const summary = `Image generation is not active yet. Ryze prepared proposal ${imageProposal?.id} with tested bounded image capability ${imageProposal?.proposalHash.slice(0, 16)}. Approve the exact proposal once, then Ryze will generate and save the image.`;
+    await addTaskLog(userId, task.id, "ryze", "info", "Capability gap confirmed: image generation is unavailable in the active registry.");
+    await addTaskLog(userId, task.id, "nerd", "success", `Milestone 3 proposal prepared and fixture-tested: ${imageProposal?.id}.`);
+    await updateTask(userId, task.id, { status: "IN_PROGRESS", summary, completedSteps: 1, totalSteps: 2 });
+    return { summary, success: true };
   }
 
   if (action === "blocked") {
@@ -984,4 +994,37 @@ export const ryzeRouter = router({
   createSystemMemory: protectedProcedure
     .input(z.object({ memoryType: z.enum(["episodic", "semantic", "procedural", "preference", "project"]), content: z.string().trim().min(1).max(5000), tags: z.array(z.string().trim().min(1).max(80)).max(12).default([]), sourceRef: z.string().trim().max(500).optional(), sensitivity: z.enum(["normal", "restricted"]).default("normal"), ownerConfirmed: z.literal(true) }))
     .mutation(({ ctx, input }) => createSystemMemory(ctx.user.id, input)),
+  listSelfModificationProposals: protectedProcedure
+    .query(({ ctx }) => listSelfModificationProposals(ctx.user.id)),
+  getSelfModificationProposal: protectedProcedure
+    .input(z.object({ proposalId: z.string().trim().min(1).max(100) }))
+    .query(async ({ ctx, input }) => {
+      const proposal = await getSelfModificationProposal(ctx.user.id, input.proposalId);
+      if (!proposal) throw new TRPCError({ code: "NOT_FOUND", message: "Self-modification proposal not found." });
+      return proposal;
+    }),
+  createImageCapabilityProposal: protectedProcedure
+    .input(z.object({ taskId: z.string().trim().max(100).optional(), prompt: z.string().trim().min(1).max(500), size: z.enum(["512x512", "1024x1024"]).default("512x512"), format: z.literal("svg").default("svg") }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await createImageProposal(ctx.user.id, input.taskId, input); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The image proposal could not be prepared." }); }
+    }),
+  createSelfModificationApproval: protectedProcedure
+    .input(z.object({ proposalId: z.string().trim().min(1).max(100), proposalHash: z.string().regex(/^[a-f0-9]{64}$/), channel: z.enum(["dashboard", "telegram"]), deliveryTarget: z.string().trim().min(1).max(200), confirmationCode: z.string().min(8).max(128), ttlSeconds: z.number().int().min(60).max(900).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await createSelfModificationApproval(ctx.user.id, input); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The approval request could not be created." }); }
+    }),
+  approveSelfModification: protectedProcedure
+    .input(z.object({ approvalId: z.string().trim().min(1).max(100), proposalId: z.string().trim().min(1).max(100), proposalHash: z.string().regex(/^[a-f0-9]{64}$/), goal: z.string().trim().min(1).max(1000), channel: z.enum(["dashboard", "telegram"]), deliveryTarget: z.string().trim().min(1).max(200), confirmationCode: z.string().min(8).max(128) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await consumeSelfModificationApproval(ctx.user.id, input); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The approval was rejected." }); }
+    }),
+  executeApprovedImageCapability: protectedProcedure
+    .input(z.object({ proposalId: z.string().trim().min(1).max(100), approvalId: z.string().trim().min(1).max(100), taskId: z.string().trim().max(100).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await executeApprovedImageProposal(ctx.user.id, input.proposalId, input.approvalId, input.taskId); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The approved image capability failed safely." }); }
+    }),
 });

@@ -1,4 +1,4 @@
-export type DemoAction = "remember" | "recall" | "inspect_upload" | "generate_note" | "retry_demo" | "safe_analysis" | "blocked";
+export type DemoAction = "remember" | "recall" | "inspect_upload" | "generate_note" | "create_image" | "retry_demo" | "safe_analysis" | "blocked";
 export type DemoAttempt = { attempt: number; outcome: "success" | "recoverable"; message: string };
 
 const BLOCKED_PATTERNS = [
@@ -13,6 +13,7 @@ export function determineDemoAction(prompt: string): DemoAction {
   if (/^(remember|memorize|keep in mind)\b/.test(normalized)) return "remember";
   if (/^(recall|search memory|what do you know)\b/.test(normalized)) return "recall";
   if (/\b(inspect|review|check)\b.*\b(upload|file|document)\b/.test(normalized)) return "inspect_upload";
+  if (/\b(create|generate|make|draw)\b.*\b(image|picture|photo|illustration)\b/.test(normalized)) return "create_image";
   if (/\b(generate|create|write)\b.*\b(note|briefing|summary|document)\b/.test(normalized)) return "generate_note";
   if (/\bretry demo\b/.test(normalized)) return "retry_demo";
   return "safe_analysis";

@@ -231,3 +231,17 @@ Milestone 3 is complete for the first image capability when:
 - The artifact is delivered through the exact owner-approved channel.
 - A failed promotion or execution can be blocked and rolled back.
 - No raw secret, generated arbitrary code, generic HTTP capability, or unrestricted VM control is introduced.
+
+## Implementation checkpoint — 13 December 2026
+
+The first repository slice is implemented on `feature/stage3-governed-promotion`.
+
+`server/selfModification.ts` now provides an owner-scoped image proposal with a canonical SHA-256 hash, fixed provider recipe, allowlisted SVG output, bounded prompt and size, approved workspace paths, permission declaration, attempt/time/cost limits, and stop conditions. The proposal is stored in SQLite through `ryze_self_modification_proposals`. Existing installations receive the additive table through the compatibility initializer.
+
+The same module provides a one-time approval record. Its verifier binds the exact proposal ID, proposal hash, goal, channel, delivery target, nonce, and confirmation code. The code is not stored in plaintext. Wrong task bindings, wrong codes, stale proposals, expired approvals, cross-owner approvals, wrong channels, and replayed approvals fail closed. Consuming the approval moves the proposal to `owner_approved` and execution requires that exact consumed approval.
+
+The first bounded capability is `local-bounded-svg-v1`. It creates a real image artifact without generic HTTP, generated code execution, shell access, raw credentials, or arbitrary filesystem access. The artifact is saved through the existing owner-scoped file store. Natural requests matching `create an image of ...` now create a tested proposal and leave the task waiting for the owner approval route.
+
+Internal evidence passed: 9 focused tests covering proposal policy, stable hashing, forbidden paths and markers, exact task binding, wrong-code rejection, one-time replay rejection, owner-scoped persistence, approved execution, and artifact delivery. `pnpm check` passed.
+
+This checkpoint is not the final Milestone 3 exit. The local SVG recipe is a provider-free first capability and has not yet exercised a real image provider or Telegram file delivery. Full isolated source snapshots, exact diff presentation, repair retries, installed-build dashboard testing, and live owner delivery remain pending.

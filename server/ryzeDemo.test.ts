@@ -6,6 +6,7 @@ describe("safe Ryze → Nerd demo action routing", () => {
     expect(determineDemoAction("remember that the dashboard is dark")).toBe("remember");
     expect(determineDemoAction("recall dashboard preferences")).toBe("recall");
     expect(determineDemoAction("inspect uploaded document")).toBe("inspect_upload");
+    expect(determineDemoAction("create an image of a cat")).toBe("create_image");
     expect(determineDemoAction("create a briefing note")).toBe("generate_note");
   });
 

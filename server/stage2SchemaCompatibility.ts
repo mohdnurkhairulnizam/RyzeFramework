@@ -112,6 +112,46 @@ export function ensureStage2SchemaCompatibility(sqlite: Database.Database) {
           sensitivity = 'normal',
           syncStatus = 'local'
       WHERE legacyScope IS NULL;
+
+      CREATE TABLE IF NOT EXISTS ryze_self_modification_proposals (
+        id text PRIMARY KEY NOT NULL,
+        userId integer NOT NULL,
+        taskId text,
+        ownerScope text NOT NULL,
+        goal text NOT NULL,
+        capabilityKey text NOT NULL,
+        proposalHash text NOT NULL,
+        proposal text NOT NULL,
+        status text DEFAULT 'requested' NOT NULL,
+        approvalId text,
+        checkpointId text,
+        testEvidence text,
+        artifactFileId text,
+        createdAt integer DEFAULT (unixepoch() * 1000) NOT NULL,
+        updatedAt integer DEFAULT (unixepoch() * 1000) NOT NULL,
+        FOREIGN KEY (userId) REFERENCES users(id) ON UPDATE no action ON DELETE cascade,
+        FOREIGN KEY (taskId) REFERENCES ryze_tasks(id) ON UPDATE no action ON DELETE set null
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS ryze_self_mod_owner_hash_uq ON ryze_self_modification_proposals (userId, proposalHash);
+      CREATE INDEX IF NOT EXISTS ryze_self_mod_owner_status_idx ON ryze_self_modification_proposals (userId, status, updatedAt);
+      CREATE TABLE IF NOT EXISTS ryze_self_modification_approvals (
+        id text PRIMARY KEY NOT NULL,
+        userId integer NOT NULL,
+        proposalId text NOT NULL,
+        proposalHash text NOT NULL,
+        goal text NOT NULL,
+        channel text NOT NULL,
+        deliveryTarget text NOT NULL,
+        nonce text NOT NULL,
+        codeVerifier text NOT NULL,
+        expiresAt integer NOT NULL,
+        status text DEFAULT 'pending' NOT NULL,
+        consumedAt integer,
+        createdAt integer DEFAULT (unixepoch() * 1000) NOT NULL,
+        FOREIGN KEY (userId) REFERENCES users(id) ON UPDATE no action ON DELETE cascade,
+        FOREIGN KEY (proposalId) REFERENCES ryze_self_modification_proposals(id) ON UPDATE no action ON DELETE cascade
+      );
+      CREATE INDEX IF NOT EXISTS ryze_self_mod_approval_owner_idx ON ryze_self_modification_approvals (userId, status, expiresAt);
     `);
   })();
 }

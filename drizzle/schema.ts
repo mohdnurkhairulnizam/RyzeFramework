@@ -332,6 +332,45 @@ export const ryzeFiles = sqliteTable("ryze_files", {
   createdAt: timestampMs("createdAt"),
 }, (table) => [uniqueIndex("ryze_files_telegram_origin_uq").on(table.userId, table.telegramChatId, table.telegramMessageId)]);
 
+export const ryzeSelfModificationProposals = sqliteTable("ryze_self_modification_proposals", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  taskId: text("taskId").references(() => ryzeTasks.id, { onDelete: "set null" }),
+  ownerScope: text("ownerScope").notNull(),
+  goal: text("goal").notNull(),
+  capabilityKey: text("capabilityKey").notNull(),
+  proposalHash: text("proposalHash").notNull(),
+  proposal: text("proposal").notNull(),
+  status: text("status", { enum: ["requested", "capability_gap_confirmed", "proposal_ready", "isolated", "tested", "owner_approved", "checkpointed", "promoted", "executed", "delivered", "rejected", "blocked", "test_failed", "promotion_failed", "execution_failed", "delivery_failed", "rolled_back"] }).notNull().default("requested"),
+  approvalId: text("approvalId"),
+  checkpointId: text("checkpointId"),
+  testEvidence: text("testEvidence"),
+  artifactFileId: text("artifactFileId"),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_self_mod_owner_hash_uq").on(table.userId, table.proposalHash),
+  index("ryze_self_mod_owner_status_idx").on(table.userId, table.status, table.updatedAt),
+]);
+
+export const ryzeSelfModificationApprovals = sqliteTable("ryze_self_modification_approvals", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  proposalId: text("proposalId").notNull().references(() => ryzeSelfModificationProposals.id, { onDelete: "cascade" }),
+  proposalHash: text("proposalHash").notNull(),
+  goal: text("goal").notNull(),
+  channel: text("channel", { enum: ["dashboard", "telegram"] }).notNull(),
+  deliveryTarget: text("deliveryTarget").notNull(),
+  nonce: text("nonce").notNull(),
+  codeVerifier: text("codeVerifier").notNull(),
+  expiresAt: integer("expiresAt", { mode: "timestamp_ms" }).notNull(),
+  status: text("status", { enum: ["pending", "consumed", "expired", "rejected"] }).notNull().default("pending"),
+  consumedAt: integer("consumedAt", { mode: "timestamp_ms" }),
+  createdAt: timestampMs("createdAt"),
+}, (table) => [
+  index("ryze_self_mod_approval_owner_idx").on(table.userId, table.status, table.expiresAt),
+]);
+
 export const ryzeSettings = sqliteTable("ryze_settings", {
   userId: integer("userId").primaryKey().references(() => users.id, { onDelete: "cascade" }),
   demoMode: integer("demoMode", { mode: "boolean" }).default(true).notNull(),

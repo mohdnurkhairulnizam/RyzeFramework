@@ -77,3 +77,11 @@ The owner clarified the interaction model: Ryze should request one approval for 
 ### Updated Stage 3 status
 
 The bounded Windows watchdog/lifecycle gate remains passed for its disposable synthetic scope. WP-1 registry metadata, WP-2 package/configuration boundaries, bounded provider adapters, catalog proposal preparation, complete WP-6 self-capability inspection, the WP-7 bounded task loop, and the fixed Browser Bridge Milestone 2 promotion path are implemented and owner-tested within their documented bounds. Additional providers, full controlled evolving-skill activation, broader rollback demonstration, capability-gap-to-skill flow, complete monitoring, notification, and correction-to-learning integration remain pending. Stage 3 overall remains **INCOMPLETE**.
+
+### Milestone 3 implementation checkpoint — 13 December 2026
+
+The first capability-gap-to-proposal slice is implemented. `server/selfModification.ts` and the owner-scoped tRPC procedures now prepare, inspect, approve, consume, and execute a bounded `ryze_image_generation` proposal. The proposal hash covers the complete goal, recipe, permissions, limits, paths, output, delivery target, and rollback declaration. SQLite persistence stores the proposal and one-time approval separately.
+
+The confirmation code is used only to verify the exact approval binding. The stored value is a digest that includes the proposal ID, proposal hash, goal, channel, delivery target, nonce, and code. The approval cannot be reused after consumption. Natural image requests now create a tested proposal and wait for that one approval.
+
+The initial provider-free recipe writes a bounded SVG cat image through the existing file store. It is an implementation fixture and local capability, not evidence of a live external image-provider integration. Nine focused tests passed, including durable persistence and generated-artifact delivery. The next implementation slice must add an isolated source/worktree snapshot service, exact diff reporting, bounded repair evidence, and installed-build dashboard validation. Telegram delivery and a real provider remain separate live gates.
