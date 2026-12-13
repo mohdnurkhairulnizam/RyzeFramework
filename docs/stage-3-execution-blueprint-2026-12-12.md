@@ -89,3 +89,18 @@ The initial provider-free recipe writes a bounded SVG cat image through the exis
 ### Built-in clock and approved-work wake loop — 13 December 2026
 
 `server/ryzeWakeLoop.ts` now gives Ryze a protected clock snapshot and starts a five-second application-native wake cycle with the server. The cycle checks durable work but claims only `owner_approved` self-modification image proposals. It does not treat `PENDING` as permission, create approvals, invent tasks, widen proposal scope, or execute generic queued actions. A non-overlap guard and clean shutdown path keep the worker finite and bounded. Focused tests passed for clock formatting, cadence, durable approval discovery, and unattended approved execution.
+
+
+## WP-8/WP-9 implementation checkpoint — 14 December 2026
+
+The first governed OpenCode implementation slice is now present locally on `feature/stage3-governed-promotion`. It remains uncommitted and unpushed until separately authorized.
+
+WP-8 is implemented through the governed workspace and process runner. Ryze creates an isolated workspace manifest, restricts paths and environment names, excludes credentials, launches the fixed `opencode run --format json <prompt>` command only from that workspace, bounds prompt and output size, supports cancellation, enforces profile time limits, sanitizes evidence, and cleans only the governed workspace. The inspect profile cannot execute a process.
+
+WP-9 is implemented through the durable action journal. Every governed action is journaled before execution. The journal stores owner and proposal identity, workspace, sequence, method, input and scope digests, checkpoint, retry ordinal, status, bounded evidence, result digest, and failure category. Startup recovery changes running actions to `interrupted`, inspects the exact proposal and scope, and persists a recovery decision. Signal termination, timeout, cancellation, output limits, process-start failures, and normal failures are represented as bounded outcomes.
+
+The first WP-10 recovery slice is also implemented. A `rollback_required` decision is executed only when the interrupted journal, proposal, owner scope, and checkpoint match exactly. Partial promotion states are `checkpointed`, `promoted`, `executed`, and `delivered`. Successful rollback cleans only the governed workspace and atomically changes both journal and proposal to `rolled_back`. A rollback failure leaves the action interrupted and the proposal unchanged. Automatic retry is not performed.
+
+Tests now include unexpected `SIGKILL` termination, durable failed-journal evidence, rollback completion, rollback idempotency, rollback failure, owner/checkpoint binding, scope mismatch, missing proposal handling, and retry decision persistence. Sandbox validation passed: focused governed OpenCode tests 21/21, full Vitest 74 files/359 tests, `pnpm check`, `pnpm build:local`, and `git diff --check`. The build retained the existing non-fatal large-bundle warning.
+
+The remaining WP-9 work is a typed evidence collector for diffs, test reports, build reports, artifact manifests, and watchdog incident references. Remaining WP-10 work is live-installation checkpoint restoration and bounded retry execution. WP-11 exact proposal evidence, WP-12 promotion integration, WP-13 OpenCode-backed capability execution, and WP-14 bounded repair continuation remain pending. Stage 3 is **INCOMPLETE**.

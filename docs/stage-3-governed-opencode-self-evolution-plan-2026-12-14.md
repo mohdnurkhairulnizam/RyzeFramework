@@ -4,7 +4,7 @@ Branch: `feature/stage3-governed-promotion`
 
 Date: 14 December 2026
 
-Status: **Planning only. No implementation is included in this document update.**
+Status: **Active implementation plan. WP-8 and the first WP-9/WP-10 recovery slice are implemented locally; implementation code remains uncommitted and unpushed.**
 
 ## Purpose
 
@@ -272,8 +272,8 @@ The earlier task-specific confirmation-code design is superseded by the Settings
 
 The earlier Browser Bridge dashboard acceptance remains historical evidence for the fixed public-page adapter. It must not be presented as the approval workflow for general self-evolution. General self-evolution uses the separate governed self-modification approval workspace.
 
-No implementation, Windows package, live test, or remote code push is claimed by this planning update.
+The WP-8/WP-9 implementation checkpoint is recorded in the current-stage handoff and implemented blueprint. The implementation has passed sandbox validation but has no Windows package or Windows live acceptance claim. The implementation code remains local until the owner explicitly authorizes an implementation commit or push.
 
 ## Stage 3 direction
 
-Stage 3 remains **INCOMPLETE**. The next implementation work is the governed OpenCode workspace, durable action journal, crash recovery, checkpoint/rollback coordinator, exact diff proposal, and master-code promotion path. The objective is self-evolution with bounded recovery—not unrestricted self-programming, unrestricted shell, raw credential access, automatic deployment, or unreviewed promotion.
+Stage 3 remains **INCOMPLETE**. WP-8 is implemented. The first WP-9 journal/evidence slice and the first WP-10 rollback-recovery slice are implemented locally. The next implementation work is typed evidence collection, watchdog incident linkage, live-installation checkpoint restoration, bounded retry execution, exact diff proposal generation, and master-code promotion integration. The objective is self-evolution with bounded recovery—not unrestricted self-programming, unrestricted shell, raw credential access, automatic deployment, or unreviewed promotion.
