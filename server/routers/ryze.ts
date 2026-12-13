@@ -100,7 +100,7 @@ import {
 } from "../telegramBridge";
 import { requestSelfCapabilityInspection } from "../selfCapabilityInspection";
 import { catalogAdapterPromotionCommandSchema, parseCatalogAdapterPromotionCommand } from "../catalogAdapterPromotion";
-import { createImageProposal, createSelfModificationApproval, consumeSelfModificationApproval, executeApprovedImageProposal, getSelfModificationProposal, listSelfModificationProposals } from "../selfModification";
+import { createImageProposal, createSelfModificationApproval, createSelfModificationMasterApproval, consumeSelfModificationApproval, consumeSelfModificationMasterApproval, executeApprovedImageProposal, getSelfModificationProposal, listSelfModificationProposals } from "../selfModification";
 import { readRyzeClock, RYZE_WAKE_INTERVAL_MS } from "../ryzeWakeLoop";
 
 const maxUploadBytes = 5 * 1024 * 1024;
@@ -875,6 +875,7 @@ export const ryzeRouter = router({
         ryzeModel: z.string().trim().min(2).max(120),
         nerdModel: z.string().trim().min(2).max(120),
         demoMode: z.boolean(),
+        selfModificationApprovalCode: z.string().min(8).max(128).optional(),
       })
     )
     .mutation(({ ctx, input }) => updateSafeSettings(ctx.user.id, input)),
@@ -1017,11 +1018,23 @@ export const ryzeRouter = router({
       try { return await createSelfModificationApproval(ctx.user.id, input); }
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The approval request could not be created." }); }
     }),
+  createSelfModificationMasterApproval: protectedProcedure
+    .input(z.object({ proposalId: z.string().trim().min(1).max(100), proposalHash: z.string().regex(/^[a-f0-9]{64}$/), channel: z.enum(["dashboard", "telegram"]), deliveryTarget: z.string().trim().min(1).max(200), ttlSeconds: z.number().int().min(60).max(900).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await createSelfModificationMasterApproval(ctx.user.id, input); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The master approval request could not be created." }); }
+    }),
   approveSelfModification: protectedProcedure
     .input(z.object({ approvalId: z.string().trim().min(1).max(100), proposalId: z.string().trim().min(1).max(100), proposalHash: z.string().regex(/^[a-f0-9]{64}$/), goal: z.string().trim().min(1).max(1000), channel: z.enum(["dashboard", "telegram"]), deliveryTarget: z.string().trim().min(1).max(200), confirmationCode: z.string().min(8).max(128) }))
     .mutation(async ({ ctx, input }) => {
       try { return await consumeSelfModificationApproval(ctx.user.id, input); }
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The approval was rejected." }); }
+    }),
+  approveSelfModificationWithMaster: protectedProcedure
+    .input(z.object({ approvalId: z.string().trim().min(1).max(100), proposalId: z.string().trim().min(1).max(100), proposalHash: z.string().regex(/^[a-f0-9]{64}$/), goal: z.string().trim().min(1).max(1000), channel: z.enum(["dashboard", "telegram"]), deliveryTarget: z.string().trim().min(1).max(200) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await consumeSelfModificationMasterApproval(ctx.user.id, input); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The master approval was rejected." }); }
     }),
   executeApprovedImageCapability: protectedProcedure
     .input(z.object({ proposalId: z.string().trim().min(1).max(100), approvalId: z.string().trim().min(1).max(100), taskId: z.string().trim().max(100).optional() }))

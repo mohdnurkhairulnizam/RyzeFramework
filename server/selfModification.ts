@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
-import { getDb } from "./db";
+import { getDb, getSelfModificationApprovalCodeHash } from "./db";
 import { storagePut } from "./storage";
 import { saveFileMetadata } from "./db";
 import { ryzeSelfModificationApprovals, ryzeSelfModificationProposals } from "../drizzle/schema";
@@ -137,6 +137,20 @@ export async function createSelfModificationApproval(userId: number, input: { pr
   return { id, proposalId: proposal.id, proposalHash: proposal.proposalHash, channel: input.channel, deliveryTarget: input.deliveryTarget, expiresAt };
 }
 
+export async function createSelfModificationMasterApproval(userId: number, input: { proposalId: string; proposalHash: string; channel: SelfModificationChannel; deliveryTarget: string; ttlSeconds?: number }) {
+  const masterHash = await getSelfModificationApprovalCodeHash(userId);
+  if (!masterHash) throw new Error("Configure the master approval code in Settings before approving governed work.");
+  const proposal = await getSelfModificationProposal(userId, input.proposalId);
+  if (!proposal || proposal.proposalHash !== input.proposalHash) throw new Error("Proposal is missing or stale.");
+  if (proposal.status !== "tested") throw new Error("Approval requires current passing test evidence.");
+  if (input.deliveryTarget !== proposal.proposal.deliveryTarget) throw new Error("Delivery target is outside the proposal scope.");
+  const id = `selfmod_approval_${nanoid(16)}`;
+  const expiresAt = new Date(Date.now() + Math.min(Math.max(input.ttlSeconds ?? 600, 60), 900) * 1000);
+  const db = await getDb();
+  await db.insert(ryzeSelfModificationApprovals).values({ id, userId, proposalId: proposal.id, proposalHash: proposal.proposalHash, goal: proposal.goal, channel: input.channel, deliveryTarget: input.deliveryTarget, nonce: "master", codeVerifier: `master:${masterHash}`, expiresAt });
+  return { id, proposalId: proposal.id, proposalHash: proposal.proposalHash, channel: input.channel, deliveryTarget: input.deliveryTarget, expiresAt };
+}
+
 export async function consumeSelfModificationApproval(userId: number, input: { approvalId: string; proposalId: string; proposalHash: string; goal: string; channel: SelfModificationChannel; deliveryTarget: string; confirmationCode: string }) {
   const db = await getDb();
   const [approval] = await db.select().from(ryzeSelfModificationApprovals).where(and(
@@ -148,6 +162,27 @@ export async function consumeSelfModificationApproval(userId: number, input: { a
   if (approval.proposalHash !== input.proposalHash || approval.goal !== input.goal || approval.channel !== input.channel || approval.deliveryTarget !== input.deliveryTarget) throw new Error("Approval binding does not match the requested task.");
   const expected = approvalDigest(approval.proposalId, approval.proposalHash, approval.goal, approval.channel, approval.deliveryTarget, approval.nonce, input.confirmationCode);
   if (!safeEqual(expected, approval.codeVerifier)) throw new Error("Confirmation code is invalid.");
+  const consumedAt = new Date();
+  const changed = await db.update(ryzeSelfModificationApprovals).set({ status: "consumed", consumedAt }).where(and(
+    eq(ryzeSelfModificationApprovals.id, approval.id), eq(ryzeSelfModificationApprovals.userId, userId), eq(ryzeSelfModificationApprovals.status, "pending"),
+  ));
+  if (changed.changes !== 1) throw new Error("Approval was consumed concurrently; retry with a new approval.");
+  await db.update(ryzeSelfModificationProposals).set({ status: "owner_approved", approvalId: approval.id, updatedAt: consumedAt }).where(and(
+    eq(ryzeSelfModificationProposals.id, approval.proposalId), eq(ryzeSelfModificationProposals.userId, userId), eq(ryzeSelfModificationProposals.proposalHash, approval.proposalHash),
+  ));
+  return { approvalId: approval.id, proposalId: approval.proposalId };
+}
+
+export async function consumeSelfModificationMasterApproval(userId: number, input: { approvalId: string; proposalId: string; proposalHash: string; goal: string; channel: SelfModificationChannel; deliveryTarget: string }) {
+  const db = await getDb();
+  const [approval] = await db.select().from(ryzeSelfModificationApprovals).where(and(
+    eq(ryzeSelfModificationApprovals.id, input.approvalId), eq(ryzeSelfModificationApprovals.userId, userId),
+    eq(ryzeSelfModificationApprovals.proposalId, input.proposalId), eq(ryzeSelfModificationApprovals.status, "pending"),
+  )).limit(1);
+  const masterHash = await getSelfModificationApprovalCodeHash(userId);
+  if (!approval || !masterHash) throw new Error("Master approval is missing or not configured.");
+  if (approval.expiresAt.getTime() <= Date.now()) throw new Error("Approval has expired.");
+  if (approval.codeVerifier !== `master:${masterHash}` || approval.proposalHash !== input.proposalHash || approval.goal !== input.goal || approval.channel !== input.channel || approval.deliveryTarget !== input.deliveryTarget) throw new Error("Master approval binding does not match the requested task.");
   const consumedAt = new Date();
   const changed = await db.update(ryzeSelfModificationApprovals).set({ status: "consumed", consumedAt }).where(and(
     eq(ryzeSelfModificationApprovals.id, approval.id), eq(ryzeSelfModificationApprovals.userId, userId), eq(ryzeSelfModificationApprovals.status, "pending"),

@@ -62,8 +62,16 @@ export async function getDb() {
     const migrationsFolder = path.resolve(process.cwd(), "drizzle/sqlite");
     migrateRyzeDatabase(_db, _sqlite, migrationsFolder);
     ensureStage2SchemaCompatibility(_sqlite);
+    ensureSelfModificationApprovalSchema(_sqlite);
   }
   return _db;
+}
+
+export function ensureSelfModificationApprovalSchema(sqlite: Database.Database) {
+  const columns = sqlite.pragma("table_info('ryze_settings')") as Array<{ name: string }>;
+  if (!columns.some(column => column.name === "selfModificationApprovalCodeHash")) {
+    sqlite.exec("ALTER TABLE `ryze_settings` ADD COLUMN `selfModificationApprovalCodeHash` text");
+  }
 }
 
 export function migrateRyzeDatabase(db: ReturnType<typeof drizzle>, sqlite: Database.Database, migrationsFolder: string) {
@@ -640,9 +648,30 @@ export async function getWorkerCommand(userId: number, workerId: string, command
   return rows[0] ?? null;
 }
 
-export async function updateSafeSettings(userId: number, input: { provider: string; ryzeModel: string; nerdModel: string; demoMode: boolean }) {
+function hashSelfModificationApprovalCode(code: string) {
+  return crypto.createHash("sha256").update(code, "utf8").digest("hex");
+}
+
+export async function setSelfModificationApprovalCode(userId: number, code: string) {
+  const normalized = code.trim();
+  if (!/^[\x21-\x7E]{8,128}$/.test(normalized)) throw new Error("Master approval code must be 8-128 printable characters.");
   const db = await requireDb();
   await ensureSettings(userId);
+  await db.update(ryzeSettings).set({ selfModificationApprovalCodeHash: hashSelfModificationApprovalCode(normalized), updatedAt: new Date() }).where(eq(ryzeSettings.userId, userId));
+  return { configured: true };
+}
+
+export async function getSelfModificationApprovalCodeHash(userId: number) {
+  const db = await requireDb();
+  const [row] = await db.select({ codeHash: ryzeSettings.selfModificationApprovalCodeHash }).from(ryzeSettings).where(eq(ryzeSettings.userId, userId)).limit(1);
+  return row?.codeHash ?? null;
+}
+
+export async function updateSafeSettings(userId: number, input: { provider: string; ryzeModel: string; nerdModel: string; demoMode: boolean; selfModificationApprovalCode?: string }) {
+  const db = await requireDb();
+  await ensureSettings(userId);
+  if (input.selfModificationApprovalCode !== undefined && !/^[\x21-\x7E]{8,128}$/.test(input.selfModificationApprovalCode)) throw new Error("Master approval code must be 8-128 printable characters.");
+  const codeHash = input.selfModificationApprovalCode === undefined ? undefined : hashSelfModificationApprovalCode(input.selfModificationApprovalCode.trim());
   await db.update(ryzeSettings).set({
     provider: input.provider,
     ryzeModel: input.ryzeModel,
@@ -651,6 +680,7 @@ export async function updateSafeSettings(userId: number, input: { provider: stri
     externalLlmEnabled: false,
     emailEnabled: false,
     telegramEnabled: false,
+    ...(codeHash === undefined ? {} : { selfModificationApprovalCodeHash: codeHash }),
     updatedAt: new Date(),
   }).where(eq(ryzeSettings.userId, userId));
   return ensureSettings(userId);
@@ -1522,8 +1552,10 @@ export async function getDashboard(
     db.select().from(ryzeSkills).where(eq(ryzeSkills.userId, userId)).orderBy(desc(ryzeSkills.xp)),
     listFiles(userId, retentionPolicy),
   ]);
+  const ownedSettings = requireOwnedRecord(settings, userId);
+  const { selfModificationApprovalCodeHash, ...safeSettings } = ownedSettings;
   return scopeDashboardData(userId, {
-    settings: requireOwnedRecord(settings, userId),
+    settings: { ...safeSettings, selfModificationApprovalCodeConfigured: Boolean(selfModificationApprovalCodeHash) },
     sessions,
     tasks,
     logs,

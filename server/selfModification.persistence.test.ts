@@ -72,4 +72,21 @@ describe("durable governed self-modification approvals", () => {
     expect(wake.executed).toBe(1);
     expect((await selfModification.getSelfModificationProposal(owner!.id, proposal!.id))?.status).toBe("delivered");
   });
+
+  it("uses one configured master approval code without exposing its hash", async () => {
+    const owner = await db.getUserByOpenId("self-mod-owner");
+    await db.setSelfModificationApprovalCode(owner!.id, "master-cat-code-2026");
+    expect(await db.getSelfModificationApprovalCodeHash(owner!.id)).toMatch(/^[a-f0-9]{64}$/);
+    const proposal = await selfModification.createImageProposal(owner!.id, undefined, { prompt: "a cat in a cafe" });
+    const approval = await selfModification.createSelfModificationMasterApproval(owner!.id, {
+      proposalId: proposal!.id, proposalHash: proposal!.proposalHash, channel: "dashboard",
+      deliveryTarget: selfModification.IMAGE_DELIVERY_TARGET,
+    });
+    const consumed = await selfModification.consumeSelfModificationMasterApproval(owner!.id, {
+      approvalId: approval.id, proposalId: proposal!.id, proposalHash: proposal!.proposalHash,
+      goal: proposal!.goal, channel: "dashboard", deliveryTarget: selfModification.IMAGE_DELIVERY_TARGET,
+    });
+    expect(consumed.proposalId).toBe(proposal!.id);
+    expect((await selfModification.getSelfModificationProposal(owner!.id, proposal!.id))?.status).toBe("owner_approved");
+  });
 });

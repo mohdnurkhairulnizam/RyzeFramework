@@ -380,6 +380,7 @@ export const ryzeSettings = sqliteTable("ryze_settings", {
   externalLlmEnabled: integer("externalLlmEnabled", { mode: "boolean" }).default(false).notNull(),
   emailEnabled: integer("emailEnabled", { mode: "boolean" }).default(false).notNull(),
   telegramEnabled: integer("telegramEnabled", { mode: "boolean" }).default(false).notNull(),
+  selfModificationApprovalCodeHash: text("selfModificationApprovalCodeHash"),
   updatedAt: timestampMs("updatedAt"),
 });
 

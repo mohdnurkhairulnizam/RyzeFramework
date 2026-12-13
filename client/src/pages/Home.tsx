@@ -197,6 +197,7 @@ export default function Home() {
     ryzeModel: "ryze-safe-demo",
     nerdModel: "nerd-safe-demo",
     demoMode: true,
+    selfModificationApprovalCode: "",
   });
   const uploadInput = useRef<HTMLInputElement>(null);
   const localBuild = import.meta.env.VITE_LOCAL_MODE === "true";
@@ -339,7 +340,7 @@ export default function Home() {
 
   useEffect(() => {
     if (data?.settings) {
-      setSettings({
+      setSettings(current => ({
         provider: data.settings.provider as
           | "local-demo"
           | "ollama-ready"
@@ -347,7 +348,8 @@ export default function Home() {
         ryzeModel: data.settings.ryzeModel,
         nerdModel: data.settings.nerdModel,
         demoMode: data.settings.demoMode,
-      });
+        selfModificationApprovalCode: current.selfModificationApprovalCode,
+      }));
     }
   }, [data?.settings]);
 
@@ -473,6 +475,7 @@ export default function Home() {
   const updateSettings = trpc.ryze.updateSettings.useMutation({
     onSuccess: async () => {
       await refresh();
+      setSettings(current => ({ ...current, selfModificationApprovalCode: "" }));
       toast.success(
         "Safe sandbox settings saved. External actions remain disabled."
       );
@@ -759,7 +762,7 @@ export default function Home() {
             <SettingsView
           settings={settings}
           setSettings={setSettings}
-          save={() => updateSettings.mutate(settings)}
+          save={() => updateSettings.mutate({ ...settings, selfModificationApprovalCode: settings.selfModificationApprovalCode.trim() || undefined })}
           saving={updateSettings.isPending}
           exportData={downloadExport}
           exporting={exportQuery.isFetching}
@@ -1807,17 +1810,11 @@ function BrowserBridgeAdapterCard({
 
 function SelfModificationApprovalCard() {
   const proposals = trpc.ryze.listSelfModificationProposals.useQuery(undefined, { refetchInterval: 5000 });
-  const createApproval = trpc.ryze.createSelfModificationApproval.useMutation();
-  const consumeApproval = trpc.ryze.approveSelfModification.useMutation();
-  const [codes, setCodes] = useState<Record<string, string>>({});
+  const createApproval = trpc.ryze.createSelfModificationMasterApproval.useMutation();
+  const consumeApproval = trpc.ryze.approveSelfModificationWithMaster.useMutation();
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const approve = async (proposal: any) => {
-    const confirmationCode = (codes[proposal.id] ?? "").trim();
-    if (!/^[\x21-\x7E]{8,128}$/.test(confirmationCode)) {
-      toast.error("Use a new task-specific approval code with 8-128 printable characters.");
-      return;
-    }
     setBusyId(proposal.id);
     try {
       const approval = await createApproval.mutateAsync({
@@ -1825,7 +1822,6 @@ function SelfModificationApprovalCard() {
         proposalHash: proposal.proposalHash,
         channel: "dashboard",
         deliveryTarget: proposal.proposal.deliveryTarget,
-        confirmationCode,
         ttlSeconds: 600,
       });
       await consumeApproval.mutateAsync({
@@ -1835,10 +1831,8 @@ function SelfModificationApprovalCard() {
         goal: proposal.goal,
         channel: "dashboard",
         deliveryTarget: proposal.proposal.deliveryTarget,
-        confirmationCode,
       });
       await proposals.refetch();
-      setCodes(current => ({ ...current, [proposal.id]: "" }));
       toast.success("Owner approval consumed. The five-second wake loop may now execute this bounded task.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "The governed approval was rejected.");
@@ -1854,7 +1848,7 @@ function SelfModificationApprovalCard() {
         <div className="flex items-center gap-2 text-sm font-semibold text-violet-100"><ShieldCheck className="size-4 text-violet-300" /> Governed self-modification approvals</div>
         <Badge className="border border-violet-300/20 bg-violet-300/10 text-violet-200">owner approval required</Badge>
       </div>
-      <p className="mt-3 text-xs leading-5 text-slate-400">General approval workspace for bounded capabilities such as image generation. Each approval is bound to one proposal, its exact hash, its goal, its delivery target, and one task-specific code. This is separate from the Browser Bridge adapter registry.</p>
+      <p className="mt-3 text-xs leading-5 text-slate-400">General approval workspace for bounded capabilities such as image generation. Use the single master code configured in Settings; every approval is still bound to one proposal, its exact hash, its goal, and its delivery target. This is separate from the Browser Bridge adapter registry.</p>
       <div className="mt-4 space-y-3">
         {visible.map((proposal: any) => {
           const tested = proposal.status === "tested";
@@ -1875,16 +1869,9 @@ function SelfModificationApprovalCard() {
               </div>
               {proposal.proposal?.request?.prompt ? <p className="mt-3 rounded-lg border border-white/[0.06] bg-black/10 p-2 text-[11px] text-slate-300">Request: {proposal.proposal.request.prompt}</p> : null}
               {tested ? <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                <Input
-                  value={codes[proposal.id] ?? ""}
-                  onChange={event => setCodes(current => ({ ...current, [proposal.id]: event.target.value }))}
-                  placeholder="Task-specific code (8+ characters)"
-                  type="password"
-                  className="border-white/10 bg-black/20 text-slate-100"
-                />
                 <Button onClick={() => void approve(proposal)} disabled={busyId === proposal.id} className="bg-violet-400/15 text-violet-100 hover:bg-violet-400/25">
                   {busyId === proposal.id ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldCheck className="mr-2 size-4" />}
-                  Approve this exact task
+                  Approve with master code
                 </Button>
               </div> : null}
               {!tested && !terminal ? <p className="mt-3 text-[11px] text-emerald-200">Owner approval has been consumed or this proposal is continuing through the governed wake workflow.</p> : null}
@@ -2009,12 +1996,14 @@ function SettingsView({
     ryzeModel: string;
     nerdModel: string;
     demoMode: boolean;
+    selfModificationApprovalCode: string;
   };
   setSettings: (settings: {
     provider: "local-demo" | "ollama-ready" | "external-disabled";
     ryzeModel: string;
     nerdModel: string;
     demoMode: boolean;
+    selfModificationApprovalCode: string;
   }) => void;
   save: () => void;
   saving: boolean;
@@ -2151,6 +2140,17 @@ function SettingsView({
                 className="border-white/10 bg-black/20 text-slate-100"
               />
             </label>
+            {localBuild ? <label className="space-y-2 sm:col-span-2">
+              <span className="text-xs font-semibold text-slate-300">Master governed-approval code</span>
+              <Input
+                type="password"
+                value={settings.selfModificationApprovalCode ?? ""}
+                onChange={event => setSettings({ ...settings, selfModificationApprovalCode: event.target.value })}
+                placeholder="Set once (8-128 printable characters); leave blank to keep the current code"
+                className="border-white/10 bg-black/20 text-slate-100"
+              />
+              <p className="text-[11px] leading-5 text-slate-500">Stored only as a hash. The same owner-only code authorizes governed proposals, while each approval remains bound to its exact proposal hash, goal, and delivery target.</p>
+            </label> : null}
           </div>
           <div className="mt-6 flex justify-end">
             <Button
