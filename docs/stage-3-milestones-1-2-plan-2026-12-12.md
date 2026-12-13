@@ -60,6 +60,12 @@ The initial scaffold has been completed. The owner-scoped inspection query and a
 
 Milestone 2 status: implemented and owner-live-tested on 13 December 2026. Sandbox validation passed the full 68-file/330-test suite, TypeScript check, and local build. The owner reported PASS for negative approval, negative activation, and final positive activation on the installed Windows build. The fixed Browser Bridge proposal is the only executable promotion path; additional providers and broader Stage 3 capabilities remain out of scope.
 
+## Post-Milestone 2 request -- approval-gated Browser Bridge actions
+
+The owner requested a future work package that can authorize broader Browser Bridge actions through either the dashboard or an authorized Telegram chat, using a task-specific secret confirmation code. This request is documented for planning and is not implemented by Milestone 2. The current public-page and fixed-boundary restrictions remain enforced.
+
+Before implementation, the work package must define action-specific allowlists, exact target/parameter binding, owner and channel authorization, expiring single-use confirmation, replay protection, cancellation, redacted audit evidence, and safe handling of secret verification material. Private pages, credentials, logins, purchases, financial actions, public posts, destructive actions, and irreversible actions require separate controls and cannot be authorized by a generic reusable code or blanket “owner approved” state.
+
 ## WP-6 -- Self-Capability Inspection
 
 WP-6 adds a read-only self-scan so Ryze can answer what it can currently do from its installed state rather than from a manually supplied report. The first slice is `server/selfCapabilityScan.ts`.

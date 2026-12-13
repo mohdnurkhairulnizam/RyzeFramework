@@ -58,6 +58,12 @@ The owner-live-tested Milestone 2 approval/activation path on the installed Wind
 
 The implementation requires the exact inspected proposal hash and `requestedFrom: "dashboard"` in addition to explicit owner confirmation. Persistence re-checks the expected hash immediately before approval or activation. The package and sandbox evidence are recorded in the current-stage handoff; this acceptance remains limited to the fixed Browser Bridge recipe and does not authorize generic HTTP, generated code, raw credentials, automatic promotion, or unrestricted browser automation.
 
+### Owner-requested future extension — approval-gated Browser Bridge actions
+
+The owner requested that Ryze eventually support more than bounded public-page retrieval when the owner explicitly approves the exact task through either the dashboard or an authorized Telegram chat. The requested confirmation includes a task-specific secret code. This is recorded as a proposed next work package only; no broader action capability is enabled by the current implementation.
+
+The design boundary is: no blanket or reusable approval. Each action must be represented by a structured proposal containing the authorized channel, owner identity, exact action class, target/origin, parameters, risk level, expiry, and one-time approval nonce. Dashboard and Telegram confirmations must be bound to that exact proposal, recorded as sanitized audit evidence, and rejected after use, expiry, cancellation, or any target/parameter change. Secret codes must be handled as protected verification material and must not appear in logs, task history, messages, exports, or model context. Private-page access, credential use, login, purchasing, financial activity, public posting, destructive actions, and irreversible actions require their own explicit policy gates and must not be smuggled through the public-page adapter.
+
 ### Updated Stage 3 status
 
 The bounded Windows watchdog/lifecycle gate remains passed for its disposable synthetic scope. WP-1 registry metadata, WP-2 package/configuration boundaries, bounded provider adapters, catalog proposal preparation, complete WP-6 self-capability inspection, the WP-7 bounded task loop, and the fixed Browser Bridge Milestone 2 promotion path are implemented and owner-tested within their documented bounds. Additional providers, full controlled evolving-skill activation, broader rollback demonstration, capability-gap-to-skill flow, complete monitoring, notification, and correction-to-learning integration remain pending. Stage 3 overall remains **INCOMPLETE**.
