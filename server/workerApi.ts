@@ -932,6 +932,12 @@ export function registerWorkerRoutes(app: Express) {
       return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileAnalyzed: false });
     }
 
+    if (action === "create_image") {
+      const result = await runSafeDemo(userId, { ...task, action, telegramOrigin: { chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId } });
+      const queued = await queueTextReply(userId, replyInput, `Ryze: ${result.summary}`, task.id, "governed-image-proposal");
+      return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false, governedImageProposal: true });
+    }
+
     let result: { summary: string; success: boolean; fileId?: string };
     if (fileContext || conversationContext) {
       if (!ENV.localMode || !ENV.freeLlmApiKey) {

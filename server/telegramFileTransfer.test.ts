@@ -27,6 +27,7 @@ vi.mock("./routers/ryze", async (importOriginal) => {
 });
 
 const db = await import("./db");
+const selfModification = await import("./selfModification");
 const { registerWorkerRoutes, buildGeneratedSummaryArtifact, buildGeneratedPdfArtifact, requestsGeneratedSummaryFile, requestsMemorySummary, requestsArtifactConversion, parseExplicitTimerCommand } = await import("./workerApi");
 const ryzeRouter = await import("./routers/ryze");
 const storage = await import("./storage");
@@ -122,6 +123,27 @@ describe("Telegram file transfer boundary", () => {
     expect(parseExplicitTimerCommand("/timer at 5:30pm | Follow up")).toEqual({ action: "schedule", when: { at: "5:30pm" }, prompt: "Follow up" });
     expect(parseExplicitTimerCommand("/timer list")).toEqual({ action: "list" });
     expect(parseExplicitTimerCommand("send me a random message in 10 seconds")).toBeNull();
+  });
+
+  it("routes Telegram descriptive image requests to the governed proposal path instead of OpenCode", async () => {
+    vi.mocked(ryzeRouter.runOpenCodeChat).mockClear();
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderName: "Owner",
+        text: "create a realistic cat image playing in the cat cafe with his friends",
+        messageId: "9250", isPrivate: true,
+      }),
+    });
+    const result = await response.json() as { taskId: string; governedImageProposal?: boolean };
+    expect(response.status).toBe(202);
+    expect(result.governedImageProposal).toBe(true);
+    expect(vi.mocked(ryzeRouter.runOpenCodeChat)).not.toHaveBeenCalled();
+    const task = (await db.getDashboard(ownerId)).tasks.find(item => item.id === result.taskId)!;
+    expect(task.action).toBe("create_image");
+    expect(task.summary).toContain("prepared proposal");
+    expect((await selfModification.listSelfModificationProposals(ownerId)).some(proposal => proposal?.taskId === result.taskId && proposal.status === "tested")).toBe(true);
   });
 
   it("enforces the three sub-admin roles, display names, session isolation, and recovery-code non-escalation", async () => {
