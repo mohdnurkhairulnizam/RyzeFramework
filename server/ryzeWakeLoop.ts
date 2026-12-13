@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
-import { getDb } from "./db";
+import { and, eq, ne } from "drizzle-orm";
+import { addTaskLog, getDb, updateTask } from "./db";
 import { executeApprovedImageProposal } from "./selfModification";
-import { ryzeSelfModificationProposals, users } from "../drizzle/schema";
+import { ryzeSelfModificationProposals, ryzeTasks, users } from "../drizzle/schema";
 
 export const RYZE_WAKE_INTERVAL_MS = 5_000;
 
@@ -62,11 +62,42 @@ export async function runApprovedWorkWake(now = new Date()): Promise<WakeResult>
     for (const row of rows) {
       if (!row.approvalId) { errors += 1; continue; }
       try {
-        await executeApprovedImageProposal(row.userId, row.proposalId, row.approvalId, row.taskId ?? undefined);
+        const result = await executeApprovedImageProposal(row.userId, row.proposalId, row.approvalId, row.taskId ?? undefined);
+        if (row.taskId) {
+          await addTaskLog(row.userId, row.taskId, "ryze", "success", `Approved work completed during the five-second wake cycle: ${result.summary}`);
+          await addTaskLog(row.userId, row.taskId, "nerd", "success", `Generated artifact ${result.filename} is available in the owner file store.`);
+          await updateTask(row.userId, row.taskId, {
+            status: "COMPLETED",
+            summary: `${result.summary} Artifact: ${result.filename}.`,
+            completedSteps: 2,
+            totalSteps: 2,
+            completedAt: new Date(),
+          });
+        }
         executed += 1;
-      } catch {
+      } catch (error) {
         errors += 1;
+        if (row.taskId) {
+          const message = error instanceof Error ? error.message : "Approved work failed safely during the wake cycle.";
+          await addTaskLog(row.userId, row.taskId, "system", "error", `Approved work failed during the five-second wake cycle: ${message}`);
+          await updateTask(row.userId, row.taskId, {
+            status: "FAILED",
+            summary: "Approved work stopped safely during the wake cycle. Review the activity log and retry only after correcting the reported failure.",
+            completedAt: new Date(),
+          });
+        }
       }
+    }
+    const deliveredRows = await db.select({ proposalId: ryzeSelfModificationProposals.id, userId: ryzeSelfModificationProposals.userId, taskId: ryzeSelfModificationProposals.taskId })
+      .from(ryzeSelfModificationProposals)
+      .innerJoin(ryzeTasks, eq(ryzeTasks.id, ryzeSelfModificationProposals.taskId!))
+      .where(and(eq(ryzeSelfModificationProposals.status, "delivered"), eq(ryzeSelfModificationProposals.capabilityKey, "ryze_image_generation"), ne(ryzeTasks.status, "COMPLETED")));
+    for (const row of deliveredRows) {
+      if (!row.taskId) continue;
+      const filename = `ryze-cat-${row.proposalId}.svg`;
+      const summary = `The approved bounded image capability generated and delivered ${filename}.`;
+      await addTaskLog(row.userId, row.taskId, "ryze", "success", `Wake-cycle reconciliation finalized the already-delivered artifact: ${filename}.`);
+      await updateTask(row.userId, row.taskId, { status: "COMPLETED", summary, completedSteps: 2, totalSteps: 2, completedAt: new Date() });
     }
     return { checkedAt, checked: rows.length, executed, skipped: Math.max(0, rows.length - executed - errors), errors };
   } finally {
