@@ -251,6 +251,13 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(updater).toContain("--child-concurrency=1 --network-concurrency=1");
   });
 
+  it("force-copies and verifies the source revision marker after robocopy", () => {
+    const updater = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8").replace(/\r\n/g, "\n");
+    expect(updater).toContain("Copy-Item -LiteralPath $sourceRevisionFile -Destination $installedRevisionFile -Force");
+    expect(updater).toContain("$sourceRevision -ne $installedRevision");
+    expect(updater.indexOf("Copy-Item -LiteralPath $sourceRevisionFile")).toBeGreaterThan(updater.indexOf("Assert-CriticalDeploymentFiles $InstallDirectory"));
+  });
+
   it("covers the Windows Start-Ryze.cmd to managed sidecar startup chain", () => {
     const cmd = readFileSync(path.join(repositoryRoot, "Start-Ryze.cmd"), "utf8");
     const startScript = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Start-Ryze.ps1"), "utf8");

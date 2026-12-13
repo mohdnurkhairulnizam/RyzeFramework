@@ -152,6 +152,14 @@ $robocopyExit = $LASTEXITCODE
 $robocopyOutput | ForEach-Object { Write-Host $_ }
 if ($robocopyExit -ge 8) { throw "Copying update files failed (robocopy exit $robocopyExit). Existing local data and configuration were not changed." }
 Assert-CriticalDeploymentFiles $InstallDirectory 'The installed Ryze files after update'
+$sourceRevisionFile = Join-Path $SourceDirectory 'ryze-source-revision.txt'
+$installedRevisionFile = Join-Path $InstallDirectory 'ryze-source-revision.txt'
+Copy-Item -LiteralPath $sourceRevisionFile -Destination $installedRevisionFile -Force
+$sourceRevision = (Get-Content -LiteralPath $sourceRevisionFile -Raw).Trim()
+$installedRevision = (Get-Content -LiteralPath $installedRevisionFile -Raw).Trim()
+if ([string]::IsNullOrWhiteSpace($sourceRevision) -or $sourceRevision -ne $installedRevision) {
+  throw 'The installed Ryze source revision marker could not be updated or verified.'
+}
 
 $workerTokenLine = Get-Content -LiteralPath $EnvFile | Where-Object { $_ -match '^RYZE_WORKER_TOKEN=' } | Select-Object -First 1
 if (-not $workerTokenLine -or [string]::IsNullOrWhiteSpace(($workerTokenLine -replace '^RYZE_WORKER_TOKEN=', '').Trim().Trim('"'))) {
