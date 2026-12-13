@@ -7,6 +7,8 @@ describe("safe Ryze → Nerd demo action routing", () => {
     expect(determineDemoAction("recall dashboard preferences")).toBe("recall");
     expect(determineDemoAction("inspect uploaded document")).toBe("inspect_upload");
     expect(determineDemoAction("create an image of a cat")).toBe("create_image");
+    expect(determineDemoAction("create a realistic cat image playing in the cat cafe with his friends")).toBe("create_image");
+    expect(determineDemoAction("an image showing three cats playing in a cafe")).toBe("create_image");
     expect(determineDemoAction("create a briefing note")).toBe("generate_note");
   });
 

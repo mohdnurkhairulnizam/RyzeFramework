@@ -13,10 +13,19 @@ export function determineDemoAction(prompt: string): DemoAction {
   if (/^(remember|memorize|keep in mind)\b/.test(normalized)) return "remember";
   if (/^(recall|search memory|what do you know)\b/.test(normalized)) return "recall";
   if (/\b(inspect|review|check)\b.*\b(upload|file|document)\b/.test(normalized)) return "inspect_upload";
-  if (/\b(create|generate|make|draw)\b.*\b(image|picture|photo|illustration)\b/.test(normalized)) return "create_image";
+  if (isImageGenerationRequest(normalized)) return "create_image";
   if (/\b(generate|create|write)\b.*\b(note|briefing|summary|document)\b/.test(normalized)) return "generate_note";
   if (/\bretry demo\b/.test(normalized)) return "retry_demo";
   return "safe_analysis";
+}
+
+export function isImageGenerationRequest(prompt: string): boolean {
+  const normalized = prompt.trim().toLowerCase();
+  if (!normalized) return false;
+  return (
+    /\b(create|generate|make|draw|produce)\b[\s\S]*\b(image|picture|photo|illustration|artwork)\b/.test(normalized) ||
+    /\b(image|picture|photo|illustration|artwork)\b[\s\S]*\b(of|showing|depicting|with)\b/.test(normalized)
+  );
 }
 
 export function boundedDemoAttempts(action: DemoAction, maxAttempts = 3): DemoAttempt[] {
