@@ -72,6 +72,8 @@ This does not mean granting the runtime unrestricted shell, filesystem, credenti
 
 The initial design is [`stage-3-milestone-3-governed-self-modification-design-2026-12-13.md`](./stage-3-milestone-3-governed-self-modification-design-2026-12-13.md). Its first end-to-end example is `Create an image of a cat`: detect the missing capability, prepare and test a bounded image-generation skill, obtain owner approval, checkpoint promotion, generate one image, and deliver the artifact through the approved channel.
 
+The owner clarified the interaction model: Ryze should request one approval for the complete declared task and then continue autonomously through development, testing, repair, execution, and delivery. It should not ask routine step-by-step questions. The approval must declare the allowed methods, provider recipes, output and delivery target, attempt/time/cost limits, and stop conditions. Ryze may retry or repair within that scope, but it must stop when the scope, authorization, credential, safety, or irreversible-action boundary changes.
+
 ### Updated Stage 3 status
 
 The bounded Windows watchdog/lifecycle gate remains passed for its disposable synthetic scope. WP-1 registry metadata, WP-2 package/configuration boundaries, bounded provider adapters, catalog proposal preparation, complete WP-6 self-capability inspection, the WP-7 bounded task loop, and the fixed Browser Bridge Milestone 2 promotion path are implemented and owner-tested within their documented bounds. Additional providers, full controlled evolving-skill activation, broader rollback demonstration, capability-gap-to-skill flow, complete monitoring, notification, and correction-to-learning integration remain pending. Stage 3 overall remains **INCOMPLETE**.

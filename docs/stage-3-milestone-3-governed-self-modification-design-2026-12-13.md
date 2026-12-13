@@ -16,6 +16,26 @@ If image creation is not available, Ryze should explain the gap, prepare a bound
 
 The VM remains the execution boundary. The workspace must still prevent a model, prompt, skill, or provider response from turning Ryze into an unrestricted shell, filesystem browser, credential holder, or deployment agent.
 
+## One approval, then autonomous bounded completion
+
+The owner does not want Ryze to ask for routine permission at every step. For a task such as `Create an image of a cat`, Ryze should prepare one complete task-and-capability proposal and request one approval. After that approval, Ryze should continue through the full bounded loop without asking routine follow-up questions:
+
+```text
+understand goal
+  → identify capability gap
+  → prepare proposal
+  → receive one owner approval
+  → build or update the skill
+  → test and repair bounded failures
+  → checkpoint
+  → execute the task
+  → deliver the cat image
+```
+
+The approval covers the complete declared scope. It must include the allowed development paths, provider recipes, maximum attempts, time limit, cost or quota limit, output type, delivery channel, and stop conditions. Ryze may choose among those already-approved methods and retry a useful alternative without asking again. It may not expand the scope, add an unapproved provider, access a new credential, change the delivery target, or perform a new high-risk action under the old approval.
+
+Routine failures should be handled inside the loop. Ryze can inspect the bounded failure category, try a different approved method, repair a permitted proposal, rerun the relevant checks, and continue. It must stop and report when the attempt, time, cost, or repair budget is exhausted; when every approved method has failed; when the task needs a capability outside the approval; or when a safety, authorization, credential, or irreversible-action gate is reached. It must not ask the owner the same routine question repeatedly, and it must not retry the same failed method expecting a different result.
+
 ## What Ryze should do
 
 For a request such as `Create an image of a cat`, Ryze should:
