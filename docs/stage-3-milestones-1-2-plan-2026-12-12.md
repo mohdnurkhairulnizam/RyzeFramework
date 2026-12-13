@@ -66,6 +66,12 @@ The owner requested a future work package that can authorize broader Browser Bri
 
 Before implementation, the work package must define action-specific allowlists, exact target/parameter binding, owner and channel authorization, expiring single-use confirmation, replay protection, cancellation, redacted audit evidence, and safe handling of secret verification material. Private pages, credentials, logins, purchases, financial actions, public posts, destructive actions, and irreversible actions require separate controls and cannot be authorized by a generic reusable code or blanket “owner approved” state.
 
+## Clarified direction -- governed self-modification
+
+The owner further clarified that the desired Stage 3 outcome is for Ryze to perform the same bounded self-improvement workflow used during Ryze development: inspect its implementation, prepare a proposed change, test it, show the exact diff and evidence, and apply it after explicit owner approval through the dashboard or an authorized owner channel. A build-level freeze that leaves all self-modification outside Ryze would not meet this goal.
+
+The next design must therefore move from fixed-build-only enforcement toward a governed self-modification workspace without removing the safety boundary. Required controls include isolated source snapshots, file and scope allowlists, secret separation, patch/test/build gates, owner-visible diffs, checkpoint and rollback, one-time approval tied to the exact change, audit history, and recovery when a change fails. This is a future implementation direction; the current Milestone 2 Browser Bridge path does not yet grant Ryze self-modification authority.
+
 ## WP-6 -- Self-Capability Inspection
 
 WP-6 adds a read-only self-scan so Ryze can answer what it can currently do from its installed state rather than from a manually supplied report. The first slice is `server/selfCapabilityScan.ts`.
