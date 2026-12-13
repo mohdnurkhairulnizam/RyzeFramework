@@ -241,10 +241,14 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
   it("uses a bounded explicit Node heap for Windows dependency and build commands", () => {
     for (const scriptName of ["Install-Ryze.ps1", "Update-Ryze.ps1"]) {
       const source = readFileSync(path.join(repositoryRoot, "scripts", "windows", scriptName), "utf8");
-      expect(source).toContain("--max-old-space-size=4096");
-      expect(source).toContain("Using a 4 GiB Node.js heap");
+      expect(source).toContain("--max-old-space-size=1536");
+      expect(source).toContain("bounded 1536 MiB Node.js heap");
       expect(source).toContain("$env:NODE_OPTIONS = $previousNodeOptions");
     }
+    const updater = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8");
+    expect(updater).toContain("function Test-ExistingDependencies");
+    expect(updater).toContain("skipped pnpm install and OpenCode rebuild");
+    expect(updater).toContain("--child-concurrency=1 --network-concurrency=1");
   });
 
   it("covers the Windows Start-Ryze.cmd to managed sidecar startup chain", () => {

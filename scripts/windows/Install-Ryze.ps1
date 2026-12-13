@@ -83,8 +83,8 @@ function Invoke-Pnpm {
   }
   $previousNodeOptions = $env:NODE_OPTIONS
   try {
-    $env:NODE_OPTIONS = if ([string]::IsNullOrWhiteSpace($previousNodeOptions)) { '--max-old-space-size=4096' } else { "$previousNodeOptions --max-old-space-size=4096" }
-    Write-Host 'Using a 4 GiB Node.js heap for the locked dependency/build command.'
+    $env:NODE_OPTIONS = if ([string]::IsNullOrWhiteSpace($previousNodeOptions)) { '--max-old-space-size=1536' } else { "$previousNodeOptions --max-old-space-size=1536" }
+    Write-Host 'Using a bounded 1536 MiB Node.js heap for the dependency/build command.'
     & $pnpm.Source @PnpmArgs
     if ($LASTEXITCODE -ne 0) { throw "pnpm command failed with exit code $LASTEXITCODE." }
   } finally {

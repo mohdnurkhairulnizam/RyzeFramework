@@ -169,8 +169,8 @@ function Invoke-Pnpm {
   }
   $previousNodeOptions = $env:NODE_OPTIONS
   try {
-    $env:NODE_OPTIONS = if ([string]::IsNullOrWhiteSpace($previousNodeOptions)) { '--max-old-space-size=4096' } else { "$previousNodeOptions --max-old-space-size=4096" }
-    Write-Host 'Using a 4 GiB Node.js heap for the locked dependency/build command.'
+    $env:NODE_OPTIONS = if ([string]::IsNullOrWhiteSpace($previousNodeOptions)) { '--max-old-space-size=1536' } else { "$previousNodeOptions --max-old-space-size=1536" }
+    Write-Host 'Using a bounded 1536 MiB Node.js heap for the dependency/build command.'
     & $pnpm.Source @PnpmArgs
     if ($LASTEXITCODE -ne 0) { throw "pnpm update command failed with exit code $LASTEXITCODE." }
   } finally {
@@ -189,15 +189,32 @@ function Assert-SqlitePrebuildPolicy {
   }
 }
 
+function Test-ExistingDependencies {
+  $sqliteModule = Join-Path $InstallDirectory 'node_modules\better-sqlite3'
+  $openCodeExe = Join-Path $InstallDirectory 'node_modules\@opencode\cli\bin\opencode.exe'
+  if (-not (Test-Path -LiteralPath $sqliteModule -PathType Container) -or -not (Test-Path -LiteralPath $openCodeExe -PathType Leaf)) {
+    return $false
+  }
+  Push-Location $InstallDirectory
+  try {
+    & node -e "const Database=require('better-sqlite3'); const db=new Database(':memory:'); db.close();"
+    return ($LASTEXITCODE -eq 0)
+  } finally { Pop-Location }
+}
+
 Push-Location $InstallDirectory
 try {
-  Write-Host 'Updating locked application dependencies. Internet access is required.'
-  # pnpm-workspace.yaml blocks only better-sqlite3's lifecycle build hook;
-  # other approved package setup scripts remain enabled.
   Assert-SqlitePrebuildPolicy
-  Invoke-Pnpm install --frozen-lockfile --config.node-linker=hoisted
-  Write-Host 'Preparing the OpenCode Windows sidecar.'
-  Invoke-Pnpm rebuild @opencode/cli --config.node-linker=hoisted
+  if (Test-ExistingDependencies) {
+    Write-Host 'Existing locked dependencies are complete and loadable; skipped pnpm install and OpenCode rebuild to avoid unnecessary memory use.' -ForegroundColor Green
+  } else {
+    Write-Host 'Updating locked application dependencies. Internet access is required.'
+    # pnpm-workspace.yaml blocks only better-sqlite3's lifecycle build hook;
+    # other approved package setup scripts remain enabled.
+    Invoke-Pnpm install --frozen-lockfile --config.node-linker=hoisted --child-concurrency=1 --network-concurrency=1
+    Write-Host 'Preparing the OpenCode Windows sidecar.'
+    Invoke-Pnpm rebuild @opencode/cli --config.node-linker=hoisted --child-concurrency=1 --network-concurrency=1
+  }
   Write-Host 'Checking the packaged SQLite runtime; no C++ build tools are required.'
   & node -e "const path=require.resolve('better-sqlite3'); const Database=require('better-sqlite3'); const db=new Database(':memory:'); db.close(); console.log(path);"
   if ($LASTEXITCODE -ne 0) { throw 'The installed dependency layout cannot load better-sqlite3; the local database was not opened or deleted.' }
