@@ -3,7 +3,7 @@ import type { DemoAction } from "./ryzeDemo";
 
 export const actionProposalSchema = z.object({
   version: z.literal("v1"),
-  action: z.enum(["remember", "recall", "inspect_upload", "generate_note", "retry_demo", "safe_analysis"]),
+  action: z.enum(["remember", "recall", "inspect_upload", "generate_note", "create_image", "retry_demo", "safe_analysis"]),
   permission: z.enum(["L0_READ", "L1_LOCAL_WRITE"]),
   rationale: z.string().trim().min(1).max(500),
   input: z.string().trim().min(1).max(5000),
@@ -13,7 +13,7 @@ export const actionProposalSchema = z.object({
 export type ActionProposal = z.infer<typeof actionProposalSchema>;
 
 const NARROW_ALLOWLIST = new Set<ActionProposal["action"]>([
-  "remember", "recall", "inspect_upload", "generate_note", "retry_demo", "safe_analysis",
+  "remember", "recall", "inspect_upload", "generate_note", "create_image", "retry_demo", "safe_analysis",
 ]);
 
 export function parseActionProposal(value: unknown): ActionProposal {

@@ -26,6 +26,7 @@ describe("Stage 1 hardening boundaries", () => {
 
   it("parses only the structured no-side-effect action proposal", () => {
     expect(proposalForDemoAction("generate_note", "write a note")?.permission).toBe("L1_LOCAL_WRITE");
+    expect(proposalForDemoAction("create_image", "create an image of a cat")?.action).toBe("create_image");
     expect(proposalForDemoAction("blocked", "run powershell")).toBeNull();
     expect(() => parseActionProposal({ version: "v1", action: "send_email", permission: "L1_LOCAL_WRITE", rationale: "x", input: "x", requiresExternalSideEffect: true })).toThrow();
   });
