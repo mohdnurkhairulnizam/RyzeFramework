@@ -56,7 +56,9 @@ docs/stage-3-milestones-1-2-plan-2026-12-12.md
 docs/current-stage-handoff.md  # status reconciliation entry
 ```
 
-The initial scaffold is intentionally non-operative: the client panel is not mounted and the command contract does not call persistence or external services. The next implementation commit should add the reviewed owner-scoped tRPC procedures and their integration tests before mounting the panel.
+The initial scaffold has been completed. The owner-scoped inspection query and approval/activation command contract are mounted through the live dashboard review panel. The command parser remains pure; persistence performs the authoritative owner-scope, lifecycle, recipe, rollback, and expected-hash checks.
+
+Milestone 2 status: implemented and owner-live-tested on 13 December 2026. Sandbox validation passed the full 68-file/330-test suite, TypeScript check, and local build. The owner reported PASS for negative approval, negative activation, and final positive activation on the installed Windows build. The fixed Browser Bridge proposal is the only executable promotion path; additional providers and broader Stage 3 capabilities remain out of scope.
 
 ## WP-6 -- Self-Capability Inspection
 
@@ -74,7 +76,7 @@ WP-6 acceptance target:
 - Missing folders, unavailable probes, and unhealthy services are reported honestly rather than inferred as healthy.
 - Health output is bounded and redacted; it does not become a filesystem browser or diagnostic-secret channel.
 
-WP-6 status: implemented and internally tested. The authenticated owner-scoped route is mounted in the dashboard as **My capability**, and the live registry includes the read-only `ryze_inspect_capabilities` tool. Pending acceptance is limited to the owner's live dashboard/conversation test on the installed build.
+WP-6 status: implemented and live-tested. The authenticated owner-scoped route is mounted in the dashboard as **My capability**, and the live registry includes the read-only `ryze_inspect_capabilities` tool.
 
 ## WP-7 -- Bounded Task Completion Loop
 
@@ -84,4 +86,4 @@ WP-7 must stop on success, unsafe or unauthorized action, exhausted time/attempt
 
 External, destructive, public, financial, credentialed, or irreversible actions remain separately gated even when the planning loop itself needs no approval. The marketing example may be planned and measured, but Ryze must not promise revenue or spend/send/publish without the action-specific control.
 
-WP-7 status: implemented and internally tested. `server/boundedTaskCompletion.ts` now provides a finite allowlisted-method loop with stable method identities, owner-scoped prior-attempt lookup, no-repeat skipping for previously failed methods, result verification, sanitized memory records, attempt/time limits, and explicit stop reasons. The existing `retry demo` safe task path now uses two distinct methods (primary and fallback), so it demonstrates a real alternative-method completion without repeating the same failed method. Normal risky external, destructive, public, financial, credentialed, and irreversible actions remain outside this loop and retain their separate controls. Pending acceptance is limited to the owner's live installed-build task test.
+WP-7 status: implemented and live-tested. `server/boundedTaskCompletion.ts` now provides a finite allowlisted-method loop with stable method identities, owner-scoped prior-attempt lookup, no-repeat skipping for previously failed methods, result verification, sanitized memory records, attempt/time limits, and explicit stop reasons. The existing `retry demo` safe task path now uses two distinct methods (primary and fallback), so it demonstrates a real alternative-method completion without repeating the same failed method. Normal risky external, destructive, public, financial, credentialed, and irreversible actions remain outside this loop and retain their separate controls.
