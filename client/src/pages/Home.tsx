@@ -1805,6 +1805,98 @@ function BrowserBridgeAdapterCard({
   );
 }
 
+function SelfModificationApprovalCard() {
+  const proposals = trpc.ryze.listSelfModificationProposals.useQuery(undefined, { refetchInterval: 5000 });
+  const createApproval = trpc.ryze.createSelfModificationApproval.useMutation();
+  const consumeApproval = trpc.ryze.approveSelfModification.useMutation();
+  const [codes, setCodes] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const approve = async (proposal: any) => {
+    const confirmationCode = (codes[proposal.id] ?? "").trim();
+    if (!/^[\x21-\x7E]{8,128}$/.test(confirmationCode)) {
+      toast.error("Use a new task-specific approval code with 8-128 printable characters.");
+      return;
+    }
+    setBusyId(proposal.id);
+    try {
+      const approval = await createApproval.mutateAsync({
+        proposalId: proposal.id,
+        proposalHash: proposal.proposalHash,
+        channel: "dashboard",
+        deliveryTarget: proposal.proposal.deliveryTarget,
+        confirmationCode,
+        ttlSeconds: 600,
+      });
+      await consumeApproval.mutateAsync({
+        approvalId: approval.id,
+        proposalId: proposal.id,
+        proposalHash: proposal.proposalHash,
+        goal: proposal.goal,
+        channel: "dashboard",
+        deliveryTarget: proposal.proposal.deliveryTarget,
+        confirmationCode,
+      });
+      await proposals.refetch();
+      setCodes(current => ({ ...current, [proposal.id]: "" }));
+      toast.success("Owner approval consumed. The five-second wake loop may now execute this bounded task.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The governed approval was rejected.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const visible = proposals.data ?? [];
+  return (
+    <section className="rounded-[1.5rem] border border-violet-300/15 bg-violet-300/[0.035] p-5 xl:col-span-2">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-sm font-semibold text-violet-100"><ShieldCheck className="size-4 text-violet-300" /> Governed self-modification approvals</div>
+        <Badge className="border border-violet-300/20 bg-violet-300/10 text-violet-200">owner approval required</Badge>
+      </div>
+      <p className="mt-3 text-xs leading-5 text-slate-400">General approval workspace for bounded capabilities such as image generation. Each approval is bound to one proposal, its exact hash, its goal, its delivery target, and one task-specific code. This is separate from the Browser Bridge adapter registry.</p>
+      <div className="mt-4 space-y-3">
+        {visible.map((proposal: any) => {
+          const tested = proposal.status === "tested";
+          const terminal = ["delivered", "executed", "execution_failed", "delivery_failed", "rejected", "blocked", "rolled_back"].includes(proposal.status);
+          return (
+            <div key={proposal.id} className="rounded-xl border border-white/[0.07] bg-black/10 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-slate-200">{proposal.goal}</p>
+                  <p className="mt-1 text-[11px] text-slate-500">{proposal.id} · {proposal.capabilityKey} · {proposal.status}</p>
+                </div>
+                <Badge className={tested ? "border border-amber-300/20 bg-amber-300/10 text-amber-200" : "border border-white/10 bg-white/5 text-slate-300"}>{proposal.status}</Badge>
+              </div>
+              <div className="mt-3 grid gap-2 text-[11px] text-slate-400 sm:grid-cols-2">
+                <div>Proposal hash: <code className="break-all text-violet-200">{proposal.proposalHash}</code></div>
+                <div>Delivery: <code className="text-violet-200">{proposal.proposal.deliveryTarget}</code></div>
+                <div className="sm:col-span-2">Test evidence: <code className="break-all text-slate-300">{proposal.testEvidence ?? "—"}</code></div>
+              </div>
+              {proposal.proposal?.request?.prompt ? <p className="mt-3 rounded-lg border border-white/[0.06] bg-black/10 p-2 text-[11px] text-slate-300">Request: {proposal.proposal.request.prompt}</p> : null}
+              {tested ? <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                <Input
+                  value={codes[proposal.id] ?? ""}
+                  onChange={event => setCodes(current => ({ ...current, [proposal.id]: event.target.value }))}
+                  placeholder="Task-specific code (8+ characters)"
+                  type="password"
+                  className="border-white/10 bg-black/20 text-slate-100"
+                />
+                <Button onClick={() => void approve(proposal)} disabled={busyId === proposal.id} className="bg-violet-400/15 text-violet-100 hover:bg-violet-400/25">
+                  {busyId === proposal.id ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldCheck className="mr-2 size-4" />}
+                  Approve this exact task
+                </Button>
+              </div> : null}
+              {!tested && !terminal ? <p className="mt-3 text-[11px] text-emerald-200">Owner approval has been consumed or this proposal is continuing through the governed wake workflow.</p> : null}
+            </div>
+          );
+        })}
+        {!visible.length ? <p className="text-xs text-slate-500">No governed self-modification proposals are currently recorded.</p> : null}
+      </div>
+    </section>
+  );
+}
+
 function SettingsView({
   settings,
   setSettings,
@@ -2089,6 +2181,9 @@ function SettingsView({
               exportProfiles={exportProfiles}
               importProfiles={importProfiles}
             />
+          ) : null}
+          {localBuild ? (
+            <SelfModificationApprovalCard />
           ) : null}
           {localBuild ? (
             <BrowserBridgeAdapterCard
