@@ -130,6 +130,11 @@ if ($managedConfigHash.Length -gt 0) { Set-Content -LiteralPath $OpenCodeConfigH
 
 $stdout = Join-Path $Logs 'server.log'
 $stderr = Join-Path $Logs 'server-error.log'
+# Keep the long-running Ryze server within the same bounded memory policy as
+# installation and update commands. The environment is inherited by the
+# detached server process and therefore also applies after watchdog restarts.
+$previousNodeOptions = $env:NODE_OPTIONS
+$env:NODE_OPTIONS = if ([string]::IsNullOrWhiteSpace($previousNodeOptions)) { '--max-old-space-size=1536' } else { "$previousNodeOptions --max-old-space-size=1536" }
 $process = Start-Process -FilePath (Get-Command node).Source -ArgumentList @('dist/index.js') -WorkingDirectory $InstallDirectory -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 Set-Content -Path $RyzePidFile -Value $process.Id -NoNewline
 

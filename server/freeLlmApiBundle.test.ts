@@ -260,6 +260,8 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(startScript).toContain("$sidecarManifest = Join-Path $InstallDirectory 'vendor\\freellmapi\\runtime-manifest.json'");
     expect(startScript).toContain("-File $sidecarManager -Action Start -InstallDirectory $InstallDirectory");
     expect(startScript).toContain("The managed FreeLLMAPI sidecar could not be started");
+    expect(startScript).toContain("--max-old-space-size=1536");
+    expect(startScript).toContain("The environment is inherited by the");
   });
 
   it("stops the watchdog through an identity-safe PowerShell helper", () => {
