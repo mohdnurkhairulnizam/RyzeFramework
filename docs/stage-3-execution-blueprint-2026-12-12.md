@@ -93,7 +93,7 @@ The initial provider-free recipe writes a bounded SVG cat image through the exis
 
 ## WP-8/WP-9 implementation checkpoint — 14 December 2026
 
-The first governed OpenCode implementation slice is now present locally on `feature/stage3-governed-promotion`. It remains uncommitted and unpushed until separately authorized.
+The first governed OpenCode implementation slice is implemented on `feature/stage3-governed-promotion` and is included in the authorized commit that records the adjacent OpenCode adapter compatibility fix.
 
 WP-8 is implemented through the governed workspace and process runner. Ryze creates an isolated workspace manifest, restricts paths and environment names, excludes credentials, launches the fixed `opencode run --format json <prompt>` command only from that workspace, bounds prompt and output size, supports cancellation, enforces profile time limits, sanitizes evidence, and cleans only the governed workspace. The inspect profile cannot execute a process.
 
@@ -104,3 +104,11 @@ The first WP-10 recovery slice is also implemented. A `rollback_required` decisi
 Tests now include unexpected `SIGKILL` termination, durable failed-journal evidence, rollback completion, rollback idempotency, rollback failure, owner/checkpoint binding, scope mismatch, missing proposal handling, and retry decision persistence. Sandbox validation passed: focused governed OpenCode tests 21/21, full Vitest 74 files/359 tests, `pnpm check`, `pnpm build:local`, and `git diff --check`. The build retained the existing non-fatal large-bundle warning.
 
 The remaining WP-9 work is a typed evidence collector for diffs, test reports, build reports, artifact manifests, and watchdog incident references. Remaining WP-10 work is live-installation checkpoint restoration and bounded retry execution. WP-11 exact proposal evidence, WP-12 promotion integration, WP-13 OpenCode-backed capability execution, and WP-14 bounded repair continuation remain pending. Stage 3 is **INCOMPLETE**.
+
+## FreeLLMAPI/OpenCode polling compatibility fix — 14 December 2026
+
+The owner reported that an ordinary Telegram-originated chat again reached Ryze's generic two-minute timeout. Telegram and dashboard chat share the same `runOpenCodeChat` → `sendOpenCodePrompt` adapter; Telegram is only a communication channel and does not use a separate model or governed self-evolution execution path. Repository tracing confirmed that the governed OpenCode runner, governed workspace, and self-modification activation code are not called by ordinary chat.
+
+The failure was an OpenCode API response-shape mismatch, not evidence that FreeLLMAPI necessarily exceeded two minutes. Current session message entries may be shaped as `{ info: AssistantMessage, parts: Part[] }`, while the adapter only inspected the older flat top-level metadata/content shape. Valid completed assistant replies were therefore ignored until the hard deadline. `server/openCode.ts` now normalizes both nested and legacy shapes, recognizes assistant role metadata, retains bounded tool-call continuation behavior, and preserves the two-minute safety deadline and response-size limit. `server/openCode.test.ts` adds a regression test for the current nested shape.
+
+Validation passed: focused OpenCode tests 9/9; full Vitest 76 files/369 tests; Python worker tests 23/23; `pnpm check`; `pnpm build:local`; and `git diff --check`. A fresh audited Windows live-testing source-update package was built from the validated working tree: `RyzeFramework-Windows-FreeLLMAPI-OpenCode-Polling-Fix-LiveTest-20261214.zip`, 521 files, SHA-256 `df4c88d2b09c104d826fd494b47c32067ac231637459b8116b1d68d62b672fc0`. The package audit, critical restore-file hashes, patched-source check, and runtime-data exclusion check passed. This is a source-update ZIP, not a signed MSI, and target-Windows dashboard/Telegram verification remains owner-pending. Stage 3 remains **INCOMPLETE**.

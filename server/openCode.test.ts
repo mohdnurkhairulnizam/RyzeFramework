@@ -85,6 +85,36 @@ describe("OpenCode chat adapter", () => {
     await expect(sendOpenCodePrompt("ses_1234567890", "Hello Ryze")).resolves.toBe("Hello from FreeLLMAPI.");
   });
 
+  it("accepts the current OpenCode nested info/parts message shape", async () => {
+    vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => {
+      callback();
+      return 0;
+    }) as typeof setTimeout);
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        const now = Date.now();
+        return jsonResponse({ data: [{
+          info: {
+            id: "message-assistant",
+            role: "assistant",
+            time: { created: now, completed: now },
+            finish: "stop",
+          },
+          parts: [
+            { type: "reasoning", text: "private reasoning is not shown" },
+            { type: "text", text: "Nested OpenCode reply." },
+          ],
+        }], cursor: { previous: null, next: null } });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(sendOpenCodePrompt("ses_1234567890", "Nested shape test")).resolves.toBe("Nested OpenCode reply.");
+  });
+
   it("does not expose gateway or OpenCode secrets in a failed prompt error", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ error: "private upstream error" }, 500)));
     await expect(sendOpenCodePrompt("ses_1234567890", "Hello Ryze")).rejects.toMatchObject({

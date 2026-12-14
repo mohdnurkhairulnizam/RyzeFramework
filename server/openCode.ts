@@ -3,12 +3,17 @@ import { ENV } from "./_core/env";
 type OpenCodeMessage = {
   id?: string;
   type?: string;
+  role?: string;
   time?: { created?: number; completed?: number };
   finish?: string;
   outcome?: string;
   error?: { message?: string };
   content?: Array<{ type?: string; text?: string }>;
   parts?: Array<{ type?: string; text?: string }>;
+};
+
+type OpenCodeMessageListEntry = OpenCodeMessage & {
+  info?: OpenCodeMessage;
 };
 
 export type IntegrationStatus = {
@@ -126,6 +131,17 @@ function containsToolPart(message: OpenCodeMessage) {
   return content.some((part) => typeof part.type === "string" && /^(tool|tool[-_]call|tool[-_]use|tool[-_]result)$/i.test(part.type));
 }
 
+function normalizeMessage(entry: OpenCodeMessageListEntry): OpenCodeMessage {
+  // Current OpenCode returns { info: AssistantMessage, parts: Part[] } from
+  // GET /api/session/{id}/message. Older releases returned the assistant
+  // metadata and content as one flat object. Keep accepting both forms so a
+  // server upgrade cannot turn a completed answer into a polling timeout.
+  if (entry.info && typeof entry.info === "object") {
+    return { ...entry.info, parts: entry.parts ?? entry.info.parts };
+  }
+  return entry;
+}
+
 export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(sessionId)) throw new OpenCodeError("The saved OpenCode conversation ID is invalid.");
   const encodedId = encodeURIComponent(sessionId);
@@ -139,8 +155,14 @@ export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 900));
     const result = await openCodeRequest(`/api/session/${encodedId}/message?limit=20&order=desc&type=assistant`, {}, 8_000);
-    const messages = Array.isArray(result?.data) ? result.data as OpenCodeMessage[] : [];
-    const latest = messages.find((message) => message.type === "assistant" && typeof message.time?.created === "number" && message.time.created >= startedAt);
+    const messages = Array.isArray(result?.data)
+      ? (result.data as OpenCodeMessageListEntry[]).map(normalizeMessage)
+      : [];
+    const latest = messages.find((message) =>
+      (message.type === "assistant" || message.role === "assistant") &&
+      typeof message.time?.created === "number" &&
+      message.time.created >= startedAt
+    );
     if (!latest) continue;
     if (latest.error || latest.finish === "error" || latest.outcome === "failed") {
       throw new OpenCodeError("FreeLLMAPI/OpenCode reported a model error. Check the configured gateway, model, key, and quota.");
