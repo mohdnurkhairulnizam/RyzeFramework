@@ -93,7 +93,7 @@ The initial provider-free recipe writes a bounded SVG cat image through the exis
 
 ## WP-8/WP-9 implementation checkpoint — 14 December 2026
 
-The first governed OpenCode implementation slice is implemented on `feature/stage3-governed-promotion` and is included in the authorized commit that records the adjacent OpenCode adapter compatibility fix.
+The first governed OpenCode implementation slice is implemented on `feature/stage3-governed-promotion` in commit `450469a6136c770565b4c91fda618dc55761142d`. The subsequent OpenCode adapter compatibility fix and its regression test are recorded in commit `f1d056ece56cd24f1c2bd87d4e4362845e1d1269`; both commits were authorized and pushed to the feature branch.
 
 WP-8 is implemented through the governed workspace and process runner. Ryze creates an isolated workspace manifest, restricts paths and environment names, excludes credentials, launches the fixed `opencode run --format json <prompt>` command only from that workspace, bounds prompt and output size, supports cancellation, enforces profile time limits, sanitizes evidence, and cleans only the governed workspace. The inspect profile cannot execute a process.
 
@@ -103,7 +103,7 @@ The first WP-10 recovery slice is also implemented. A `rollback_required` decisi
 
 Tests now include unexpected `SIGKILL` termination, durable failed-journal evidence, rollback completion, rollback idempotency, rollback failure, owner/checkpoint binding, scope mismatch, missing proposal handling, and retry decision persistence. Sandbox validation passed: focused governed OpenCode tests 21/21, full Vitest 74 files/359 tests, `pnpm check`, `pnpm build:local`, and `git diff --check`. The build retained the existing non-fatal large-bundle warning.
 
-The remaining WP-9 work is a typed evidence collector for diffs, test reports, build reports, artifact manifests, and watchdog incident references. Remaining WP-10 work is live-installation checkpoint restoration and bounded retry execution. WP-11 exact proposal evidence, WP-12 promotion integration, WP-13 OpenCode-backed capability execution, and WP-14 bounded repair continuation remain pending. Stage 3 is **INCOMPLETE**.
+The typed evidence collector for diffs, test reports, build reports, artifact manifests, and watchdog incident references is implemented in `server/governedEvidenceCollector.ts`. Remaining WP-9 work is broader integration of those evidence types into the governed lifecycle. Remaining WP-10 work is live-installation checkpoint restoration and bounded retry execution. WP-11 exact proposal evidence, WP-12 promotion integration, WP-13 OpenCode-backed capability execution, and WP-14 bounded repair continuation remain pending. Stage 3 is **INCOMPLETE**.
 
 ## FreeLLMAPI/OpenCode polling compatibility fix — 14 December 2026
 
