@@ -1,0 +1,157 @@
+import { spawn } from "node:child_process";
+import { ENV } from "./_core/env";
+import { createWorkspaceManifest, type WorkspaceManifest, materializeWorkspace, cleanupWorkspace, sanitizeEvidence, digestEvidence } from "./governedOpenCodeWorkspace";
+import { finishJournalAction, journalPreAction, startJournalAction, type FailureCategory } from "./governedActionJournal";
+import { collectGovernedEvidence } from "./governedEvidenceCollector";
+
+const MAX_PROMPT_BYTES = 16 * 1024;
+const MAX_ARGUMENTS = 8;
+const SAFE_ENV_NAMES = new Set(["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG", "LC_ALL"]);
+const secretLike = /(api[-_]?key|access[-_]?token|refresh[-_]?token|password|secret|credential|authorization|bearer)\s*[:=]/i;
+
+export type GovernedProcessStatus = "succeeded" | "failed" | "cancelled" | "timed_out" | "output_limit";
+export type GovernedProcessResult = {
+  status: GovernedProcessStatus;
+  exitCode: number | null;
+  signal: string | null;
+  stdout: string;
+  stderr: string;
+  outputDigest: string;
+  durationMs: number;
+  journalId: string;
+  evidenceDigest?: string;
+};
+
+export type GovernedOpenCodeRunInput = {
+  jobId: string;
+  proposalId: string;
+  ownerScope: string;
+  workspace: WorkspaceManifest;
+  prompt: string;
+  sequence?: number;
+  retryOrdinal?: number;
+  checkpointId?: string;
+  signal?: AbortSignal;
+};
+
+type ChildLike = {
+  stdout: { on(event: "data", listener: (chunk: Buffer | string) => void): unknown };
+  stderr: { on(event: "data", listener: (chunk: Buffer | string) => void): unknown };
+  once(event: "close", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
+  kill(signal?: NodeJS.Signals): boolean;
+  pid?: number;
+};
+type RunnerDeps = {
+  spawn: (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; stdio: ["ignore", "pipe", "pipe"]; windowsHide: boolean }) => ChildLike;
+  command?: string;
+};
+
+function boundedPrompt(prompt: string) {
+  const normalized = prompt.trim();
+  if (!normalized || Buffer.byteLength(normalized, "utf8") > MAX_PROMPT_BYTES) throw new Error("OpenCode prompt is empty or exceeds the governed limit.");
+  if (secretLike.test(normalized)) throw new Error("OpenCode prompt appears to contain a credential or secret.");
+  return normalized;
+}
+
+function buildArgs(prompt: string) {
+  // The runner deliberately exposes one fixed non-interactive OpenCode operation.
+  // It does not accept shell text, a cwd override, arbitrary flags, or a provider.
+  const args = ["run", "--format", "json", prompt];
+  if (args.length > MAX_ARGUMENTS) throw new Error("OpenCode argument policy rejected the request.");
+  return args;
+}
+
+function safeEnvironment(manifest: WorkspaceManifest): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const name of Array.from(SAFE_ENV_NAMES)) {
+    const value = process.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  for (const name of manifest.environment.names) {
+    if (!SAFE_ENV_NAMES.has(name)) continue;
+    const value = process.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  env.RYZE_GOVERNED_WORKSPACE = manifest.workspaceId;
+  env.RYZE_GOVERNED_PROFILE = manifest.profile;
+  env.RYZE_NETWORK_POLICY = "deny";
+  return env;
+}
+
+function appendBounded(current: string, chunk: Buffer | string, maxBytes: number) {
+  const next = current + chunk.toString();
+  if (Buffer.byteLength(next, "utf8") <= maxBytes) return { value: next, exceeded: false };
+  const clipped = Buffer.from(next, "utf8").subarray(0, maxBytes).toString("utf8");
+  return { value: `${clipped}\n[OUTPUT_LIMIT]`, exceeded: true };
+}
+
+function killChild(child: ChildLike) {
+  try { child.kill("SIGTERM"); } catch { /* process already exited */ }
+  setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* process already exited */ } }, 250).unref();
+}
+
+export async function runGovernedOpenCodeProcess(input: GovernedOpenCodeRunInput, overrides: Partial<RunnerDeps> = {}): Promise<GovernedProcessResult> {
+  const prompt = boundedPrompt(input.prompt);
+  if (input.workspace.jobId !== input.jobId || input.workspace.proposalId !== input.proposalId || input.workspace.ownerScope !== input.ownerScope) {
+    throw new Error("Workspace manifest is not bound to the governed job, proposal, or owner.");
+  }
+  if (!input.workspace.limits.allowExecute) throw new Error("The workspace profile does not permit process execution.");
+  const args = buildArgs(prompt);
+  const maxBytes = input.workspace.limits.maxBytes;
+  const maxSeconds = input.workspace.limits.maxSeconds;
+  const action = await journalPreAction({ jobId: input.jobId, proposalId: input.proposalId, ownerScope: input.ownerScope, workspaceId: input.workspace.workspaceId, sequence: input.sequence ?? input.retryOrdinal ?? 0, actionType: "opencode_process", methodKey: "opencode.run.fixed-json-v1", input: { promptDigest: digestEvidence(prompt) }, allowedScope: input.workspace.allowedPaths, checkpointId: input.checkpointId, retryOrdinal: input.retryOrdinal });
+  if (!await startJournalAction(input.ownerScope, input.jobId, action.id)) throw new Error("Governed OpenCode action could not be started.");
+
+  materializeWorkspace(input.workspace);
+  if (input.signal?.aborted) {
+    await finishJournalAction({ ownerScope: input.ownerScope, jobId: input.jobId, id: action.id, status: "failed", failureCategory: "process", evidence: { status: "cancelled-before-start" } });
+    cleanupWorkspace(input.workspace.workspaceId);
+    return { status: "cancelled", exitCode: null, signal: null, stdout: "", stderr: "", outputDigest: digestEvidence({ status: "cancelled-before-start" }), durationMs: 0, journalId: action.id };
+  }
+  const started = Date.now();
+  const command = overrides.command ?? (process.platform === "win32" ? "opencode.exe" : "opencode");
+  let child: ChildLike;
+  try {
+    child = (overrides.spawn ?? ((cmd, childArgs, options) => spawn(cmd, childArgs, options) as unknown as ChildLike))(command, args, { cwd: input.workspace.root, env: safeEnvironment(input.workspace), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  } catch (error) {
+    await finishJournalAction({ ownerScope: input.ownerScope, jobId: input.jobId, id: action.id, status: "failed", failureCategory: "process", evidence: { error: error instanceof Error ? error.message : "process start failed" } });
+    cleanupWorkspace(input.workspace.workspaceId);
+    throw error;
+  }
+  let stdout = "";
+  let stderr = "";
+  let status: GovernedProcessStatus | null = null;
+  let settled = false;
+  let timer: NodeJS.Timeout | undefined;
+
+  const finish = (next: GovernedProcessStatus) => { if (!settled) { settled = true; status = next; if (timer) clearTimeout(timer); } };
+  const abort = () => { if (!settled) { finish("cancelled"); killChild(child); } };
+  if (input.signal?.aborted) abort(); else input.signal?.addEventListener("abort", abort, { once: true });
+
+  const outputOverflow = () => { finish("output_limit"); killChild(child); };
+  child.stdout.on("data", (chunk: Buffer | string) => { const result = appendBounded(stdout, chunk, maxBytes); stdout = result.value; if (result.exceeded) outputOverflow(); });
+  child.stderr.on("data", (chunk: Buffer | string) => { const result = appendBounded(stderr, chunk, maxBytes); stderr = result.value; if (result.exceeded) outputOverflow(); });
+  timer = setTimeout(() => { finish("timed_out"); killChild(child); }, maxSeconds * 1000);
+
+  const [exitCode, signal] = await new Promise<[number | null, NodeJS.Signals | null]>(resolve => child.once("close", (code, closedSignal) => resolve([code, closedSignal])));
+  if (!status) finish(exitCode === 0 ? "succeeded" : "failed");
+  input.signal?.removeEventListener("abort", abort);
+  const resultEvidence = collectGovernedEvidence({
+    jobId: input.jobId,
+    proposalId: input.proposalId,
+    ownerScope: input.ownerScope,
+    baselineRevision: input.workspace.sourceSnapshot,
+    workspaceRevision: input.workspace.sourceSnapshot,
+    changedFiles: [],
+    sanitizedLogs: [stdout, stderr].filter(Boolean),
+  });
+  const result: GovernedProcessResult = { status: status!, exitCode, signal, stdout: sanitizeEvidence(stdout, maxBytes), stderr: sanitizeEvidence(stderr, maxBytes), outputDigest: digestEvidence({ stdout, stderr }), durationMs: Date.now() - started, journalId: action.id, evidenceDigest: resultEvidence.evidenceDigest };
+  const failureCategory: FailureCategory | undefined = result.status === "timed_out" ? "timeout" : result.status === "cancelled" ? "process" : result.status === "output_limit" ? "policy" : result.status === "failed" ? "process" : undefined;
+  await finishJournalAction({ ownerScope: input.ownerScope, jobId: input.jobId, id: action.id, status: result.status === "succeeded" ? "succeeded" : "failed", failureCategory, result: { status: result.status, exitCode, signal, outputDigest: result.outputDigest, evidenceDigest: result.evidenceDigest }, evidence: { stdout: result.stdout, stderr: result.stderr, durationMs: result.durationMs, evidenceDigest: result.evidenceDigest } });
+  cleanupWorkspace(input.workspace.workspaceId);
+  return result;
+}
+
+export function createGovernedWorkspaceForOpenCode(input: { workspaceId: string; jobId: string; proposalId: string; ownerScope: string; profile: "inspect" | "build" | "repair"; sourceSnapshot: string; allowedPaths: string[]; environmentNames?: string[] }) {
+  return createWorkspaceManifest(input);
+}

@@ -2,6 +2,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { addTaskLog, getDb, updateTask } from "./db";
 import { executeApprovedImageProposal } from "./selfModification";
 import { ryzeSelfModificationProposals, ryzeTasks, users } from "../drizzle/schema";
+import { recoverGovernedOpenCodeStartup } from "./governedOpenCodeRecovery";
 
 export const RYZE_WAKE_INTERVAL_MS = 5_000;
 export const RYZE_IMAGE_TASK_TIMEOUT_MS = 2 * 60 * 1_000;
@@ -54,12 +55,17 @@ export async function runApprovedWorkWake(now = new Date()): Promise<WakeResult>
   wakeInProgress = true;
   try {
     const db = await getDb();
+    let recoveryErrors = 0;
+    const owners = await db.select({ id: users.id }).from(users);
+    for (const owner of owners) {
+      try { await recoverGovernedOpenCodeStartup(owner.id); } catch { recoveryErrors += 1; }
+    }
     const rows = await db.select({ proposalId: ryzeSelfModificationProposals.id, approvalId: ryzeSelfModificationProposals.approvalId, userId: ryzeSelfModificationProposals.userId, taskId: ryzeSelfModificationProposals.taskId })
       .from(ryzeSelfModificationProposals)
       .innerJoin(users, eq(users.id, ryzeSelfModificationProposals.userId))
       .where(and(eq(ryzeSelfModificationProposals.status, "owner_approved"), eq(ryzeSelfModificationProposals.capabilityKey, "ryze_image_generation")));
     let executed = 0;
-    let errors = 0;
+    let errors = recoveryErrors;
     for (const row of rows) {
       if (!row.approvalId) { errors += 1; continue; }
       try {

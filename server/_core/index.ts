@@ -19,6 +19,7 @@ import { initializeMemoryProviderRuntime } from "../memoryProviderRuntime";
 import { restorePreviouslyEnabledServices } from "../restoreRuntimeServices";
 import { registerWatchdogRoutes } from "../watchdogApi";
 import { startRyzeWakeLoop } from "../ryzeWakeLoop";
+import { recoverGovernedOpenCodeStartup } from "../governedOpenCodeRecovery";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -74,7 +75,11 @@ async function startServer() {
   if (ENV.localMode) {
     assertLocalAuthConfiguration();
     await getDb();
-    await ensureLocalOwner();
+    const owner = await ensureLocalOwner();
+    const recovery = await recoverGovernedOpenCodeStartup(owner.id);
+    if (recovery.interrupted > 0 || recovery.decisions.length > 0) {
+      console.log(`Governed OpenCode startup recovery inspected ${recovery.interrupted} interrupted action(s); no automatic retry was performed.`);
+    }
   }
   await initializeMemoryProviderRuntime();
   startFileRetentionSweeper();

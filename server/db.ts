@@ -32,6 +32,7 @@ import {
   ryzeMemoryProjectionOutbox,
   ryzeSkillRegistryRevisions,
   ryzeSkillRegistryEvents,
+  ryzeGovernedActionJournal,
   type User,
   users,
 } from "../drizzle/schema";
@@ -63,6 +64,7 @@ export async function getDb() {
     migrateRyzeDatabase(_db, _sqlite, migrationsFolder);
     ensureStage2SchemaCompatibility(_sqlite);
     ensureSelfModificationApprovalSchema(_sqlite);
+    ensureGovernedActionJournalSchema(_sqlite);
   }
   return _db;
 }
@@ -72,6 +74,31 @@ export function ensureSelfModificationApprovalSchema(sqlite: Database.Database) 
   if (!columns.some(column => column.name === "selfModificationApprovalCodeHash")) {
     sqlite.exec("ALTER TABLE `ryze_settings` ADD COLUMN `selfModificationApprovalCodeHash` text");
   }
+}
+
+export function ensureGovernedActionJournalSchema(sqlite: Database.Database) {
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS ryze_governed_action_journal (
+    id TEXT PRIMARY KEY NOT NULL, jobId TEXT NOT NULL, proposalId TEXT NOT NULL,
+    ownerScope TEXT NOT NULL, workspaceId TEXT NOT NULL, sequence INTEGER NOT NULL,
+    actionType TEXT NOT NULL, methodKey TEXT NOT NULL, inputDigest TEXT NOT NULL,
+    allowedScopeDigest TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('planned','running','succeeded','failed','interrupted','rolled_back')),
+    startedAt INTEGER, finishedAt INTEGER, failureCategory TEXT, resultDigest TEXT,
+    checkpointId TEXT, retryOrdinal INTEGER NOT NULL DEFAULT 0, evidence TEXT,
+    recoveryDecision TEXT CHECK (recoveryDecision IS NULL OR recoveryDecision IN ('rollback_required','retry_allowed','new_proposal_required','no_action')),
+    recoveryAt INTEGER,
+    createdAt INTEGER NOT NULL DEFAULT (unixepoch() * 1000), UNIQUE(jobId, sequence)
+  );
+  CREATE INDEX IF NOT EXISTS ryze_governed_action_owner_idx ON ryze_governed_action_journal(ownerScope, createdAt);
+  CREATE INDEX IF NOT EXISTS ryze_governed_action_recovery_idx ON ryze_governed_action_journal(ownerScope, status, createdAt);
+  CREATE TRIGGER IF NOT EXISTS ryze_governed_action_no_delete BEFORE DELETE ON ryze_governed_action_journal BEGIN SELECT RAISE(ABORT, 'governed action journal is append-only'); END;
+  CREATE TRIGGER IF NOT EXISTS ryze_governed_action_status_guard BEFORE UPDATE OF status ON ryze_governed_action_journal
+    WHEN NOT ((OLD.status='planned' AND NEW.status IN ('running','failed','interrupted')) OR
+      (OLD.status='running' AND NEW.status IN ('succeeded','failed','interrupted')) OR
+      (OLD.status IN ('succeeded','failed','interrupted') AND NEW.status='rolled_back') OR OLD.status=NEW.status)
+    BEGIN SELECT RAISE(ABORT, 'invalid governed action journal transition'); END;`);
+  const columns = sqlite.pragma("table_info('ryze_governed_action_journal')") as Array<{ name: string }>;
+  if (!columns.some(column => column.name === "recoveryDecision")) sqlite.exec("ALTER TABLE ryze_governed_action_journal ADD COLUMN recoveryDecision TEXT");
+  if (!columns.some(column => column.name === "recoveryAt")) sqlite.exec("ALTER TABLE ryze_governed_action_journal ADD COLUMN recoveryAt INTEGER");
 }
 
 export function migrateRyzeDatabase(db: ReturnType<typeof drizzle>, sqlite: Database.Database, migrationsFolder: string) {

@@ -371,6 +371,34 @@ export const ryzeSelfModificationApprovals = sqliteTable("ryze_self_modification
   index("ryze_self_mod_approval_owner_idx").on(table.userId, table.status, table.expiresAt),
 ]);
 
+export const ryzeGovernedActionJournal = sqliteTable("ryze_governed_action_journal", {
+  id: text("id").primaryKey(),
+  jobId: text("jobId").notNull(),
+  proposalId: text("proposalId").notNull(),
+  ownerScope: text("ownerScope").notNull(),
+  workspaceId: text("workspaceId").notNull(),
+  sequence: integer("sequence").notNull(),
+  actionType: text("actionType").notNull(),
+  methodKey: text("methodKey").notNull(),
+  inputDigest: text("inputDigest").notNull(),
+  allowedScopeDigest: text("allowedScopeDigest").notNull(),
+  status: text("status", { enum: ["planned", "running", "succeeded", "failed", "interrupted", "rolled_back"] }).notNull(),
+  startedAt: integer("startedAt", { mode: "timestamp_ms" }),
+  finishedAt: integer("finishedAt", { mode: "timestamp_ms" }),
+  failureCategory: text("failureCategory"),
+  resultDigest: text("resultDigest"),
+  checkpointId: text("checkpointId"),
+  retryOrdinal: integer("retryOrdinal").notNull().default(0),
+  evidence: text("evidence"),
+  recoveryDecision: text("recoveryDecision", { enum: ["rollback_required", "retry_allowed", "new_proposal_required", "no_action"] }),
+  recoveryAt: integer("recoveryAt", { mode: "timestamp_ms" }),
+  createdAt: timestampMs("createdAt"),
+}, (table) => [
+  uniqueIndex("ryze_governed_action_job_sequence_uq").on(table.jobId, table.sequence),
+  index("ryze_governed_action_owner_idx").on(table.ownerScope, table.createdAt),
+  index("ryze_governed_action_recovery_idx").on(table.ownerScope, table.status, table.createdAt),
+]);
+
 export const ryzeSettings = sqliteTable("ryze_settings", {
   userId: integer("userId").primaryKey().references(() => users.id, { onDelete: "cascade" }),
   demoMode: integer("demoMode", { mode: "boolean" }).default(true).notNull(),

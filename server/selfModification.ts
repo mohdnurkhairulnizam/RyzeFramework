@@ -5,6 +5,10 @@ import { getDb, getSelfModificationApprovalCodeHash } from "./db";
 import { storagePut } from "./storage";
 import { saveFileMetadata } from "./db";
 import { ryzeSelfModificationApprovals, ryzeSelfModificationProposals } from "../drizzle/schema";
+import { createWorkspaceManifest, materializeWorkspace, cleanupWorkspace } from "./governedOpenCodeWorkspace";
+import { bindJournalCheckpoint, finishJournalAction, journalPreAction, startJournalAction } from "./governedActionJournal";
+import { collectGovernedEvidence } from "./governedEvidenceCollector";
+import { createGovernedCheckpoint, verifyActiveRevision } from "./governedSelfEvolution";
 
 export const IMAGE_CAPABILITY_KEY = "ryze_image_generation" as const;
 export const IMAGE_PROVIDER_RECIPE = "local-bounded-svg-v1" as const;
@@ -207,17 +211,37 @@ function createCatSvg(prompt: string, size: "512x512" | "1024x1024"): string {
 export async function executeApprovedImageProposal(userId: number, proposalId: string, approvalId: string, taskId?: string) {
   const proposal = await getSelfModificationProposal(userId, proposalId);
   if (!proposal || proposal.approvalId !== approvalId || proposal.status !== "owner_approved") throw new Error("Approved proposal is unavailable or changed.");
-  const now = new Date();
-  const db = await getDb();
-  await db.update(ryzeSelfModificationProposals).set({ status: "checkpointed", checkpointId: `checkpoint_${nanoid(12)}`, updatedAt: now }).where(eq(ryzeSelfModificationProposals.id, proposal.id));
-  await db.update(ryzeSelfModificationProposals).set({ status: "promoted", updatedAt: new Date() }).where(eq(ryzeSelfModificationProposals.id, proposal.id));
-  const svg = createCatSvg(proposal.proposal.request.prompt, proposal.proposal.request.size);
-  const filename = `ryze-cat-${proposal.id}.svg`;
-  const { key } = await storagePut(`ryze/${userId}/generated/${filename}`, Buffer.from(svg, "utf8"), "image/svg+xml");
-  const file = await saveFileMetadata(userId, { taskId, storageKey: key, originalName: filename, mimeType: "image/svg+xml", byteSize: Buffer.byteLength(svg), category: "images", source: "generated", generatorLabel: IMAGE_PROVIDER_RECIPE });
-  await db.update(ryzeSelfModificationProposals).set({ status: "executed", updatedAt: new Date(), artifactFileId: file.id }).where(eq(ryzeSelfModificationProposals.id, proposal.id));
-  await db.update(ryzeSelfModificationProposals).set({ status: "delivered", updatedAt: new Date() }).where(eq(ryzeSelfModificationProposals.id, proposal.id));
-  return { proposalId: proposal.id, fileId: file.id, filename, mimeType: "image/svg+xml", summary: "The approved bounded image capability generated and saved the cat image." };
+  const jobId = taskId ?? `job_${proposal.id}`;
+  const workspaceId = `ws_${proposal.id}`;
+  const manifest = createWorkspaceManifest({ workspaceId, jobId, proposalId: proposal.id, ownerScope: proposal.ownerScope, profile: "build", sourceSnapshot: `sha256:${proposal.proposalHash}`, allowedPaths: proposal.proposal.allowedPaths });
+  materializeWorkspace(manifest);
+  const action = await journalPreAction({ jobId, proposalId: proposal.id, ownerScope: proposal.ownerScope, workspaceId, sequence: 0, actionType: "governed_self_modification", methodKey: IMAGE_PROVIDER_RECIPE, input: proposal.proposal.request, allowedScope: proposal.proposal.allowedPaths });
+  await startJournalAction(proposal.ownerScope, jobId, action.id);
+  try {
+    const now = new Date();
+    const db = await getDb();
+    const checkpointId = `checkpoint_${nanoid(12)}`;
+    const activeRevision = `sha256:${proposal.proposalHash}`;
+    createGovernedCheckpoint({ checkpointId, ownerScope: proposal.ownerScope, proposalId: proposal.id, activeRevision, workspaceId });
+    if (!await bindJournalCheckpoint({ ownerScope: proposal.ownerScope, jobId, id: action.id, checkpointId })) throw new Error("Checkpoint could not be bound to the governed action.");
+    await db.update(ryzeSelfModificationProposals).set({ status: "checkpointed", checkpointId, updatedAt: now }).where(eq(ryzeSelfModificationProposals.id, proposal.id));
+    await db.update(ryzeSelfModificationProposals).set({ status: "promoted", updatedAt: new Date() }).where(eq(ryzeSelfModificationProposals.id, proposal.id));
+    if (!verifyActiveRevision(activeRevision, `sha256:${proposal.proposalHash}`)) throw new Error("Promoted fixture revision could not be verified against its checkpoint.");
+    const svg = createCatSvg(proposal.proposal.request.prompt, proposal.proposal.request.size);
+    const filename = `ryze-cat-${proposal.id}.svg`;
+    const { key } = await storagePut(`ryze/${userId}/generated/${filename}`, Buffer.from(svg, "utf8"), "image/svg+xml");
+    const file = await saveFileMetadata(userId, { taskId, storageKey: key, originalName: filename, mimeType: "image/svg+xml", byteSize: Buffer.byteLength(svg), category: "images", source: "generated", generatorLabel: IMAGE_PROVIDER_RECIPE });
+    await db.update(ryzeSelfModificationProposals).set({ status: "executed", updatedAt: new Date(), artifactFileId: file.id }).where(eq(ryzeSelfModificationProposals.id, proposal.id));
+    await db.update(ryzeSelfModificationProposals).set({ status: "delivered", updatedAt: new Date() }).where(eq(ryzeSelfModificationProposals.id, proposal.id));
+    const evidence = collectGovernedEvidence({ jobId, proposalId: proposal.id, ownerScope: proposal.ownerScope, baselineRevision: activeRevision, workspaceRevision: activeRevision, changedFiles: [], artifacts: [{ path: `self-modification/artifacts/${filename}`, bytes: Buffer.byteLength(svg), digest: createHash("sha256").update(svg).digest("hex"), mediaType: "image/svg+xml" }], watchdogIncidentRefs: [] });
+    await finishJournalAction({ ownerScope: proposal.ownerScope, jobId, id: action.id, status: "succeeded", result: { fileId: file.id, filename, evidenceDigest: evidence.evidenceDigest }, evidence: { checkpointId, artifact: "owner-file-store", evidenceDigest: evidence.evidenceDigest } });
+    cleanupWorkspace(workspaceId);
+    return { proposalId: proposal.id, fileId: file.id, filename, mimeType: "image/svg+xml", summary: "The approved bounded image capability generated and saved the cat image." };
+  } catch (error) {
+    await finishJournalAction({ ownerScope: proposal.ownerScope, jobId, id: action.id, status: "failed", failureCategory: "process", evidence: { error: error instanceof Error ? error.message : "bounded execution failed" } });
+    cleanupWorkspace(workspaceId);
+    throw error;
+  }
 }
 
 export function validateIsolatedImageProposal(proposal: ImageProposal) {

@@ -115,6 +115,22 @@ async function readWorkerEnvironment() {
   }));
   return values;
 }
+async function stopDetachedTelegramWorkers() {
+  if (process.platform !== "win32") return;
+  const entry = workerEntryPath().replace(/'/g, "''");
+  const script = [
+    `$entry = '${entry}'`,
+    "$targets = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {",
+    "  $_.Name -match '^pythonw?\\.exe$' -and $_.CommandLine -and $_.CommandLine.IndexOf($entry, [StringComparison]::OrdinalIgnoreCase) -ge 0",
+    "})",
+    "foreach ($target in $targets) { Stop-Process -Id ([int]$target.ProcessId) -Force -ErrorAction Stop }",
+  ].join("; ");
+  try {
+    await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], { windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 });
+  } catch {
+    throw new Error("Ryze could not stop the previous Telegram worker. Stop Ryze, then retry Telegram account preparation.");
+  }
+}
 export async function clearStaleSessionLock(sessionPath: string) {
   const lockPath = `${sessionPath}.lock`;
   try {
@@ -135,6 +151,26 @@ export async function clearStaleSessionLock(sessionPath: string) {
     if (error instanceof Error && error.message.includes("owns this session")) throw error;
     // A missing lock is the normal case.
   }
+}
+export async function resetTelegramSession(sessionPath: string) {
+  await clearStaleSessionLock(sessionPath);
+  const artifacts = new Set([
+    sessionPath,
+    `${sessionPath}.session`,
+    `${sessionPath}-journal`,
+    `${sessionPath}.session-journal`,
+    `${sessionPath}.session-wal`,
+    `${sessionPath}.session-shm`,
+    `${sessionPath}-wal`,
+    `${sessionPath}-shm`,
+    `${sessionPath}.lock`,
+  ]);
+  await Promise.all(Array.from(artifacts).map(filePath => rm(filePath, { force: true })));
+}
+function telegramSetupChanged(previous: Map<string, string>, input: TelegramSetup) {
+  return previous.get("TELEGRAM_API_ID") !== input.apiId.trim()
+    || previous.get("TELEGRAM_API_HASH") !== input.apiHash.trim()
+    || previous.get("TELEGRAM_PHONE") !== input.phone.trim();
 }
 function attachProcess(child: ChildProcessWithoutNullStreams, mode: "login" | "run") {
   state.process = child;
@@ -170,10 +206,22 @@ export async function getTelegramBridgeStatus(): Promise<BridgeStatus> {
 }
 
 export async function configureTelegramBridge(input: TelegramSetup) {
+  validateSetup(input);
   await setRuntimeServiceDesiredState("telegramWorker", false);
+  let previous: Map<string, string> | null = null;
+  try { previous = await readWorkerEnvironment(); } catch { /* First-time setup has no previous environment. */ }
+  const replacingAccount = Boolean(previous && telegramSetupChanged(previous, input));
+  if (replacingAccount) {
+    if (state.process) await stopTelegramWorker();
+    await stopDetachedTelegramWorkers();
+    const oldSession = previous?.get("TELEGRAM_SESSION_PATH");
+    if (oldSession) await resetTelegramSession(oldSession);
+  }
   const result = await writeWorkerEnvironment(input);
   await ensurePythonEnvironment();
-  setStatus("ready", "Telegram worker is configured. Start login from this dashboard.", { configured: true, workerId: result.workerId, phoneMasked: result.phoneMasked });
+  setStatus("ready", replacingAccount
+    ? "Telegram account details replaced. The previous local session was removed; start a new login."
+    : "Telegram worker is configured. Start login from this dashboard.", { configured: true, workerId: result.workerId, phoneMasked: result.phoneMasked });
   return getTelegramBridgeStatus();
 }
 export async function startTelegramLogin() {
@@ -233,11 +281,7 @@ export async function removeTelegramBridgeSession() {
   try {
     const values = await readWorkerEnvironment();
     const session = values.get("TELEGRAM_SESSION_PATH");
-    if (session) {
-      await rm(session, { force: true });
-      await rm(`${session}-journal`, { force: true });
-      await rm(`${session}.lock`, { force: true });
-    }
+    if (session) await resetTelegramSession(session);
   } catch {
     // A missing worker environment/session is already a disconnected state.
   }

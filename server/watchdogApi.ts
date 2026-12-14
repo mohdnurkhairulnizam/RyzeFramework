@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getTelegramControl, getUserByOpenId, getWorkerForUser, queueWorkerCommand, recordRecoveryIncident } from "./db";
 import { ENV } from "./_core/env";
 import { ownerAuthorization } from "./ownerAuthorization";
+import { listActionJournal, recordWatchdogIncidentReference } from "./governedActionJournal";
 
 const incidentSchema = z.object({
   incidentId: z.string().regex(/^[a-f0-9-]{16,64}$/i),
@@ -67,6 +68,13 @@ export function registerWatchdogRoutes(app: Express) {
         notificationStatus: !wantsNotice ? "not_applicable" : canNotify ? "queued" : target ? "worker_unavailable" : "not_configured",
       });
       if (!row) return res.json({ accepted: true, duplicate: true, notified: false });
+      try {
+        const latest = (await listActionJournal(`owner:${userId}`)).at(-1);
+        if (latest && ["planned", "running", "interrupted"].includes(latest.status)) await recordWatchdogIncidentReference({ ownerScope: `owner:${userId}`, id: latest.id, incidentId: input.diagnostic_ref });
+      } catch {
+        // Incident persistence and owner notification remain authoritative even if
+        // the optional governed-action linkage is unavailable during recovery.
+      }
       if (canNotify && target) {
         const text = `Ryze watchdog: ${input.service} recovery state is ${input.state.replaceAll("_", " ")}. Attempt ${input.attempt}/3. Check the dashboard incident panel.`;
         const contentHash = crypto.createHash("sha256").update(text).digest("hex");

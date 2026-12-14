@@ -1,0 +1,98 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { ENV } from "./_core/env";
+
+export const WORKSPACE_PROFILES = {
+  inspect: { allowWrite: false, allowExecute: false, allowNetwork: false, maxSeconds: 30, maxBytes: 64 * 1024 },
+  build: { allowWrite: true, allowExecute: true, allowNetwork: false, maxSeconds: 120, maxBytes: 256 * 1024 },
+  repair: { allowWrite: true, allowExecute: true, allowNetwork: false, maxSeconds: 180, maxBytes: 256 * 1024 },
+} as const;
+
+export type WorkspaceProfile = keyof typeof WORKSPACE_PROFILES;
+export type WorkspaceManifest = {
+  workspaceId: string;
+  jobId: string;
+  proposalId: string;
+  ownerScope: string;
+  profile: WorkspaceProfile;
+  root: string;
+  sourceSnapshot: string;
+  allowedPaths: string[];
+  deniedPaths: string[];
+  limits: typeof WORKSPACE_PROFILES[WorkspaceProfile];
+  environment: { names: string[]; valuesOmitted: true };
+  createdAt: string;
+};
+
+const idPattern = /^[A-Za-z0-9_-]{8,100}$/;
+const relativePathPattern = /^(?![A-Za-z]:)(?![\\/])(?!.*(?:^|[\\/])\.\.(?:[\\/]|$))[A-Za-z0-9._/-]{1,240}$/;
+const forbiddenNames = new Set([".env", ".git", "node_modules", "secrets", "credentials", "data", "files"]);
+
+export function assertWorkspaceId(value: string, label = "workspace identifier") {
+  if (!idPattern.test(value)) throw new Error(`Invalid ${label}.`);
+  return value;
+}
+
+export function validateWorkspaceRelativePath(value: string) {
+  const normalized = value.replaceAll("\\", "/");
+  if (!relativePathPattern.test(normalized)) throw new Error("Workspace path is absolute, traverses a parent, or contains invalid characters.");
+  if (normalized.split("/").some(segment => forbiddenNames.has(segment.toLowerCase()))) {
+    throw new Error("Workspace path targets a protected directory.");
+  }
+  return normalized;
+}
+
+export function workspaceRoot(workspaceId: string) {
+  assertWorkspaceId(workspaceId);
+  return path.resolve(ENV.localDataDir, "governed-workspaces", workspaceId);
+}
+
+export function createWorkspaceManifest(input: {
+  workspaceId: string; jobId: string; proposalId: string; ownerScope: string;
+  profile: WorkspaceProfile; sourceSnapshot: string; allowedPaths: string[];
+  environmentNames?: string[];
+}): WorkspaceManifest {
+  assertWorkspaceId(input.workspaceId);
+  assertWorkspaceId(input.jobId, "job identifier");
+  assertWorkspaceId(input.proposalId, "proposal identifier");
+  if (!/^owner:[0-9]+$/.test(input.ownerScope)) throw new Error("Invalid owner scope.");
+  const profile = WORKSPACE_PROFILES[input.profile];
+  if (!profile) throw new Error("Unknown workspace profile.");
+  const allowedPaths = Array.from(new Set(input.allowedPaths.map(validateWorkspaceRelativePath))).sort();
+  if (!allowedPaths.length) throw new Error("At least one bounded workspace path is required.");
+  const environment = Array.from(new Set(input.environmentNames ?? [])).filter(name => /^[A-Z][A-Z0-9_]{0,63}$/.test(name)).sort();
+  return {
+    workspaceId: input.workspaceId, jobId: input.jobId, proposalId: input.proposalId, ownerScope: input.ownerScope,
+    profile: input.profile, root: workspaceRoot(input.workspaceId), sourceSnapshot: input.sourceSnapshot,
+    allowedPaths, deniedPaths: [".env", ".git", "node_modules", "secrets", "credentials", "data", "files"],
+    limits: profile, environment: { names: environment, valuesOmitted: true }, createdAt: new Date().toISOString(),
+  };
+}
+
+export function materializeWorkspace(manifest: WorkspaceManifest) {
+  const root = workspaceRoot(manifest.workspaceId);
+  if (path.resolve(manifest.root) !== root) throw new Error("Workspace manifest root does not match the governed workspace root.");
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const manifestPath = path.join(root, "workspace-manifest.json");
+  fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, root }, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  return { root, manifestPath };
+}
+
+export function cleanupWorkspace(workspaceId: string) {
+  const root = workspaceRoot(workspaceId);
+  if (root === path.parse(root).root || !root.includes(`${path.sep}governed-workspaces${path.sep}`)) throw new Error("Refusing unsafe workspace cleanup.");
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
+const secretPattern = /((?:authorization|api[-_]?key|access[-_]?token|refresh[-_]?token|password|secret|credential|confirmation(code)?)\s*[:=]\s*(?:bearer\s+)?|bearer\s+)[^\s,;]+/gi;
+export function sanitizeEvidence(value: unknown, maxBytes = 256 * 1024): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
+  const redacted = text.replace(secretPattern, "$1=[REDACTED]").replace(/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/g, "[REDACTED_KEY]");
+  const bounded = Buffer.byteLength(redacted, "utf8") > maxBytes ? `${redacted.slice(0, Math.max(0, maxBytes - 24))}\n[TRUNCATED]` : redacted;
+  return bounded;
+}
+
+export function digestEvidence(value: unknown) {
+  return crypto.createHash("sha256").update(sanitizeEvidence(value)).digest("hex");
+}
