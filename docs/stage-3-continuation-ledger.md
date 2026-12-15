@@ -258,15 +258,25 @@ pnpm worker:test     # python worker tests
 3. Ask Telegram: "Are you aware what you can do? Is there any upgrade? Since last you online?"
 4. Restart Ryze, ask "What changed since your last session?" to verify change tracking.
 
-## 8. Final delivery state (2026-12-15)
+## 8. Final delivery state (superseded; retained as historical baseline)
 
 | Item | Value |
 |---|---|
-| Branch / remote head | `ryzegpt`, verified on origin at `ae1a669f5a8628cf4e20be3eaedb2cf035290640` |
-| Commits added in takeover | Prior milestones plus `ae1a669` (live-test capability and lifecycle correction) |
+| Branch / remote head | Historical baseline: `ae1a669f5a8628cf4e20be3eaedb2cf035290640`; current verified head is recorded below |
+| Commits added in takeover | Historical baseline plus subsequent corrective, WS6 and WS7 contract milestones |
 | Windows installer run for `ae1a669` | GitHub Actions run 49587136934 — success |
 | Installer SHA-256 | `51E054BB9F5A8B1571A4258FC78496BB767F334384310583C628AA3AA02F6FA7` (10 192 701 bytes) |
 | Source package SHA-256 | `10C8FF92B9F2C5CADC118CFB1D4890CEC384C41A499D9DA6AE9CA251F0BCCB81` (8 752 234 bytes), contains `ryze-source-revision.txt` = `ae1a669f5a8628cf4e20be3eaedb2cf035290640` |
 | Automated evidence | vitest 90 files / 437 tests pass; `tsc --noEmit` pass; `build:local` pass; worker tests 23 pass |
-| Stage 3 disposition | **STAGE 3 INCOMPLETE** — WS4 interactive browser/desktop, WS5 account integrations, WS6 internal specialists and WS7 external AI consultation are not implemented; WS2 executable skill lifecycle is declarative only; live Windows acceptance is owner-only |
-| Next implementation work | WS6 governed internal specialist delegation (no permission inheritance); WS7 adviser-only external consultation with immutable goal contract and provenance; WS4 interactive browser session with owner approval; WS5 GitHub account via connector-scoped credential references; WS2 executable skill staging |
+| Stage 3 disposition | **STAGE 3 INCOMPLETE** — WS6 has an eligible governed OpenCode process-composition slice, but durable multi-specialist assignments, two-role production acceptance, restart recovery, correction/reassignment, Telegram consolidation and parent-task verification remain incomplete. WS7 has only an adviser-only contract/validator. WS4 interactive browser/desktop, WS5 broader account integrations, and WS2 executable skill lifecycle remain incomplete; live Windows acceptance is owner-only |
+| Next implementation work | Complete WS6 durable specialist persistence/recovery/Telegram acceptance; then implement WS7 permitted provider interaction, WS4 interactive browser session with owner approval, WS5 account integrations, and WS2 executable skill staging |
+
+### Current verified continuation state — 2026-12-16
+
+| Item | Value |
+|---|---|
+| Branch / remote head | `ryzegpt` / `85ab2be75984a302c02b18c5d8a53bf1e9aaaf93` (local and origin match) |
+| Current WS6 evidence | Real governed OpenCode process composition for eligible build/repair plans; journal, workspace, cancellation, limits, sanitization, and evidence binding tested |
+| Current WS6 gate | **NOT PASSED** — no durable specialist assignment table/state machine, two-role owner Telegram acceptance, restart/uncertain duplicate prevention, correction/reassignment loop, or parent consolidation path has been demonstrated |
+| Current WS7 evidence | Immutable adviser-only consultation contract and provenance validator; no provider call or durable consultation loop |
+| Current automated validation | Vitest 93 files / 448 tests; TypeScript; local build; worker tests 23/23; diff check passed at `85ab2be` |
