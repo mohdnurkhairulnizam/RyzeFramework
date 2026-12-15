@@ -23,7 +23,7 @@ Uninstallable=yes
 UninstallDisplayIcon={sys}\cmd.exe
 
 [Files]
-Source: "staging\RyzeFramework\*"; DestDir: "{tmp}\RyzeFramework"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\build\staging\RyzeFramework\*"; DestDir: "{tmp}\RyzeFramework"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{tmp}\RyzeFramework\scripts\windows\Install-Ryze.ps1"" -InstallDirectory ""{app}"""; WorkingDir: "{tmp}\RyzeFramework"; Description: "Run Ryze first-start dependency setup"; Flags: postinstall waituntilterminated skipifsilent
