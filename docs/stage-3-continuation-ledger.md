@@ -280,3 +280,21 @@ pnpm worker:test     # python worker tests
 | Current WS6 gate | **NOT PASSED** — no durable specialist assignment table/state machine, two-role owner Telegram acceptance, restart/uncertain duplicate prevention, correction/reassignment loop, or parent consolidation path has been demonstrated |
 | Current WS7 evidence | Immutable adviser-only consultation contract and provenance validator; no provider call or durable consultation loop |
 | Current automated validation | Vitest 93 files / 448 tests; TypeScript; local build; worker tests 23/23; diff check passed at `85ab2be` |
+
+### WS6 fourth slice — durable specialist assignment state — 2026-12-16
+
+- Added SQLite migration `0026_specialist_assignments` and the `ryzeSpecialistAssignments` model. Each
+  assignment persists owner/task/channel binding, delegation and execution identities, workspace and
+  manifest/source hashes, profile/capabilities, round/budget, lifecycle state, cancellation request,
+  evidence/result/failure fields, next action, dispatch identity, and timestamps.
+- Added `server/specialistAssignments.ts` with explicit fail-closed lifecycle transitions, owner-scoped
+  creation and updates, idempotent cancellation requests, evidence digests, and restart reconciliation
+  that marks running/reviewing children `INTERRUPTED` and prohibits blind relaunch.
+- The governed specialist runtime now creates and advances a durable assignment through `PLANNED` →
+  `QUEUED` → `RUNNING` → `REVIEWING` → `ACCEPTED` or `BLOCKED`, while retaining the existing governed
+  OpenCode journal/evidence boundary. The wake loop invokes assignment reconciliation for every owner.
+- Evidence: durable assignment, migration compatibility, runtime composition, cancellation, and wake-loop
+  tests pass; full validation is Vitest 94 files / 450 tests, TypeScript, local build, worker tests 23/23,
+  and diff checks. WS6 remains incomplete: two-role researcher/implementer Telegram acceptance,
+  parent consolidation, correction/reassignment, and complete uncertain-process reconciliation are not
+  yet demonstrated.

@@ -22,10 +22,13 @@ afterAll(async () => { await db.closeDb(); vi.unstubAllEnvs(); rmSync(dataRoot, 
 
 describe("governed specialist production composition", () => {
   it("launches the real governed process boundary and returns journal/evidence-bound output", async () => {
+    const owner = await db.getUserByOpenId("specialist-runtime-owner");
+    const session = await db.createSession(owner!.id, "runtime test");
+    const parentTask = await db.createTask(owner!.id, session.id, "Run specialist runtime", "safe_analysis");
     const plan = createSpecialistDelegationPlan({
       delegationId: "delegation_runtime",
       ownerScope: "owner:1",
-      parentTaskId: "task_runtime_1",
+      parentTaskId: parentTask.id,
       specialist: "implementer",
       goal: "Implement the bounded parser change.",
       workspaceId: "workspace_runtime",
@@ -37,8 +40,11 @@ describe("governed specialist production composition", () => {
     const promise = executeSpecialistThroughGovernedOpenCode({
       plan,
       ownerScope: "owner:1",
-      parentTaskId: "task_runtime_1",
+      ownerId: 1,
+      parentTaskId: parentTask.id,
       workspaceId: "workspace_runtime",
+      channel: "telegram",
+      deliveryTarget: "telegram:private",
       sourceSnapshot: "sha256:source",
       overrides: { command: "fake-opencode", spawn: () => child as never },
     });
@@ -46,7 +52,7 @@ describe("governed specialist production composition", () => {
     child.stdout.emit("data", "specialist evidence");
     child.emit("close", 0, null);
     const report = await promise;
-    expect(report).toMatchObject({ delegationId: "delegation_runtime", status: "completed", parentTaskId: "task_runtime_1" });
+    expect(report).toMatchObject({ delegationId: "delegation_runtime", status: "completed", parentTaskId: parentTask.id });
     expect(report.evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
   });
 
@@ -62,6 +68,6 @@ describe("governed specialist production composition", () => {
       allowedPaths: ["src/parser.ts"],
       permissions: ["L0_READ"],
     });
-    await expect(executeSpecialistThroughGovernedOpenCode({ plan, ownerScope: "owner:1", parentTaskId: "task_runtime_2", workspaceId: "workspace_readonly", sourceSnapshot: "sha256:source" })).rejects.toThrow(/Inspect-only/);
+    await expect(executeSpecialistThroughGovernedOpenCode({ plan, ownerScope: "owner:1", ownerId: 1, parentTaskId: "task_runtime_2", channel: "telegram", deliveryTarget: "telegram:private", workspaceId: "workspace_readonly", sourceSnapshot: "sha256:source" })).rejects.toThrow(/Inspect-only/);
   });
 });

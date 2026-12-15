@@ -183,6 +183,13 @@
       "when": 1797037200000,
       "tag": "0025_telegram_governed_approval_binding",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797040800000,
+      "tag": "0026_specialist_assignments",
+      "breakpoints": true
     }
   ]
 }

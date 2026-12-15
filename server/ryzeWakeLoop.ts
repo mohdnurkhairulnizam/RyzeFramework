@@ -4,6 +4,7 @@ import { executeApprovedImageProposal } from "./selfModification";
 import { ryzeSelfModificationProposals, ryzeTasks, users } from "../drizzle/schema";
 import { recoverGovernedOpenCodeStartup } from "./governedOpenCodeRecovery";
 import { reconcileGovernedDispatchJobs } from "./governedTaskDispatcher";
+import { reconcileSpecialistAssignments } from "./specialistAssignments";
 
 export const RYZE_WAKE_INTERVAL_MS = 5_000;
 export const RYZE_IMAGE_TASK_TIMEOUT_MS = 2 * 60 * 1_000;
@@ -61,6 +62,7 @@ export async function runApprovedWorkWake(now = new Date()): Promise<WakeResult>
     for (const owner of owners) {
       try { await recoverGovernedOpenCodeStartup(owner.id); } catch { recoveryErrors += 1; }
       try { await reconcileGovernedDispatchJobs(owner.id); } catch { recoveryErrors += 1; }
+      try { await reconcileSpecialistAssignments(owner.id); } catch { recoveryErrors += 1; }
     }
     const rows = await db.select({ proposalId: ryzeSelfModificationProposals.id, approvalId: ryzeSelfModificationProposals.approvalId, userId: ryzeSelfModificationProposals.userId, taskId: ryzeSelfModificationProposals.taskId })
       .from(ryzeSelfModificationProposals)

@@ -466,6 +466,38 @@ export const ryzeGovernedDispatchJobs = sqliteTable("ryze_governed_dispatch_jobs
   index("ryze_governed_dispatch_owner_status_idx").on(table.ownerId, table.status, table.createdAt),
 ]);
 
+export const ryzeSpecialistAssignments = sqliteTable("ryze_specialist_assignments", {
+  id: text("id").primaryKey(),
+  ownerId: integer("ownerId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  parentTaskId: text("parentTaskId").notNull().references(() => ryzeTasks.id, { onDelete: "cascade" }),
+  channel: text("channel", { enum: ["telegram", "dashboard"] }).notNull(),
+  deliveryTarget: text("deliveryTarget").notNull(),
+  delegationId: text("delegationId").notNull().unique(),
+  specialistRole: text("specialistRole", { enum: ["researcher", "implementer", "reviewer"] }).notNull(),
+  executionIdentity: text("executionIdentity").notNull().unique(),
+  workspaceId: text("workspaceId").notNull(),
+  workspaceManifestHash: text("workspaceManifestHash").notNull(),
+  sourceSnapshot: text("sourceSnapshot").notNull(),
+  executionProfile: text("executionProfile").notNull(),
+  permittedCapabilities: text("permittedCapabilities").notNull(),
+  round: integer("round").notNull(),
+  budgetRemaining: integer("budgetRemaining").notNull(),
+  dispatchJobId: text("dispatchJobId"),
+  status: text("status", { enum: ["PLANNED", "QUEUED", "RUNNING", "REVIEWING", "ACCEPTED", "CORRECTION_REQUIRED", "REASSIGNED", "BLOCKED", "CANCELLED", "INTERRUPTED"] }).notNull().default("PLANNED"),
+  cancellationRequested: integer("cancellationRequested", { mode: "boolean" }).notNull().default(false),
+  executionEvidence: text("executionEvidence"),
+  resultDigest: text("resultDigest"),
+  failureDetails: text("failureDetails"),
+  nextAction: text("nextAction"),
+  createdAt: timestampMs("createdAt"),
+  startedAt: integer("startedAt", { mode: "timestamp_ms" }),
+  completedAt: integer("completedAt", { mode: "timestamp_ms" }),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  index("ryze_specialist_owner_status_idx").on(table.ownerId, table.status, table.createdAt),
+  index("ryze_specialist_parent_status_idx").on(table.parentTaskId, table.status),
+]);
+
 export const ryzeSettings = sqliteTable("ryze_settings", {
   userId: integer("userId").primaryKey().references(() => users.id, { onDelete: "cascade" }),
   demoMode: integer("demoMode", { mode: "boolean" }).default(true).notNull(),

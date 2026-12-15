@@ -1,6 +1,8 @@
 import { runGovernedOpenCodeProcess } from "./governedOpenCodeRunner";
 import { createGovernedWorkspaceForOpenCode } from "./governedOpenCodeRunner";
 import { executeSpecialistPlan, type SpecialistDelegationPlan, type SpecialistExecutionReport } from "./governedSpecialistDelegation";
+import { assignmentEvidenceDigest, createSpecialistAssignment, transitionSpecialistAssignment } from "./specialistAssignments";
+import crypto from "node:crypto";
 
 export type SpecialistProcessOverrides = {
   spawn?: (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; stdio: ["ignore", "pipe", "pipe"]; windowsHide: boolean }) => {
@@ -28,6 +30,9 @@ export async function executeSpecialistThroughGovernedOpenCode(input: {
   ownerScope: string;
   parentTaskId: string;
   workspaceId: string;
+  ownerId: number;
+  channel: "telegram" | "dashboard";
+  deliveryTarget: string;
   sourceSnapshot: string;
   signal?: AbortSignal;
   overrides?: SpecialistProcessOverrides;
@@ -44,7 +49,11 @@ export async function executeSpecialistThroughGovernedOpenCode(input: {
     sourceSnapshot: input.sourceSnapshot,
     allowedPaths: plan.allowedPaths,
   });
-  return executeSpecialistPlan({
+  const assignment = await createSpecialistAssignment({ ownerId: input.ownerId, parentTaskId: input.parentTaskId, channel: input.channel, deliveryTarget: input.deliveryTarget, plan, sourceSnapshot: input.sourceSnapshot, workspaceManifestHash: crypto.createHash("sha256").update(JSON.stringify(workspace)).digest("hex"), budgetRemaining: 3 });
+  await transitionSpecialistAssignment({ assignmentId: assignment.id, ownerId: input.ownerId, from: "PLANNED", to: "QUEUED" });
+  await transitionSpecialistAssignment({ assignmentId: assignment.id, ownerId: input.ownerId, from: "QUEUED", to: "RUNNING" });
+  try {
+    const report = await executeSpecialistPlan({
     plan,
     ownerScope: input.ownerScope,
     parentTaskId: input.parentTaskId,
@@ -72,5 +81,13 @@ export async function executeSpecialistThroughGovernedOpenCode(input: {
         },
       };
     },
-  });
+    });
+    await transitionSpecialistAssignment({ assignmentId: assignment.id, ownerId: input.ownerId, from: "RUNNING", to: "REVIEWING", evidence: report, resultDigest: assignmentEvidenceDigest({ assignmentId: assignment.id, executionIdentity: assignment.executionIdentity, evidence: report }) });
+    await transitionSpecialistAssignment({ assignmentId: assignment.id, ownerId: input.ownerId, from: "REVIEWING", to: "ACCEPTED", evidence: report, resultDigest: assignmentEvidenceDigest({ assignmentId: assignment.id, executionIdentity: assignment.executionIdentity, evidence: report }) });
+    return report;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Specialist execution failed safely.";
+    await transitionSpecialistAssignment({ assignmentId: assignment.id, ownerId: input.ownerId, from: "RUNNING", to: "BLOCKED", failureDetails: message, nextAction: "Review the specialist evidence before correction or reassignment." }).catch(() => undefined);
+    throw error;
+  }
 }
