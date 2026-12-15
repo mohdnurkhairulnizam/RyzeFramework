@@ -1,0 +1,92 @@
+import crypto from "node:crypto";
+
+export type ConsultantResult = {
+  consultantId: string;
+  goalDigest: string;
+  answer: string;
+  limitations: string[];
+  sources: Array<{ title: string; locator: string; retrievedAt: string }>;
+  externalSideEffects: false;
+  evidenceDigest: string;
+};
+
+export type ConsultationContract = {
+  version: "ws7-adviser-contract-v1";
+  consultationId: string;
+  ownerScope: string;
+  parentTaskId: string;
+  goal: string;
+  goalDigest: string;
+  allowedConsultants: string[];
+  permissions: ["L0_READ"];
+  externalSideEffects: false;
+  mayExecute: false;
+  mayApprove: false;
+  mayPromote: false;
+  createdAt: string;
+};
+
+const idPattern = /^[A-Za-z0-9_-]{8,100}$/;
+const ownerPattern = /^owner:[0-9]+$/;
+
+function assertId(value: string, label: string) {
+  if (!idPattern.test(value)) throw new Error(`Invalid ${label}.`);
+}
+
+function digest(value: unknown) {
+  return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+export function createConsultationContract(input: {
+  consultationId: string;
+  ownerScope: string;
+  parentTaskId: string;
+  goal: string;
+  allowedConsultants: string[];
+}): ConsultationContract {
+  assertId(input.consultationId, "consultation identifier");
+  assertId(input.parentTaskId, "parent task identifier");
+  if (!ownerPattern.test(input.ownerScope)) throw new Error("Invalid owner scope.");
+  const goal = input.goal.trim().slice(0, 4000);
+  if (goal.length < 8) throw new Error("A bounded consultation goal is required.");
+  const allowedConsultants = Array.from(new Set(input.allowedConsultants.map(value => value.trim()).filter(Boolean))).sort();
+  if (!allowedConsultants.length || allowedConsultants.some(value => value.length > 120)) throw new Error("At least one bounded consultant is required.");
+  const goalDigest = digest({ ownerScope: input.ownerScope, parentTaskId: input.parentTaskId, goal, allowedConsultants });
+  return {
+    version: "ws7-adviser-contract-v1",
+    consultationId: input.consultationId,
+    ownerScope: input.ownerScope,
+    parentTaskId: input.parentTaskId,
+    goal,
+    goalDigest,
+    allowedConsultants,
+    permissions: ["L0_READ"],
+    externalSideEffects: false,
+    mayExecute: false,
+    mayApprove: false,
+    mayPromote: false,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export function validateConsultantResult(contract: ConsultationContract, input: {
+  ownerScope: string;
+  parentTaskId: string;
+  consultantId: string;
+  goalDigest: string;
+  answer: string;
+  limitations: string[];
+  sources?: Array<{ title: string; locator: string; retrievedAt: string }>;
+}): ConsultantResult {
+  if (contract.ownerScope !== input.ownerScope || contract.parentTaskId !== input.parentTaskId) throw new Error("Consultation binding mismatch.");
+  if (!contract.allowedConsultants.includes(input.consultantId)) throw new Error("Consultant is not allowlisted.");
+  if (input.goalDigest !== contract.goalDigest) throw new Error("Consultation goal digest mismatch.");
+  const answer = input.answer.trim().slice(0, 8000);
+  if (!answer) throw new Error("Consultant returned no bounded answer.");
+  const limitations = Array.from(new Set(input.limitations.map(value => value.trim()).filter(Boolean))).slice(0, 12);
+  const sources = (input.sources ?? []).slice(0, 20).map(source => ({
+    title: source.title.trim().slice(0, 240), locator: source.locator.trim().slice(0, 500), retrievedAt: source.retrievedAt,
+  }));
+  const evidenceDigest = digest({ consultationId: contract.consultationId, consultantId: input.consultantId, goalDigest: contract.goalDigest, answer, limitations, sources });
+  return { consultantId: input.consultantId, goalDigest: contract.goalDigest, answer, limitations, sources, externalSideEffects: false, evidenceDigest };
+}

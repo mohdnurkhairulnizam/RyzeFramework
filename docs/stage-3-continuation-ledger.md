@@ -180,6 +180,19 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
   launcher; production spawning, durable round persistence, Telegram continuation, and promotion remain
   disabled and must not be reported as available.
 
+### WS7 first slice — adviser-only consultation contract — 2026-12-16
+
+- Added `server/governedExternalConsultation.ts`, which creates an immutable owner/task-bound contract
+  with a fixed `L0_READ` permission and explicit `mayExecute`, `mayApprove`, `mayPromote`, and
+  `externalSideEffects` false flags. Results are accepted only when the consultant, owner/task binding,
+  and immutable goal digest match; bounded limitations, sources, and an evidence digest are returned.
+- Added capability-inventory reporting that distinguishes this contract/validator from an actual external
+  provider or consultation loop. No network/provider call, execution, approval, promotion, or automatic
+  external consultation is enabled by this slice.
+- Tests: WS7 contract, capability-awareness, and WS6 security suites passed (21 tests), with TypeScript
+  and diff checks. WS7 remains incomplete pending a separately governed provider adapter and durable
+  adviser loop.
+
 ### Milestone F — live-test tool round-trip and artifact correction — 2026-12-16
 
 - Root causes verified from the latest dashboard traces: OpenCode tool parts can carry nested

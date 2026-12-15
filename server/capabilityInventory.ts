@@ -355,6 +355,12 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     states: ["present_in_source", "installed", "registered", "needs_setup"],
     detail: "WS6 planner is implemented and security-tested; specialist execution, result collection, and promotion wiring are not yet enabled in this build.",
   }));
+  entries.push(makeEntry({
+    id: "governed.external_consultation", label: "Adviser-only external consultation", category: "governed_execution",
+    description: "Creates an immutable, owner-bound consultation contract and validates provenance-bound read-only adviser results.",
+    states: ["present_in_source", "installed", "registered", "needs_setup"],
+    detail: "WS7 contract and result validator are implemented; no external provider call, execution, approval, promotion, or automatic consultation loop is enabled.",
+  }));
   if (proposals.pendingApproval || proposals.ownerApproved || proposals.awaitingProposal || proposals.failed) {
     const states: CapabilityState[] = ["registered"];
     if (proposals.pendingApproval) states.push("pending_approval");
