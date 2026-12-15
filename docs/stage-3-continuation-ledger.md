@@ -147,6 +147,11 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
 - Validation evidence: full Vitest 90 files/437 tests, `npx tsc --noEmit -p .`, `npm run build:local`,
   `npm run worker:test` (23/23), and `git diff --check` all pass. This correction does not claim a live
   HP Windows 10 run or a real two-round owner OpenCode session; those remain owner-side acceptance work.
+- Provenance-matched Windows package: GitHub Actions run `49587136934` succeeded on `windows-2022` for
+  revision `ae1a669f5a8628cf4e20be3eaedb2cf035290640`. Installer:
+  `51E054BB9F5A8B1571A4258FC78496BB767F334384310583C628AA3AA02F6FA7` (10,192,701 bytes). Source ZIP:
+  `10C8FF92B9F2C5CADC118CFB1D4890CEC384C41A499D9DA6AE9CA251F0BCCB81` (8,752,234 bytes). The embedded
+  `ryze-source-revision.txt` marker was independently verified as the same full revision.
 
 ## 5. Test evidence commands
 
@@ -176,11 +181,11 @@ pnpm worker:test     # python worker tests
 
 | Item | Value |
 |---|---|
-| Branch / remote head | `ryzegpt`, verified on origin at `5c265e59cff2f7c87ff2c604af0a250a197eeca1` |
-| Commits added in takeover | `b9b95f7` (runtime self-awareness), `a705d2b` (governed natural-language evolution) |
-| Windows installer run for `a705d2b` | GitHub Actions run 49530541061 — success |
-| Installer SHA-256 | `7883872A347F1AEAFB0828B91BF0815293D8F1458D99E1671C77289577E2B601` (10 188 397 bytes) |
-| Source package SHA-256 | `89C55DCCCC6325A42213036C2C303E9BCE70F7E1251623D7502BEB123862AF8F` (8 745 872 bytes), contains `ryze-source-revision.txt` = `a705d2b27f33825258520077ea5f3123bf324699` |
-| Automated evidence | vitest 89 files / 433 tests pass; `tsc --noEmit` pass; `build:local` pass; worker tests 23 pass |
+| Branch / remote head | `ryzegpt`, verified on origin at `ae1a669f5a8628cf4e20be3eaedb2cf035290640` |
+| Commits added in takeover | Prior milestones plus `ae1a669` (live-test capability and lifecycle correction) |
+| Windows installer run for `ae1a669` | GitHub Actions run 49587136934 — success |
+| Installer SHA-256 | `51E054BB9F5A8B1571A4258FC78496BB767F334384310583C628AA3AA02F6FA7` (10 192 701 bytes) |
+| Source package SHA-256 | `10C8FF92B9F2C5CADC118CFB1D4890CEC384C41A499D9DA6AE9CA251F0BCCB81` (8 752 234 bytes), contains `ryze-source-revision.txt` = `ae1a669f5a8628cf4e20be3eaedb2cf035290640` |
+| Automated evidence | vitest 90 files / 437 tests pass; `tsc --noEmit` pass; `build:local` pass; worker tests 23 pass |
 | Stage 3 disposition | **STAGE 3 INCOMPLETE** — WS4 interactive browser/desktop, WS5 account integrations, WS6 internal specialists and WS7 external AI consultation are not implemented; WS2 executable skill lifecycle is declarative only; live Windows acceptance is owner-only |
 | Next implementation work | WS6 governed internal specialist delegation (no permission inheritance); WS7 adviser-only external consultation with immutable goal contract and provenance; WS4 interactive browser session with owner approval; WS5 GitHub account via connector-scoped credential references; WS2 executable skill staging |
