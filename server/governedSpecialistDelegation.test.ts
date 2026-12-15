@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertSpecialistPlanBinding, createSpecialistDelegationPlan, executeSpecialistPlan } from "./governedSpecialistDelegation";
+import { assertSpecialistPlanBinding, coordinateSpecialistPlans, createSpecialistDelegationPlan, executeSpecialistPlan } from "./governedSpecialistDelegation";
 
 describe("governed WS6 specialist delegation", () => {
   const base = {
@@ -45,5 +45,37 @@ describe("governed WS6 specialist delegation", () => {
     });
     expect(report).toMatchObject({ delegationId: plan.delegationId, ownerScope: base.ownerScope, workspaceId: base.workspaceId, status: "completed" });
     expect(report.evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("coordinates multiple fixed rounds and stops with a structured blocked result", async () => {
+    const researcher = createSpecialistDelegationPlan({
+      ...base,
+      delegationId: "delegation_research",
+      specialist: "researcher",
+      workspaceProfile: "inspect",
+      permissions: ["L0_READ"],
+      goal: "Inspect the bounded parser safely.",
+    });
+    const implementer = createSpecialistDelegationPlan({ ...base, delegationId: "delegation_implement" });
+    const result = await coordinateSpecialistPlans({
+      plans: [researcher, implementer],
+      ownerScope: base.ownerScope,
+      parentTaskId: base.parentTaskId,
+      workspaceId: base.workspaceId,
+      run: async (plan, round) => {
+        if (round === 2) throw new Error(`Runner rejected ${plan.specialist} round.`);
+        return { summary: "Research evidence collected.", evidence: { round, network: false } };
+      },
+    });
+    expect(result.status).toBe("blocked");
+    expect(result.rounds).toHaveLength(2);
+    expect(result.rounds[0]).toMatchObject({ status: "completed", parentTaskId: base.parentTaskId });
+    expect(result.rounds[1]).toMatchObject({ status: "blocked", parentTaskId: base.parentTaskId });
+    expect(result.evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("rejects more plans than the hard specialist round limit", async () => {
+    const plans = [1, 2, 3, 4].map(index => createSpecialistDelegationPlan({ ...base, delegationId: `delegation_${index}234567` }));
+    await expect(coordinateSpecialistPlans({ plans, ownerScope: base.ownerScope, parentTaskId: base.parentTaskId, workspaceId: base.workspaceId, run: async () => ({ summary: "ok", evidence: {} }) })).rejects.toThrow(/round limit/);
   });
 });

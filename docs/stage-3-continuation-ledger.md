@@ -167,6 +167,19 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
   workspace-bound evidence with a digest; it does not spawn processes or grant permissions itself.
 - Evidence: TypeScript check and focused capability/Telegram/planner suite passed (22 tests).
 
+### WS6 second slice — bounded specialist round coordinator — 2026-12-16
+
+- Added `coordinateSpecialistPlans`, which accepts only pre-built owner/task/workspace-bound plans,
+  enforces a hard maximum of three rounds, executes through an injected governed runner, returns a
+  structured evidence digest, and converts runner failures into a bounded `blocked` report without
+  authorizing retries, process spawning, permission inheritance, promotion, or external effects.
+- Each round retains the parent task binding and specialist delegation identifier. A failed round stops
+  the sequence; later specialists are not run after an uncertain or failed result.
+- Tests: WS6 planner/coordinator, capability-awareness, and continuation suite passed (22 tests), plus
+  TypeScript and diff checks. This slice is an execution/evidence coordinator, not a live process
+  launcher; production spawning, durable round persistence, Telegram continuation, and promotion remain
+  disabled and must not be reported as available.
+
 ### Milestone F — live-test tool round-trip and artifact correction — 2026-12-16
 
 - Root causes verified from the latest dashboard traces: OpenCode tool parts can carry nested

@@ -27,9 +27,19 @@ export type SpecialistDelegationPlan = {
 export type SpecialistExecutionReport = {
   delegationId: string;
   ownerScope: string;
+  parentTaskId: string;
   workspaceId: string;
   status: "completed" | "blocked";
   summary: string;
+  evidenceDigest: string;
+};
+
+export type SpecialistCoordinationReport = {
+  ownerScope: string;
+  parentTaskId: string;
+  workspaceId: string;
+  status: "completed" | "blocked";
+  rounds: SpecialistExecutionReport[];
   evidenceDigest: string;
 };
 
@@ -109,9 +119,59 @@ export async function executeSpecialistPlan(input: {
   return {
     delegationId: input.plan.delegationId,
     ownerScope: input.ownerScope,
+    parentTaskId: input.parentTaskId,
     workspaceId: input.workspaceId,
     status: "completed",
     summary,
     evidenceDigest: crypto.createHash("sha256").update(JSON.stringify({ delegationId: input.plan.delegationId, evidence: result.evidence })).digest("hex"),
+  };
+}
+
+/**
+ * Execute a fixed, owner-approved sequence of specialist rounds. This is an
+ * orchestration boundary only: the caller supplies the governed runner, while
+ * this function enforces identity binding, a hard round limit, and fail-closed
+ * reporting. It never spawns processes, inherits permissions, or authorizes
+ * external effects.
+ */
+export async function coordinateSpecialistPlans(input: {
+  plans: SpecialistDelegationPlan[];
+  ownerScope: string;
+  parentTaskId: string;
+  workspaceId: string;
+  maxRounds?: number;
+  run: (plan: SpecialistDelegationPlan, round: number) => Promise<{ summary: string; evidence: unknown }>;
+}): Promise<SpecialistCoordinationReport> {
+  const maxRounds = Math.max(1, Math.min(3, Math.floor(input.maxRounds ?? 3)));
+  if (!input.plans.length) throw new Error("At least one specialist plan is required.");
+  if (input.plans.length > maxRounds) throw new Error("Specialist round limit exceeded.");
+  const rounds: SpecialistExecutionReport[] = [];
+  for (let index = 0; index < input.plans.length; index += 1) {
+    const plan = input.plans[index];
+    assertSpecialistPlanBinding(plan, input);
+    try {
+      rounds.push(await executeSpecialistPlan({ ...input, plan, run: received => input.run(received, index + 1) }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Specialist execution failed safely.";
+      rounds.push({
+        delegationId: plan.delegationId,
+        ownerScope: input.ownerScope,
+        parentTaskId: input.parentTaskId,
+        workspaceId: input.workspaceId,
+        status: "blocked",
+        summary: message.slice(0, 2000),
+        evidenceDigest: crypto.createHash("sha256").update(JSON.stringify({ delegationId: plan.delegationId, status: "blocked", message })).digest("hex"),
+      });
+      break;
+    }
+  }
+  const status = rounds.every(round => round.status === "completed") && rounds.length === input.plans.length ? "completed" : "blocked";
+  return {
+    ownerScope: input.ownerScope,
+    parentTaskId: input.parentTaskId,
+    workspaceId: input.workspaceId,
+    status,
+    rounds,
+    evidenceDigest: crypto.createHash("sha256").update(JSON.stringify({ ownerScope: input.ownerScope, parentTaskId: input.parentTaskId, workspaceId: input.workspaceId, rounds })).digest("hex"),
   };
 }
