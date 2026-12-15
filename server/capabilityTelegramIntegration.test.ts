@@ -106,6 +106,16 @@ describe("Telegram-originated capability questions", () => {
     expect(existsSync(opencodeMarker)).toBe(false);
   });
 
+  it("routes broad capability demonstrations through deterministic inspection", async () => {
+    await inbound("Show me what you can do", "30000004");
+    await new Promise(resolve => setTimeout(resolve, 500));
+    const texts = await queuedTexts();
+    const reply = texts.find(text => text.includes("Capability check"));
+    expect(reply, texts.join("\n---\n")).toBeDefined();
+    expect(reply).toMatch(/Capabilities available now|Available after setup|Pending approval|Unavailable/);
+    expect(existsSync(opencodeMarker)).toBe(false);
+  });
+
   it("records the second session comparison baseline for future 'what changed' answers", async () => {
     const latest = await db.readLatestCapabilitySnapshot?.(ownerId);
     // Snapshot persisted with the installed revision, never with credentials.

@@ -16,6 +16,20 @@ type OpenCodeMessageListEntry = OpenCodeMessage & {
   info?: OpenCodeMessage;
 };
 
+export type OpenCodeToolEvidence = {
+  name: string | null;
+  kind: "call" | "result";
+  status: string | null;
+  inputKeys: string[];
+  resultKeys: string[];
+  verifiedResult: boolean;
+};
+
+export type OpenCodePromptResult = {
+  text: string;
+  toolEvidence: OpenCodeToolEvidence[];
+};
+
 type OpenCodeApiResponse = { data?: unknown } | unknown[];
 
 export type IntegrationStatus = {
@@ -137,6 +151,35 @@ function containsToolPart(message: OpenCodeMessage) {
   return content.some((part) => typeof part.type === "string" && /^(tool|tool[-_]call|tool[-_]use|tool[-_]result)$/i.test(part.type));
 }
 
+function boundedKeys(value: unknown): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  return Object.keys(value as Record<string, unknown>).sort().slice(0, 40);
+}
+
+function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[] {
+  const evidence: OpenCodeToolEvidence[] = [];
+  for (const message of messages) {
+    for (const rawPart of message.content ?? message.parts ?? []) {
+      const part = rawPart as Record<string, unknown>;
+      const type = typeof part.type === "string" ? part.type.toLowerCase() : "";
+      if (!/^(tool|tool[-_]call|tool[-_]use|tool[-_]result)$/.test(type)) continue;
+      const name = typeof part.name === "string" ? part.name : typeof part.tool === "string" ? part.tool : null;
+      const status = typeof part.status === "string" ? part.status : typeof part.state === "string" ? part.state : null;
+      const isResult = type === "tool-result" || type === "tool_result" || /result/.test(type) || Boolean(part.output || part.result || part.value);
+      const payload = part.output ?? part.result ?? part.value;
+      evidence.push({
+        name: name?.slice(0, 80) ?? null,
+        kind: isResult ? "result" : "call",
+        status: status?.slice(0, 40) ?? null,
+        inputKeys: boundedKeys(part.input ?? part.arguments),
+        resultKeys: boundedKeys(payload),
+        verifiedResult: isResult && status !== "error" && status !== "failed" && status !== "rejected",
+      });
+    }
+  }
+  return evidence.slice(-40);
+}
+
 function normalizeMessage(entry: OpenCodeMessageListEntry): OpenCodeMessage {
   // Current OpenCode returns { info: AssistantMessage, parts: Part[] } from
   // GET /api/session/{id}/message. Older releases returned the assistant
@@ -154,7 +197,7 @@ function normalizeMessageTime(time: OpenCodeMessage["time"]): OpenCodeMessage["t
   return { created: normalize(time.created), completed: normalize(time.completed) };
 }
 
-export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
+export async function sendOpenCodePromptDetailed(sessionId: string, prompt: string): Promise<OpenCodePromptResult> {
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(sessionId)) throw new OpenCodeError("The saved OpenCode conversation ID is invalid.");
   const encodedId = encodeURIComponent(sessionId);
   const startedAt = Date.now();
@@ -191,7 +234,7 @@ export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
     }
     if (typeof latest.time?.completed === "number" || latest.finish) {
       const answer = extractText(latest);
-      if (answer) return answer.slice(0, 10_000);
+      if (answer) return { text: answer.slice(0, 10_000), toolEvidence: collectToolEvidence(candidates) };
       // A bounded Ryze tool call is an intermediate assistant message. OpenCode
       // may mark it complete before the model receives the tool result and emits
       // the user-visible answer. Keep polling instead of reporting a false
@@ -201,6 +244,10 @@ export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
     }
   }
   throw new OpenCodeError("The model did not finish within two minutes. Check FreeLLMAPI status and retry.");
+}
+
+export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
+  return (await sendOpenCodePromptDetailed(sessionId, prompt)).text;
 }
 
 // The chat adapter remains text-only. This explicit export is the integration seam for

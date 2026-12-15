@@ -12,7 +12,7 @@ vi.mock("./_core/env", () => ({
   },
 }));
 
-import { createOpenCodeConversation, getIntegrationStatus, OpenCodeError, sendOpenCodePrompt } from "./openCode";
+import { createOpenCodeConversation, getIntegrationStatus, OpenCodeError, sendOpenCodePrompt, sendOpenCodePromptDetailed } from "./openCode";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -113,6 +113,35 @@ describe("OpenCode chat adapter", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(sendOpenCodePrompt("ses_1234567890", "Nested shape test")).resolves.toBe("Nested OpenCode reply.");
+  });
+
+  it("extracts bounded call and verified result evidence from nested tool parts", async () => {
+    vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        const now = Date.now();
+        return jsonResponse({ data: [{
+          info: { id: "message-assistant", role: "assistant", time: { created: now, completed: now }, finish: "stop" },
+          parts: [
+            { type: "tool-call", name: "ryze_get_weather", input: { city: "Kuala Lumpur", units: "metric" } },
+            { type: "tool-result", name: "ryze_get_weather", status: "completed", output: { temperature: 31, source: "open-meteo" } },
+            { type: "text", text: "The weather is 31°C." },
+          ],
+        }], cursor: { previous: null, next: null } });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(sendOpenCodePromptDetailed("ses_1234567890", "weather evidence test")).resolves.toMatchObject({
+      text: "The weather is 31°C.",
+      toolEvidence: [
+        { kind: "call", name: "ryze_get_weather", verifiedResult: false, inputKeys: ["city", "units"] },
+        { kind: "result", name: "ryze_get_weather", status: "completed", verifiedResult: true, resultKeys: ["source", "temperature"] },
+      ],
+    });
   });
 
   it("recovers from a transient polling failure and accepts second-based timestamps", async () => {

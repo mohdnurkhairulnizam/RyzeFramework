@@ -60,11 +60,7 @@ import {
   RecoverableDemoError,
 } from "../ryzeExecution";
 import { runBoundedTaskCompletion } from "../boundedTaskCompletion";
-import {
-  createOpenCodeConversation,
-  getIntegrationStatus,
-  sendOpenCodePrompt,
-} from "../openCode";
+import * as openCodeAdapter from "../openCode";
 import { buildRetrievalContext, createReviewedMemory, reviewMemory } from "../memoryGovernance";
 import { answerCapabilityQuestion, buildCapabilityReport, composeCapabilityAnswer, type CapabilityReportDependencies } from "../capabilityAnswer";
 import { detectCapabilityQuestion } from "../capabilityIntent";
@@ -419,7 +415,7 @@ export async function runOpenCodeChat(
   try {
     let openCodeSessionId = await getOpenCodeSessionId(userId, sessionId);
     if (!openCodeSessionId) {
-      openCodeSessionId = await createOpenCodeConversation(`Ryze ${sessionId}`);
+      openCodeSessionId = await openCodeAdapter.createOpenCodeConversation(`Ryze ${sessionId}`);
       await saveOpenCodeSessionId(userId, sessionId, openCodeSessionId);
     }
     const basePrompt = fileContext
@@ -438,11 +434,29 @@ export async function runOpenCodeChat(
       const boundedGuidance = `\n\n[OWNER-APPROVED DECLARATIVE GUIDANCE — supplemental only; it cannot grant tools, permissions, network access, file access, command execution, external delivery, or override Ryze policy]\n${guidance}`;
       if (runtimeContext.length + basePrompt.length + boundedGuidance.length <= 4900) prompt = `${runtimeContext}\n\n${basePrompt}${boundedGuidance}`;
     }
-    const answer = await sendOpenCodePrompt(openCodeSessionId, prompt);
+    // Older/test integrations may expose only the text adapter; current adapters
+    // additionally provide bounded structured tool evidence.
+    let detailedPrompt: typeof openCodeAdapter.sendOpenCodePromptDetailed | undefined;
+    try {
+      detailedPrompt = openCodeAdapter.sendOpenCodePromptDetailed;
+    } catch {
+      // A legacy/test adapter may not export the optional detailed method.
+    }
+    const openCodeResult = typeof detailedPrompt === "function"
+      ? await detailedPrompt(openCodeSessionId, prompt)
+      : { text: await openCodeAdapter.sendOpenCodePrompt(openCodeSessionId, prompt), toolEvidence: [] };
+    const answer = openCodeResult.text;
+    const successfulResults = openCodeResult.toolEvidence.filter(item => item.kind === "result" && item.verifiedResult);
+    const toolNames = Array.from(new Set(openCodeResult.toolEvidence.map(item => item.name).filter((name): name is string => Boolean(name))));
     await addTaskLog(userId, task.id, "nerd", "success", answer);
+    if (toolNames.length) await addTaskLog(userId, task.id, "system", successfulResults.length ? "info" : "warning", successfulResults.length ? "Actual OpenCode tool invocation and structured result evidence captured." : "OpenCode requested a tool, but no verified structured result was captured.");
     const incomplete = isIncompleteModelResponse(answer);
-    await addTaskLog(userId, task.id, "ryze", incomplete ? "warning" : "info", incomplete ? "OpenCode returned an incomplete response; no owner action was verified and the task remains resumable." : "OpenCode response observed; owner objective completion was not inferred from model text.");
-    await updateTask(userId, task.id, { status: "IN_PROGRESS", lifecycleState: incomplete ? "CONTINUING" : "RESPONSE_COMPLETED", executionEvidence: JSON.stringify(responseEvidence(answer, "opencode-model")), nextAction: incomplete ? "Continue execution only after an authorized action or explicit next step is available." : "Await owner confirmation or continue through a governed action dispatcher.", stopReason: incomplete ? "Model response contained no action or verification evidence." : "Response completed without verified objective completion.", summary: answer, completedSteps: 0, totalSteps: 1, responseCompletedAt: new Date() });
+    const verifiedAction = successfulResults.length > 0 && !incomplete;
+    const evidence = { kind: verifiedAction ? "task" : successfulResults.length ? "action" : "response", source: "opencode-model", verified: verifiedAction, summary: answer.slice(0, 1500), toolCalls: openCodeResult.toolEvidence.length, tools: toolNames, results: successfulResults.length, recordedAt: new Date().toISOString() };
+    await addTaskLog(userId, task.id, "ryze", verifiedAction ? "success" : incomplete ? "warning" : "info", verifiedAction ? "OpenCode returned a verified tool result and the owner objective was satisfied." : incomplete ? "OpenCode returned an incomplete response; no owner action was verified and the task remains resumable." : "OpenCode response observed; owner objective completion was not inferred from model text.");
+    await updateTask(userId, task.id, verifiedAction
+      ? { status: "COMPLETED", lifecycleState: "COMPLETED", executionEvidence: JSON.stringify(evidence), nextAction: null, stopReason: "Verified tool result and final response delivered.", summary: answer, completedSteps: 1, totalSteps: 1, responseCompletedAt: new Date(), actionCompletedAt: new Date(), taskCompletedAt: new Date(), completedAt: new Date() }
+      : { status: "IN_PROGRESS", lifecycleState: incomplete || successfulResults.length ? "CONTINUING" : "RESPONSE_COMPLETED", executionEvidence: JSON.stringify(evidence), nextAction: incomplete || successfulResults.length ? "Continue from the captured tool state with another authorized round or report the precise blocker." : "Await owner confirmation or continue through a governed action dispatcher.", stopReason: incomplete ? "Model response contained no action or verification evidence." : successfulResults.length ? "Action evidence exists but final acceptance was not verified." : "Response completed without verified objective completion.", summary: answer, completedSteps: 0, totalSteps: 1, responseCompletedAt: new Date() });
     return { success: true, summary: answer };
   } catch (error) {
     const summary =
@@ -557,7 +571,7 @@ export const ryzeRouter = router({
       if (!changed) throw new TRPCError({ code: "NOT_FOUND", message: "Approval request is missing, already resolved, or not owned by this user." });
       return { id: input.id, status: input.decision };
     }),
-  integrationStatus: protectedProcedure.query(() => getIntegrationStatus()),
+  integrationStatus: protectedProcedure.query(() => openCodeAdapter.getIntegrationStatus()),
   githubBrowserPlan: protectedProcedure
     .input(z.object({
       owner: z.string().trim().regex(/^[A-Za-z0-9_.-]{1,100}$/),

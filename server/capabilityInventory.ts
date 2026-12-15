@@ -247,10 +247,10 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   // Registered Ryze tools
   const tools = (dependencies.listTools ?? (() => createOpenCodeLiveToolRegistry().list().map(tool => ({ name: tool.name, description: tool.description, risk: tool.risk }))))();
   for (const tool of tools.slice(0, 40)) {
-    const states: CapabilityState[] = ["present_in_source", "installed", "registered", "tested"];
+    const states: CapabilityState[] = ["present_in_source", "installed", "registered"];
     if (exposed.has(tool.name)) states.push("loaded", "enabled");
     else states.push("unavailable");
-    let detail = exposed.has(tool.name) ? "Registered by Ryze and exposed to the active OpenCode agent." : "Registered in Ryze but not exposed to the active OpenCode agent profile; restart Ryze to regenerate the OpenCode configuration.";
+    let detail = exposed.has(tool.name) ? "Registered by Ryze and exposed to the active OpenCode agent. Invocation success must be verified from an actual tool result; registration is not a test." : "Registered in Ryze but not exposed to the active OpenCode agent profile; restart Ryze to regenerate the OpenCode configuration.";
     if (tool.name === "ryze_browser_bridge_browse") {
       if (activeBrowserBridge.active) states.push("configured");
       else { states.push("needs_setup"); detail = "Requires the owner-approved Browser Bridge adapter to be active."; }

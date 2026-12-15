@@ -835,7 +835,23 @@ export async function createTask(userId: number, sessionId: string, prompt: stri
 
 export async function updateTask(userId: number, taskId: string, values: Partial<typeof ryzeTasks.$inferInsert>) {
   const db = await requireDb();
-  await db.update(ryzeTasks).set({ ...values, updatedAt: new Date() }).where(and(eq(ryzeTasks.id, taskId), eq(ryzeTasks.userId, userId)));
+  const now = new Date();
+  const normalized: Partial<typeof ryzeTasks.$inferInsert> = { ...values };
+  // Keep older callers lifecycle-safe while they are migrated: the legacy status
+  // remains query-compatible, but terminal writes also close the durable state.
+  if (values.status === "COMPLETED" && values.lifecycleState === undefined) {
+    normalized.lifecycleState = "COMPLETED";
+    normalized.taskCompletedAt ??= now;
+    normalized.responseCompletedAt ??= now;
+    normalized.actionCompletedAt ??= now;
+    normalized.nextAction ??= null;
+    normalized.stopReason ??= "Task completed by the owning execution path.";
+  } else if (values.status === "FAILED" && values.lifecycleState === undefined) {
+    normalized.lifecycleState = "BLOCKED";
+    normalized.stopReason ??= typeof values.summary === "string" ? values.summary.slice(0, 1000) : "Task failed before verified completion.";
+    normalized.nextAction ??= "Inspect the recorded failure and retry only through an authorized recovery path.";
+  }
+  await db.update(ryzeTasks).set({ ...normalized, updatedAt: now }).where(and(eq(ryzeTasks.id, taskId), eq(ryzeTasks.userId, userId)));
 }
 
 export async function createOwnerContinuation(input: {

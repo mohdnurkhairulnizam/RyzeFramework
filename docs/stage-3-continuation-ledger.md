@@ -1,7 +1,7 @@
 # Stage 3 Continuation and Acceptance Ledger
 
 Branch: `ryzegpt` · Repository: https://github.com/mohdnurkhairulnizam/RyzeFramework
-Owner: mohdnurkhairulnizam · Last updated: 2026-12-15
+Owner: mohdnurkhairulnizam · Last updated: 2026-12-16
 
 This is the single authoritative ledger for the Stage 3 takeover. Read this file and the latest
 source before continuing. Older handoff documents are historical evidence; they must not override
@@ -125,6 +125,28 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
   tests passed (23 tests); lifecycle semantics regression tests added. Final validation passed:
   Vitest 90 files / 435 tests, TypeScript check, `build:local`, and Python worker tests 23/23.
   The required two-round actual tool-execution acceptance remains pending. Stage 3 remains incomplete.
+
+### Milestone E — live-test defect correction — 2026-12-16
+
+- Root causes verified from source and synthetic authenticated Telegram/OpenCode traces: broad wording
+  such as “Show me what you can do” was not covered by deterministic capability intent routing; the
+  HTTP adapter returned only text and discarded structured tool call/result parts; ordinary model text
+  and direct legacy task-status writes could therefore leave verified work unclosed or represent failed
+  work without a durable recovery state; the inventory also overclaimed `tested` for every registered
+  tool. The skill registry remains declarative and does not stage executable skills, and OpenCode is a
+  local governed execution engine rather than a user-facing Ryze tool.
+- Corrections: broadened exact capability demonstration routing; added bounded OpenCode call/result
+  evidence extraction with a text-only compatibility fallback; verified tool-result evidence now closes
+  one-step tasks as `COMPLETED`, while incomplete or unverified rounds remain `CONTINUING`; centralized
+  legacy `COMPLETED` writes so lifecycle timestamps and terminal state are persisted, and maps legacy
+  `FAILED` writes to explicit `BLOCKED` recovery state unless a caller supplies a more specific lifecycle;
+  registered capabilities no longer claim `tested` without invocation evidence.
+- Integrated evidence added: authenticated owner Telegram path for broad capability wording; synthetic
+  nested OpenCode tool-call/result parts with bounded key extraction; parity coverage for generated
+  plugin/permission/registry tools including `ryze_inspect_capabilities`; focused suite 6 files/38 tests.
+- Validation evidence: full Vitest 90 files/437 tests, `npx tsc --noEmit -p .`, `npm run build:local`,
+  `npm run worker:test` (23/23), and `git diff --check` all pass. This correction does not claim a live
+  HP Windows 10 run or a real two-round owner OpenCode session; those remain owner-side acceptance work.
 
 ## 5. Test evidence commands
 
