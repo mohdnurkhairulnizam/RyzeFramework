@@ -36,6 +36,7 @@ describe("durable specialist assignments", () => {
     const row = await assignments.createSpecialistAssignment({ ownerId: owner!.id, parentTaskId: task.id, channel: "telegram", deliveryTarget: "telegram:private", plan, sourceSnapshot: "sha256:source", workspaceManifestHash: "sha256:manifest", budgetRemaining: 3 });
     await assignments.requestSpecialistAssignmentCancellation(owner!.id, row.id);
     await expect(assignments.requestSpecialistAssignmentCancellation(owner!.id, row.id)).rejects.toThrow(/cannot be cancelled/);
+    expect(await assignments.isParentSpecialistCancellationRequested(owner!.id, task.id)).toBe(true);
   });
 
   it("propagates a parent cancellation request to eligible child assignments", async () => {

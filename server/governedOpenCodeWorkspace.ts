@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ENV } from "./_core/env";
@@ -19,6 +20,9 @@ export type WorkspaceManifest = {
   profile: WorkspaceProfile;
   root: string;
   sourceSnapshot: string;
+  sourceCommit?: string;
+  sourceTree?: string;
+  sourceManifestSha256?: string;
   allowedPaths: string[];
   deniedPaths: string[];
   limits: typeof WORKSPACE_PROFILES[WorkspaceProfile];
@@ -52,6 +56,7 @@ export function workspaceRoot(workspaceId: string) {
 export function createWorkspaceManifest(input: {
   workspaceId: string; jobId: string; proposalId: string; ownerScope: string;
   profile: WorkspaceProfile; sourceSnapshot: string; allowedPaths: string[];
+  sourceCommit?: string; sourceTree?: string; sourceManifestSha256?: string;
   environmentNames?: string[];
 }): WorkspaceManifest {
   assertWorkspaceId(input.workspaceId);
@@ -66,6 +71,7 @@ export function createWorkspaceManifest(input: {
   return {
     workspaceId: input.workspaceId, jobId: input.jobId, proposalId: input.proposalId, ownerScope: input.ownerScope,
     profile: input.profile, root: workspaceRoot(input.workspaceId), sourceSnapshot: input.sourceSnapshot,
+    sourceCommit: input.sourceCommit, sourceTree: input.sourceTree, sourceManifestSha256: input.sourceManifestSha256,
     allowedPaths, deniedPaths: [".env", ".git", "node_modules", "secrets", "credentials", "data", "files"],
     limits: profile, environment: { names: environment, valuesOmitted: true }, createdAt: new Date().toISOString(),
   };
@@ -87,6 +93,9 @@ export function materializeWorkspace(manifest: WorkspaceManifest) {
 export function cleanupWorkspace(workspaceId: string) {
   const root = workspaceRoot(workspaceId);
   if (root === path.parse(root).root || !root.includes(`${path.sep}governed-workspaces${path.sep}`)) throw new Error("Refusing unsafe workspace cleanup.");
+  if (fs.existsSync(root) && process.platform === "win32") {
+    try { execFileSync("icacls.exe", [root, "/reset", "/T", "/C"], { stdio: "ignore" }); } catch { /* best effort before guarded removal */ }
+  }
   if (fs.existsSync(root) && process.platform !== "win32") {
     for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
       if (entry.isFile()) fs.chmodSync(path.join(root, entry.name), 0o600);
@@ -94,6 +103,20 @@ export function cleanupWorkspace(workspaceId: string) {
     fs.chmodSync(root, 0o700);
   }
   fs.rmSync(root, { recursive: true, force: true });
+}
+
+export function applyResearchSecurityBoundary(root: string) {
+  const resolved = path.resolve(root);
+  if (resolved === path.parse(resolved).root || !resolved.includes(`${path.sep}governed-workspaces${path.sep}`)) throw new Error("Refusing an unsafe researcher workspace security boundary.");
+  if (process.platform !== "win32") return { platform: process.platform, enforced: true, mechanism: "owner-read-only-mode" } as const;
+  const user = process.env.USERNAME || process.env.USERPROFILE?.split("\\").pop();
+  if (!user) throw new Error("Windows researcher security boundary requires the current user identity.");
+  try {
+    execFileSync("icacls.exe", [resolved, "/inheritance:r", "/grant:r", `${user}:(OI)(CI)(RX)`, "/deny", `${user}:(OI)(CI)(W,D)`, "/T", "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+  } catch {
+    throw new Error("Windows researcher workspace ACL could not be enforced.");
+  }
+  return { platform: "win32", enforced: true, mechanism: "icacls-read-execute-deny-write-delete" } as const;
 }
 
 const secretPattern = /((?:authorization|api[-_]?key|access[-_]?token|refresh[-_]?token|password|secret|credential|confirmation(code)?)\s*[:=]\s*(?:bearer\s+)?|bearer\s+)[^\s,;]+/gi;

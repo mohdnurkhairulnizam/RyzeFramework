@@ -2,6 +2,9 @@ import crypto from "node:crypto";
 import { addTaskLog, updateTask } from "./db";
 import { createSpecialistDelegationPlan, type SpecialistExecutionReport } from "./governedSpecialistDelegation";
 import { executeSpecialistThroughGovernedOpenCode } from "./governedSpecialistRuntime";
+import type { ApprovedSourceSnapshot } from "./governedSourceSnapshot";
+import type { VerificationCommand } from "./governedTestVerifier";
+import { isParentSpecialistCancellationRequested } from "./specialistAssignments";
 
 export type TwoSpecialistOwnerTaskResult = {
   parentTaskId: string;
@@ -21,13 +24,16 @@ export async function runTwoSpecialistOwnerTask(input: {
   workspaceImplementerId: string;
   allowedPaths: string[];
   sourceSnapshot: string;
+  approvedSourceSnapshot: ApprovedSourceSnapshot;
+  verificationCommand: VerificationCommand;
   researchGoal: string;
   implementationGoal: string;
   run?: typeof executeSpecialistThroughGovernedOpenCode;
   signal?: AbortSignal;
 }): Promise<TwoSpecialistOwnerTaskResult> {
   const run = input.run ?? executeSpecialistThroughGovernedOpenCode;
-  if (input.signal?.aborted) {
+  const cancelled = async () => input.signal?.aborted || await isParentSpecialistCancellationRequested(input.ownerId, input.parentTaskId);
+  if (await cancelled()) {
     await updateTask(input.ownerId, input.parentTaskId, { status: "FAILED", lifecycleState: "CANCELLED", summary: "The owner cancelled the specialist workflow before launch.", stopReason: "Owner cancellation propagated before specialist launch.", nextAction: null, completedAt: new Date() });
     const cancellationDigest = crypto.createHash("sha256").update(`${input.parentTaskId}:cancelled-before-launch`).digest("hex");
     return { parentTaskId: input.parentTaskId, status: "blocked", researcher: { delegationId: "cancelled", ownerScope: input.ownerScope, parentTaskId: input.parentTaskId, workspaceId: input.workspaceResearchId, status: "blocked", summary: "Cancelled before launch.", evidenceDigest: cancellationDigest }, consolidationDigest: cancellationDigest };
@@ -36,11 +42,17 @@ export async function runTwoSpecialistOwnerTask(input: {
   const researcherPlan = createSpecialistDelegationPlan({ delegationId: `delegation_research_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`, ownerScope: input.ownerScope, parentTaskId: input.parentTaskId, specialist: "researcher", goal: input.researchGoal, workspaceId: input.workspaceResearchId, workspaceProfile: "research", allowedPaths: input.allowedPaths, permissions: ["L0_READ"], requiresOwnerApproval: false });
   let researcher: SpecialistExecutionReport;
   try {
-    researcher = await run({ plan: researcherPlan, ownerScope: input.ownerScope, ownerId: input.ownerId, parentTaskId: input.parentTaskId, channel: input.channel, deliveryTarget: input.deliveryTarget, workspaceId: input.workspaceResearchId, sourceSnapshot: input.sourceSnapshot, signal: input.signal });
+    researcher = await run({ plan: researcherPlan, ownerScope: input.ownerScope, ownerId: input.ownerId, parentTaskId: input.parentTaskId, channel: input.channel, deliveryTarget: input.deliveryTarget, workspaceId: input.workspaceResearchId, sourceSnapshot: input.sourceSnapshot, approvedSourceSnapshot: input.approvedSourceSnapshot, verificationCommand: input.verificationCommand, signal: input.signal });
+    if (!researcher.findings) throw new Error("The researcher did not return a validated structured findings report.");
     await addTaskLog(input.ownerId, input.parentTaskId, "ryze", "info", `Research specialist completed with evidence ${researcher.evidenceDigest}.`);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Research specialist failed safely.";
     await addTaskLog(input.ownerId, input.parentTaskId, "system", "error", message);
+    if (await cancelled()) {
+      const cancellationDigest = crypto.createHash("sha256").update(`${input.parentTaskId}:research-cancelled`).digest("hex");
+      await updateTask(input.ownerId, input.parentTaskId, { status: "FAILED", lifecycleState: "CANCELLED", summary: "The owner cancelled the specialist workflow while the researcher was running.", stopReason: "Owner cancellation propagated to the governed researcher process.", nextAction: null, completedAt: new Date() });
+      return { parentTaskId: input.parentTaskId, status: "blocked", researcher: { delegationId: "cancelled", ownerScope: input.ownerScope, parentTaskId: input.parentTaskId, workspaceId: input.workspaceResearchId, status: "blocked", summary: "Researcher cancelled by owner.", evidenceDigest: cancellationDigest }, consolidationDigest: cancellationDigest };
+    }
     await updateTask(input.ownerId, input.parentTaskId, { status: "FAILED", lifecycleState: "BLOCKED", summary: "The required research specialist did not produce a verified result.", stopReason: message, nextAction: "Review the research failure before retrying or reassigning." });
     throw error;
   }
@@ -48,15 +60,16 @@ export async function runTwoSpecialistOwnerTask(input: {
   let implementer: SpecialistExecutionReport | undefined;
   let previousFailure = "";
   for (let round = 1; round <= 3; round += 1) {
-    if (input.signal?.aborted) {
+    if (await cancelled()) {
       await updateTask(input.ownerId, input.parentTaskId, { status: "FAILED", lifecycleState: "CANCELLED", summary: "The owner cancelled the specialist workflow; no further correction round was launched.", stopReason: "Owner cancellation propagated to the specialist process.", nextAction: null, completedAt: new Date() });
       const cancellationDigest = crypto.createHash("sha256").update(JSON.stringify({ researcher, round, cancelled: true })).digest("hex");
       return { parentTaskId: input.parentTaskId, status: "blocked", researcher, consolidationDigest: cancellationDigest };
     }
     const correctionReason = round === 1 ? undefined : `Correction round ${round}: prior failure was ${previousFailure.slice(0, 500)}. Produce materially different verified evidence.`;
-    const implementerPlan = createSpecialistDelegationPlan({ delegationId: `delegation_implement_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`, ownerScope: input.ownerScope, parentTaskId: input.parentTaskId, specialist: "implementer", goal: `${input.implementationGoal} Research evidence digest: ${researcher.evidenceDigest}.${correctionReason ? ` ${correctionReason}` : ""}`, workspaceId: input.workspaceImplementerId, workspaceProfile: "build", allowedPaths: input.allowedPaths, permissions: ["L0_READ", "L1_WRITE_GOVERNED_WORKSPACE", "L2_EXECUTE_GOVERNED_TESTS"], requiresOwnerApproval: false });
+    const researchContext = JSON.stringify({ findings: researcher.findings, evidenceDigest: researcher.evidenceDigest, ownerGoal: input.implementationGoal, allowedPaths: input.allowedPaths });
+    const implementerPlan = createSpecialistDelegationPlan({ delegationId: `delegation_implement_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`, ownerScope: input.ownerScope, parentTaskId: input.parentTaskId, specialist: "implementer", goal: `${input.implementationGoal} Approved research report: ${researchContext}.${correctionReason ? ` ${correctionReason}` : ""}`, workspaceId: input.workspaceImplementerId, workspaceProfile: "build", allowedPaths: input.allowedPaths, permissions: ["L0_READ", "L1_WRITE_GOVERNED_WORKSPACE", "L2_EXECUTE_GOVERNED_TESTS"], requiresOwnerApproval: false });
     try {
-      implementer = await run({ plan: implementerPlan, ownerScope: input.ownerScope, ownerId: input.ownerId, parentTaskId: input.parentTaskId, channel: input.channel, deliveryTarget: input.deliveryTarget, workspaceId: input.workspaceImplementerId, sourceSnapshot: input.sourceSnapshot, signal: input.signal, round, reassignmentReason: correctionReason });
+      implementer = await run({ plan: implementerPlan, ownerScope: input.ownerScope, ownerId: input.ownerId, parentTaskId: input.parentTaskId, channel: input.channel, deliveryTarget: input.deliveryTarget, workspaceId: input.workspaceImplementerId, sourceSnapshot: input.sourceSnapshot, approvedSourceSnapshot: input.approvedSourceSnapshot, verificationCommand: input.verificationCommand, signal: input.signal, round, reassignmentReason: correctionReason });
       await addTaskLog(input.ownerId, input.parentTaskId, "ryze", "info", `Implementer specialist round ${round} completed with evidence ${implementer.evidenceDigest}.`);
       break;
     } catch (error) {

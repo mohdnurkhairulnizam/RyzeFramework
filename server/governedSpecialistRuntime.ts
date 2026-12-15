@@ -1,11 +1,13 @@
 import { runGovernedOpenCodeProcess } from "./governedOpenCodeRunner";
 import { createGovernedWorkspaceForOpenCode } from "./governedOpenCodeRunner";
 import { cleanupWorkspace } from "./governedOpenCodeWorkspace";
-import { executeSpecialistPlan, type SpecialistDelegationPlan, type SpecialistExecutionReport } from "./governedSpecialistDelegation";
+import { materializeApprovedGitSnapshot, type ApprovedSourceSnapshot } from "./governedSourceSnapshot";
+import { executeSpecialistPlan, type SpecialistDelegationPlan, type SpecialistExecutionReport, type SpecialistResearchFindings } from "./governedSpecialistDelegation";
 import { assignmentEvidenceDigest, createSpecialistAssignment, transitionSpecialistAssignment } from "./specialistAssignments";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { executeIndependentTest, inventoryWorkspaceChanges, type VerificationCommand } from "./governedTestVerifier";
 
 export type SpecialistProcessOverrides = {
   spawn?: (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; stdio: ["ignore", "pipe", "pipe"]; windowsHide: boolean }) => {
@@ -22,17 +24,13 @@ function boundedSummary(stdout: string, stderr: string) {
   return text.slice(0, 2000) || "The governed specialist process returned no bounded summary.";
 }
 
-function assertImplementerEvidence(result: Awaited<ReturnType<typeof runGovernedOpenCodeProcess>>, plan: SpecialistDelegationPlan, workspaceRoot: string) {
+function assertImplementerEvidence(result: Awaited<ReturnType<typeof runGovernedOpenCodeProcess>>, plan: SpecialistDelegationPlan, actualChanges: ReturnType<typeof inventoryWorkspaceChanges>, independentTest: Awaited<ReturnType<typeof executeIndependentTest>>) {
   const evidence = result.evidenceSummary;
-  if (!result.workspaceRetained || !evidence || evidence.changedFiles.length === 0) throw new Error(`Implementer evidence must include at least one changed file from the retained governed workspace. Provider output: ${result.stdout.slice(0, 500)}`);
-  if (evidence.reports.length === 0 || evidence.reports.some(report => report.status !== "passed")) throw new Error("Implementer evidence must include a passed test report.");
-  for (const file of evidence.changedFiles) {
+  if (!result.workspaceRetained || !evidence || actualChanges.length === 0) throw new Error(`Implementer evidence must include an actual changed file from the retained governed workspace. Provider output: ${result.stdout.slice(0, 500)}`);
+  if (independentTest.status !== "passed" || independentTest.exitCode !== 0) throw new Error("Implementer independent test verification did not pass.");
+  for (const file of actualChanges) {
     if (!plan.allowedPaths.some(allowed => file.path === allowed || file.path.startsWith(`${allowed}/`))) throw new Error("Implementer changed-file evidence exceeded the delegated workspace paths.");
     if (file.change === "deleted") continue;
-    const absolute = path.resolve(workspaceRoot, file.path);
-    if (!absolute.startsWith(`${path.resolve(workspaceRoot)}${path.sep}`) || !fs.existsSync(absolute)) throw new Error("Implementer changed-file evidence does not exist in the governed workspace.");
-    const bytes = fs.readFileSync(absolute);
-    if (bytes.length !== file.bytes || crypto.createHash("sha256").update(bytes).digest("hex") !== file.digest) throw new Error("Implementer changed-file evidence does not match the governed workspace content.");
   }
 }
 
@@ -51,13 +49,16 @@ export async function executeSpecialistThroughGovernedOpenCode(input: {
   channel: "telegram" | "dashboard";
   deliveryTarget: string;
   sourceSnapshot: string;
+  approvedSourceSnapshot: ApprovedSourceSnapshot;
   signal?: AbortSignal;
   overrides?: SpecialistProcessOverrides;
   round?: number;
   reassignmentReason?: string;
+  verificationCommand: VerificationCommand;
 }): Promise<SpecialistExecutionReport> {
   const plan = input.plan;
   if (plan.workspaceProfile === "inspect") throw new Error("Inspect-only specialist plans cannot launch an executable OpenCode process.");
+  if (!input.approvedSourceSnapshot || input.sourceSnapshot !== input.approvedSourceSnapshot.manifestSha256) throw new Error("Specialist source snapshot provenance is missing or inconsistent.");
   const jobId = `specialist_job_${plan.delegationId}`;
   const workspace = createGovernedWorkspaceForOpenCode({
     workspaceId: input.workspaceId,
@@ -66,9 +67,13 @@ export async function executeSpecialistThroughGovernedOpenCode(input: {
     ownerScope: input.ownerScope,
     profile: plan.workspaceProfile,
     sourceSnapshot: input.sourceSnapshot,
+    sourceCommit: input.approvedSourceSnapshot.commit,
+    sourceTree: input.approvedSourceSnapshot.tree,
+    sourceManifestSha256: input.approvedSourceSnapshot.manifestSha256,
     allowedPaths: plan.allowedPaths,
   });
-  const assignment = await createSpecialistAssignment({ ownerId: input.ownerId, parentTaskId: input.parentTaskId, channel: input.channel, deliveryTarget: input.deliveryTarget, plan, sourceSnapshot: input.sourceSnapshot, workspaceManifestHash: crypto.createHash("sha256").update(JSON.stringify(workspace)).digest("hex"), budgetRemaining: Math.max(0, 3 - (input.round ?? 1)), round: input.round, nextAction: input.reassignmentReason ?? null });
+  materializeApprovedGitSnapshot({ snapshot: input.approvedSourceSnapshot, workspaceRoot: workspace.root, allowedPaths: plan.allowedPaths });
+  const assignment = await createSpecialistAssignment({ ownerId: input.ownerId, parentTaskId: input.parentTaskId, channel: input.channel, deliveryTarget: input.deliveryTarget, plan, sourceSnapshot: input.sourceSnapshot, workspaceManifestHash: crypto.createHash("sha256").update(JSON.stringify(workspace)).digest("hex"), budgetRemaining: Math.max(0, 3 - (input.round ?? 1)), dispatchJobId: jobId, round: input.round, nextAction: input.reassignmentReason ?? null });
   await transitionSpecialistAssignment({ assignmentId: assignment.id, ownerId: input.ownerId, from: "PLANNED", to: "QUEUED" });
   await transitionSpecialistAssignment({ assignmentId: assignment.id, ownerId: input.ownerId, from: "QUEUED", to: "RUNNING" });
   try {
@@ -89,8 +94,15 @@ export async function executeSpecialistThroughGovernedOpenCode(input: {
       }, input.overrides);
       if (result.status !== "succeeded") throw new Error(`Governed specialist process ${result.status} (exit ${result.exitCode}): ${result.stderr.slice(0, 500)}`);
       if (received.specialist === "implementer") {
-        try { assertImplementerEvidence(result, received, workspace.root); }
+        const actualChanges = inventoryWorkspaceChanges({ snapshot: input.approvedSourceSnapshot, workspaceRoot: workspace.root, allowedPaths: received.allowedPaths });
+        const independentTest = await executeIndependentTest(input.verificationCommand, workspace.root, workspace.limits.maxSeconds);
+        try { assertImplementerEvidence(result, received, actualChanges, independentTest); }
         finally { cleanupWorkspace(workspace.workspaceId); }
+        return {
+          summary: boundedSummary(result.stdout, result.stderr),
+          findings: undefined,
+          evidence: { status: result.status, exitCode: result.exitCode, signal: result.signal, outputDigest: result.outputDigest, evidenceDigest: result.evidenceDigest, journalId: result.journalId, workspaceId: input.workspaceId, actualChanges, independentTest },
+        };
       }
       return {
         summary: boundedSummary(result.stdout, result.stderr),
@@ -103,6 +115,7 @@ export async function executeSpecialistThroughGovernedOpenCode(input: {
           journalId: result.journalId,
           workspaceId: input.workspaceId,
         },
+        ...(received.specialist === "researcher" && result.evidenceSummary?.researchFindings ? { findings: result.evidenceSummary.researchFindings as SpecialistResearchFindings } : {}),
       };
     },
     });
@@ -111,7 +124,7 @@ export async function executeSpecialistThroughGovernedOpenCode(input: {
     return report;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Specialist execution failed safely.";
-    await transitionSpecialistAssignment({ assignmentId: assignment.id, ownerId: input.ownerId, from: "RUNNING", to: "BLOCKED", failureDetails: message, nextAction: "Review the specialist evidence before correction or reassignment." }).catch(() => undefined);
+    await transitionSpecialistAssignment({ assignmentId: assignment.id, ownerId: input.ownerId, from: "RUNNING", to: input.signal?.aborted ? "CANCELLED" : "BLOCKED", failureDetails: message, nextAction: input.signal?.aborted ? null : "Review the specialist evidence before correction or reassignment." }).catch(() => undefined);
     throw error;
   }
 }

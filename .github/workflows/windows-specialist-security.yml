@@ -1,0 +1,30 @@
+name: Windows specialist security acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ryzegpt]
+
+jobs:
+  windows-specialist-security:
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run Windows ACL acceptance
+        shell: pwsh
+        run: pnpm exec vitest run server/governedOpenCodeWorkspace.windows.test.ts
+      - name: Run Windows TypeScript validation
+        shell: pwsh
+        run: pnpm exec tsc --noEmit

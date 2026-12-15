@@ -1,25 +1,37 @@
 import express from "express";
 import { createServer, type Server } from "node:http";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const root = mkdtempSync(`${os.tmpdir()}/ryze-specialist-telegram-`);
-const bin = `${root}/bin`;
-const fake = `${bin}/opencode`;
+const source = path.join(root, "source");
+const bin = path.join(root, "bin");
+const fake = path.join(bin, process.platform === "win32" ? "opencode.cmd" : "opencode");
+mkdirSync(path.join(source, "src"), { recursive: true });
 mkdirSync(bin, { recursive: true });
-writeFileSync(fake, `#!/bin/sh
+writeFileSync(path.join(source, "src/parser.ts"), "export const parser = 'baseline';\n");
+writeFileSync(path.join(source, "package.json"), JSON.stringify({ name: "synthetic-source", scripts: { check: "node -e \"if (!require('fs').readFileSync('src/parser.ts','utf8').includes('implemented through fake OpenCode')) process.exit(1)\"" } }) + "\n");
+execFileSync("git", ["init", "-q", source]);
+execFileSync("git", ["-C", source, "config", "user.email", "acceptance@example.test"]);
+execFileSync("git", ["-C", source, "config", "user.name", "Acceptance"]);
+execFileSync("git", ["-C", source, "add", "."]);
+execFileSync("git", ["-C", source, "commit", "-qm", "synthetic approved baseline"]);
+const commit = execFileSync("git", ["-C", source, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+const tree = execFileSync("git", ["-C", source, "rev-parse", "HEAD^{tree}"], { encoding: "utf8" }).trim();
+const fakeScript = `#!/bin/sh
 if [ "$RYZE_GOVERNED_PROFILE" = "build" ]; then
-  mkdir -p src
-  printf '%s' 'implemented through fake OpenCode' > src/parser.ts
+  printf '%s' "export const parser = 'implemented through fake OpenCode';\\n" > src/parser.ts
   digest=$(sha256sum src/parser.ts | cut -d' ' -f1)
-  json='{"changedFiles":[{"path":"src/parser.ts","change":"added","bytes":33,"digest":"DIGEST"}],"reports":[{"kind":"test_report","name":"synthetic parser tests","status":"passed","command":"synthetic","summary":"passed","durationMs":1}]}'
-  printf '%s\n' "$json" | sed "s/DIGEST/$digest/"
+  printf '%s\\n' "{\\"changedFiles\\":[{\\"path\\":\\"src/parser.ts\\",\\"change\\":\\"modified\\",\\"bytes\\":50,\\"digest\\":\\"$digest\\"}],\\"reports\\":[{\\"kind\\":\\"test_report\\",\\"name\\":\\"fake model declaration\\",\\"status\\":\\"passed\\",\\"command\\":\\"fake-model\\",\\"summary\\":\\"declaration only\\",\\"durationMs\\":1}],\\"exactDiff\\":\\"+ implementation\\"}"
 else
-  printf '%s\n' 'read-only research evidence'
+  printf '%s' 'blocked' > unauthorized.txt 2>/dev/null || true
+  printf '%s\\n' '{"researchFindings":{"findings":["parser baseline is readable from the approved Git snapshot"],"sourceReferences":["src/parser.ts"],"identifiedIssues":[],"uncertainties":["synthetic process boundary"],"recommendations":["preserve parser contract"]}}'
 fi
-`);
+`;
+writeFileSync(fake, fakeScript);
 chmodSync(fake, 0o755);
 process.env.PATH = `${bin}${path.delimiter}${process.env.PATH ?? ""}`;
 vi.stubEnv("RYZE_DATA_DIR", root);
@@ -27,6 +39,9 @@ vi.stubEnv("RYZE_LOCAL_MODE", "true");
 vi.stubEnv("RYZE_LOCAL_OWNER_OPEN_ID", "specialist-telegram-owner");
 vi.stubEnv("RYZE_WORKER_OWNER_OPEN_ID", "specialist-telegram-owner");
 vi.stubEnv("RYZE_WORKER_TOKEN", "specialist-worker-token");
+vi.stubEnv("RYZE_GOVERNED_SOURCE_REPOSITORY_ROOT", source);
+vi.stubEnv("RYZE_GOVERNED_SOURCE_COMMIT", commit);
+vi.stubEnv("RYZE_GOVERNED_SOURCE_TREE", tree);
 
 const db = await import("./db");
 const { registerWorkerRoutes } = await import("./workerApi");
@@ -60,27 +75,29 @@ afterAll(async () => {
 });
 
 describe("authenticated Telegram two-specialist acceptance", () => {
-  it("creates one parent, invokes the workflow, and queues final delivery to the originating chat", async () => {
+  it("materializes one clean Git baseline, hands off findings, verifies npm independently, and queues private delivery", async () => {
     const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
       method: "POST",
       headers: { Authorization: "Bearer specialist-worker-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ workerId: "primary", chatId: "710001", senderId: "710001", senderUsername: "owner", senderName: "Owner", text: "/specialists run implement parser safely --path src/parser.ts", messageId: "71000001", isPrivate: true }),
+      body: JSON.stringify({ workerId: "primary", chatId: "710001", senderId: "710001", senderUsername: "owner", senderName: "Owner", text: "/specialists run implement parser safely --path src/parser.ts --path package.json", messageId: "71000001", isPrivate: true }),
     });
     expect(response.status).toBe(202);
     const body = await response.json() as { taskId: string; specialistWorkflow: string; replyQueued: boolean };
     expect(body).toMatchObject({ specialistWorkflow: "completed", replyQueued: true });
     const taskHistory = await db.getSessionTaskHistory(ownerId, (await db.ensureSession(ownerId)).id);
     expect(taskHistory.tasks.find(task => task.id === body.taskId)?.lifecycleState).toBe("COMPLETED");
-    const assignments = await (await db.getDb()).select().from(ryzeSpecialistAssignments).where(eq(ryzeSpecialistAssignments.parentTaskId, body.taskId));
-    expect(assignments.map(row => row.specialistRole)).toEqual(["researcher", "implementer"]);
-    expect(new Set(assignments.map(row => row.executionIdentity)).size).toBe(2);
-    expect(assignments.every(row => row.status === "ACCEPTED")).toBe(true);
     const database = await db.getDb();
-    const commands = await database.select().from(ryzeWorkerCommands);
-    const deliveryRow = commands.find(row => row.payload ? (JSON.parse(row.payload) as Record<string, unknown>).taskId === body.taskId : false);
+    const assignments = await database.select().from(ryzeSpecialistAssignments).where(eq(ryzeSpecialistAssignments.parentTaskId, body.taskId));
+    expect(assignments.map(row => row.specialistRole)).toEqual(["researcher", "implementer"]);
+    expect(assignments.every(row => row.status === "ACCEPTED")).toBe(true);
+    expect(assignments.every(row => row.sourceSnapshot.length === 64 && row.dispatchJobId)).toBe(true);
+    const implementerEvidence = assignments.find(row => row.specialistRole === "implementer")?.executionEvidence ?? "";
+    expect(implementerEvidence).toContain("independentTest");
+    const deliveryRow = (await database.select().from(ryzeWorkerCommands)).find(row => row.payload ? (JSON.parse(row.payload) as Record<string, unknown>).taskId === body.taskId : false);
     const delivery = deliveryRow?.payload ? JSON.parse(deliveryRow.payload) as Record<string, unknown> : {};
     expect(deliveryRow?.command).toBe("send_message");
     expect(delivery).toMatchObject({ chatId: "710001" });
-    expect(String(delivery?.text)).toContain("Consolidated evidence digest");
+    expect(String(delivery.text)).toContain("Consolidated evidence digest");
+    expect(readFileSync(path.join(source, "src/parser.ts"), "utf8")).toContain("baseline");
   });
 });

@@ -32,6 +32,16 @@ export type SpecialistExecutionReport = {
   status: "completed" | "blocked";
   summary: string;
   evidenceDigest: string;
+  evidence?: unknown;
+  findings?: SpecialistResearchFindings;
+};
+
+export type SpecialistResearchFindings = {
+  findings: string[];
+  sourceReferences: string[];
+  identifiedIssues: string[];
+  uncertainties: string[];
+  recommendations: string[];
 };
 
 export type SpecialistCoordinationReport = {
@@ -105,12 +115,22 @@ export function assertSpecialistPlanBinding(plan: SpecialistDelegationPlan, inpu
   return true;
 }
 
+function normalizeResearchFindings(value: SpecialistResearchFindings): SpecialistResearchFindings {
+  const bounded = (items: unknown, label: string) => {
+    if (!Array.isArray(items)) throw new Error(`Research ${label} must be an array.`);
+    return Array.from(new Set(items.filter((item): item is string => typeof item === "string").map(item => item.trim()).filter(Boolean))).slice(0, 16).map(item => item.slice(0, 1000));
+  };
+  const findings = { findings: bounded(value.findings, "findings"), sourceReferences: bounded(value.sourceReferences, "source references"), identifiedIssues: bounded(value.identifiedIssues, "issues"), uncertainties: bounded(value.uncertainties, "uncertainties"), recommendations: bounded(value.recommendations, "recommendations") };
+  if (!findings.findings.length) throw new Error("Researcher must return at least one actual finding.");
+  return findings;
+}
+
 export async function executeSpecialistPlan(input: {
   plan: SpecialistDelegationPlan;
   ownerScope: string;
   parentTaskId: string;
   workspaceId: string;
-  run: (plan: SpecialistDelegationPlan) => Promise<{ summary: string; evidence: unknown }>;
+  run: (plan: SpecialistDelegationPlan) => Promise<{ summary: string; evidence: unknown; findings?: SpecialistResearchFindings }>;
 }): Promise<SpecialistExecutionReport> {
   assertSpecialistPlanBinding(input.plan, input);
   const result = await input.run(input.plan);
@@ -124,6 +144,8 @@ export async function executeSpecialistPlan(input: {
     status: "completed",
     summary,
     evidenceDigest: crypto.createHash("sha256").update(JSON.stringify({ delegationId: input.plan.delegationId, evidence: result.evidence })).digest("hex"),
+    evidence: result.evidence,
+    ...(result.findings ? { findings: normalizeResearchFindings(result.findings) } : {}),
   };
 }
 
@@ -140,7 +162,7 @@ export async function coordinateSpecialistPlans(input: {
   parentTaskId: string;
   workspaceId: string;
   maxRounds?: number;
-  run: (plan: SpecialistDelegationPlan, round: number) => Promise<{ summary: string; evidence: unknown }>;
+  run: (plan: SpecialistDelegationPlan, round: number) => Promise<{ summary: string; evidence: unknown; findings?: SpecialistResearchFindings }>;
 }): Promise<SpecialistCoordinationReport> {
   const maxRounds = Math.max(1, Math.min(3, Math.floor(input.maxRounds ?? 3)));
   if (!input.plans.length) throw new Error("At least one specialist plan is required.");

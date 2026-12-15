@@ -51,10 +51,13 @@ import { GitHubBrowserExecutorAdapter } from "./githubBrowserExecutor";
 import { handleOwnerSkillCatalogTelegramCommand, isSkillCatalogTelegramCommand } from "./skillCatalogTelegram";
 import { handleGovernedTelegramCommand } from "./governedTelegramRuntime";
 import { runTwoSpecialistOwnerTask } from "./twoSpecialistOwnerTask";
+import { inspectConfiguredApprovedGitSnapshot } from "./governedSourceSnapshot";
+import { requestParentSpecialistCancellation } from "./specialistAssignments";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ANALYSIS_BYTES = 64 * 1024;
 const MAX_GENERATED_SUMMARY_BYTES = 64 * 1024;
+const activeSpecialistControllers = new Map<string, AbortController>();
 const workerIdSchema = z.string().regex(/^[a-zA-Z0-9._-]{1,64}$/);
 function managedTimerIdentity(workerId: string, chatId: string, messageId: string) {
   const seed = `${workerId}:${chatId}:${messageId}`;
@@ -204,6 +207,8 @@ export function requestsMemorySummary(text: string) {
 }
 
 function parseTwoSpecialistCommand(text: string) {
+  const cancel = text.trim().match(/^\/specialists(?:@\w+)?\s+cancel\s+(task_[A-Za-z0-9_-]{8,100})$/i);
+  if (cancel) return { action: "cancel" as const, taskId: cancel[1]! };
   const match = text.trim().match(/^\/specialists(?:@\w+)?\s+run\s+(.+)$/i);
   if (!match) return null;
   const words = match[1]!.trim().split(/\s+/);
@@ -219,7 +224,7 @@ function parseTwoSpecialistCommand(text: string) {
   }
   const goal = goalWords.join(" ").trim();
   if (goal.length < 8 || goal.length > 1000 || !paths.length) throw new Error("Describe the bounded goal and name at least one relative file with --path.");
-  return { goal, paths };
+  return { action: "run" as const, goal, paths };
 }
 
 type ExplicitTimerCommand =
@@ -724,22 +729,41 @@ export function registerWorkerRoutes(app: Express) {
       try {
         const command = parseTwoSpecialistCommand(input.data.text);
         if (!command) throw new Error("Use /specialists run <bounded goal> --path <relative file>.");
+        if (command.action === "cancel") {
+          const requested = await requestParentSpecialistCancellation(userId, command.taskId);
+          const controller = activeSpecialistControllers.get(command.taskId);
+          controller?.abort();
+          const message = requested.length || controller ? `Cancellation requested for specialist parent task ${command.taskId}. Running child processes were signalled and no correction round will be launched.` : `No cancellable specialist workflow was found for parent task ${command.taskId}.`;
+          const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, command.taskId, "specialist-workflow-cancel");
+          return void res.status(202).json({ taskId: command.taskId, accepted: true, replyQueued: queued, specialistWorkflow: requested.length || controller ? "cancellation_requested" : "not_found" });
+        }
         const session = await ensureSession(userId);
         const task = await createTask(userId, session.id, input.data.text, "specialist_workflow");
+        const approvedSourceSnapshot = inspectConfiguredApprovedGitSnapshot({ snapshotId: `telegram_${task.id}` });
         await addTaskLog(userId, task.id, "system", "info", "Owner requested a two-specialist workflow; researcher and implementer delivery remain bound to this private Telegram chat.");
-        const outcome = await runTwoSpecialistOwnerTask({
-          ownerId: userId,
-          ownerScope: `owner:${userId}`,
-          parentTaskId: task.id,
-          channel: "telegram",
-          deliveryTarget: `telegram:${input.data.chatId}`,
-          workspaceResearchId: `workspace_research_${task.id}`,
-          workspaceImplementerId: `workspace_implementer_${task.id}`,
-          allowedPaths: command.paths,
-          sourceSnapshot: process.env.RYZE_SOURCE_REVISION ?? "telegram-owner-source",
-          researchGoal: `Inspect the bounded implementation context for: ${command.goal}`,
-          implementationGoal: command.goal,
-        });
+        const controller = new AbortController();
+        activeSpecialistControllers.set(task.id, controller);
+        let outcome: Awaited<ReturnType<typeof runTwoSpecialistOwnerTask>>;
+        try {
+          outcome = await runTwoSpecialistOwnerTask({
+            ownerId: userId,
+            ownerScope: `owner:${userId}`,
+            parentTaskId: task.id,
+            channel: "telegram",
+            deliveryTarget: `telegram:${input.data.chatId}`,
+            workspaceResearchId: `workspace_research_${task.id}`,
+            workspaceImplementerId: `workspace_implementer_${task.id}`,
+            allowedPaths: command.paths,
+            approvedSourceSnapshot,
+            sourceSnapshot: approvedSourceSnapshot.manifestSha256,
+            verificationCommand: { executable: process.platform === "win32" ? "npm.cmd" : "npm", args: ["run", "check"] },
+            researchGoal: `Inspect the bounded implementation context for: ${command.goal}`,
+            implementationGoal: command.goal,
+            signal: controller.signal,
+          });
+        } finally {
+          activeSpecialistControllers.delete(task.id);
+        }
         const summary = outcome.status === "completed"
           ? `The researcher and implementer completed under parent task ${task.id}. Consolidated evidence digest: ${outcome.consolidationDigest}.`
           : `The specialist workflow is blocked under parent task ${task.id}; no unverified implementation was accepted. Evidence digest: ${outcome.consolidationDigest}.`;

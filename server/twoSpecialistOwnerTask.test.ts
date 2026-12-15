@@ -7,6 +7,7 @@ vi.stubEnv("RYZE_DATA_DIR", dataRoot);
 vi.stubEnv("RYZE_LOCAL_OWNER_OPEN_ID", "two-specialist-owner");
 const db = await import("./db");
 const { runTwoSpecialistOwnerTask } = await import("./twoSpecialistOwnerTask");
+const approvedSourceSnapshot = { snapshotId: "snapshot_test", repositoryRoot: dataRoot, commit: "a".repeat(40), tree: "b".repeat(40), manifestSha256: "c".repeat(64), files: [{ path: "src/parser.ts", bytes: 12, sha256: "d".repeat(64) }], excludedPolicy: "test" };
 
 afterAll(async () => { await db.closeDb(); vi.unstubAllEnvs(); rmSync(dataRoot, { recursive: true, force: true }); });
 beforeAll(async () => { await db.getDb(); await db.ensureLocalOwner(); });
@@ -27,11 +28,13 @@ describe("two-specialist parent task", () => {
       workspaceImplementerId: "workspace_implementer_test",
       allowedPaths: ["src/parser.ts"],
       sourceSnapshot: "synthetic-source",
+      approvedSourceSnapshot,
+      verificationCommand: { executable: "node", args: ["-e", "process.exit(0)"] },
       researchGoal: "Inspect parser context safely",
       implementationGoal: "Implement the bounded parser change",
       run: async ({ plan, round }) => {
         seen.push({ specialist: plan.specialist, parentTaskId: plan.parentTaskId, workspaceId: plan.workspaceId, round });
-        return { delegationId: plan.delegationId, ownerScope: plan.ownerScope, parentTaskId: plan.parentTaskId, workspaceId: plan.workspaceId, status: "completed", summary: `${plan.specialist} verified`, evidenceDigest: `${plan.specialist}-evidence` };
+        return { delegationId: plan.delegationId, ownerScope: plan.ownerScope, parentTaskId: plan.parentTaskId, workspaceId: plan.workspaceId, status: "completed", summary: `${plan.specialist} verified`, evidenceDigest: `${plan.specialist}-evidence`, findings: plan.specialist === "researcher" ? { findings: ["parser source is bounded"], sourceReferences: ["src/parser.ts"], identifiedIssues: ["none"], uncertainties: ["none"], recommendations: ["preserve tests"] } : undefined };
       },
     });
     expect(result.status).toBe("completed");
@@ -57,11 +60,13 @@ describe("two-specialist parent task", () => {
       workspaceImplementerId: "workspace_implementer_test_2",
       allowedPaths: ["src/parser.ts"],
       sourceSnapshot: "synthetic-source",
+      approvedSourceSnapshot,
+      verificationCommand: { executable: "node", args: ["-e", "process.exit(0)"] },
       researchGoal: "Inspect parser context safely",
       implementationGoal: "Implement the bounded parser change",
       run: async ({ plan }) => {
         calls.push(plan.goal);
-        if (plan.specialist === "researcher") return { summary: "research verified", evidence: { ok: true } };
+        if (plan.specialist === "researcher") return { summary: "research verified", evidence: { ok: true }, findings: { findings: ["parser source is bounded"], sourceReferences: ["src/parser.ts"], identifiedIssues: ["controlled failure"], uncertainties: [], recommendations: ["retry once"] } };
         throw new Error("same controlled evidence failure");
       },
     });

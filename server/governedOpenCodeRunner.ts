@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { ENV } from "./_core/env";
-import { createWorkspaceManifest, type WorkspaceManifest, type WorkspaceProfile, materializeWorkspace, cleanupWorkspace, sanitizeEvidence, digestEvidence } from "./governedOpenCodeWorkspace";
+import { createWorkspaceManifest, type WorkspaceManifest, type WorkspaceProfile, materializeWorkspace, cleanupWorkspace, sanitizeEvidence, digestEvidence, applyResearchSecurityBoundary } from "./governedOpenCodeWorkspace";
 import { finishJournalAction, journalPreAction, startJournalAction, type FailureCategory } from "./governedActionJournal";
 import { collectGovernedEvidence, type EvidenceArtifact, type EvidenceFile, type EvidenceReport } from "./governedEvidenceCollector";
 
@@ -18,6 +18,9 @@ export type GovernedProcessResult = {
   stderr: string;
   outputDigest: string;
   durationMs: number;
+  processId: number | null;
+  startedAt: string;
+  completedAt: string;
   journalId: string;
   evidenceDigest?: string;
   evidenceSummary?: {
@@ -26,6 +29,7 @@ export type GovernedProcessResult = {
     reports: EvidenceReport[];
     artifacts: EvidenceArtifact[];
     watchdogIncidentRefs: string[];
+    researchFindings?: { findings: string[]; sourceReferences: string[]; identifiedIssues: string[]; uncertainties: string[]; recommendations: string[] };
   };
   workspaceRetained?: boolean;
 };
@@ -106,12 +110,13 @@ function structuredEvidenceFromOutput(stdout: string) {
     if (!line.startsWith("{")) continue;
     try {
       const value = JSON.parse(line) as Record<string, unknown>;
-      if (!Array.isArray(value.changedFiles) && !Array.isArray(value.reports) && typeof value.exactDiff !== "string") continue;
+      if (!Array.isArray(value.changedFiles) && !Array.isArray(value.reports) && typeof value.exactDiff !== "string" && !(value.researchFindings && typeof value.researchFindings === "object")) continue;
       return {
         exactDiff: typeof value.exactDiff === "string" ? value.exactDiff : undefined,
         changedFiles: Array.isArray(value.changedFiles) ? value.changedFiles : [],
         reports: Array.isArray(value.reports) ? value.reports : [],
         artifacts: Array.isArray(value.artifacts) ? value.artifacts : [],
+        researchFindings: value.researchFindings && typeof value.researchFindings === "object" ? value.researchFindings : undefined,
       };
     } catch {
       // Non-JSON progress lines remain bounded log evidence.
@@ -138,12 +143,15 @@ export async function runGovernedOpenCodeProcess(input: GovernedOpenCodeRunInput
   if (!await startJournalAction(input.ownerScope, input.jobId, action.id)) throw new Error("Governed OpenCode action could not be started.");
 
   materializeWorkspace(input.workspace);
+  if (input.workspace.profile === "research") applyResearchSecurityBoundary(input.workspace.root);
   if (input.signal?.aborted) {
     await finishJournalAction({ ownerScope: input.ownerScope, jobId: input.jobId, id: action.id, status: "failed", failureCategory: "process", evidence: { status: "cancelled-before-start" } });
     cleanupWorkspace(input.workspace.workspaceId);
-    return { status: "cancelled", exitCode: null, signal: null, stdout: "", stderr: "", outputDigest: digestEvidence({ status: "cancelled-before-start" }), durationMs: 0, journalId: action.id };
+    const cancelledAt = new Date().toISOString();
+    return { status: "cancelled", exitCode: null, signal: null, stdout: "", stderr: "", outputDigest: digestEvidence({ status: "cancelled-before-start" }), durationMs: 0, processId: null, startedAt: cancelledAt, completedAt: cancelledAt, journalId: action.id };
   }
   const started = Date.now();
+  const startedAt = new Date(started).toISOString();
   const command = overrides.command ?? (process.platform === "win32" ? "opencode.exe" : "opencode");
   let child: ChildLike;
   try {
@@ -185,8 +193,9 @@ export async function runGovernedOpenCodeProcess(input: GovernedOpenCodeRunInput
     sanitizedLogs: [stdout, stderr].filter(Boolean),
     watchdogIncidentRefs: input.evidence?.watchdogIncidentRefs,
   });
-  const evidenceSummary = { exactDiffDigest: resultEvidence.exactDiffDigest, changedFiles: resultEvidence.changedFiles, reports: resultEvidence.reports, artifacts: resultEvidence.artifacts, watchdogIncidentRefs: resultEvidence.watchdogIncidentRefs };
-  const result: GovernedProcessResult = { status: status!, exitCode, signal, stdout: sanitizeEvidence(stdout, maxBytes), stderr: sanitizeEvidence(stderr, maxBytes), outputDigest: digestEvidence({ stdout, stderr }), durationMs: Date.now() - started, journalId: action.id, evidenceDigest: resultEvidence.evidenceDigest, evidenceSummary };
+  const evidenceSummary = { exactDiffDigest: resultEvidence.exactDiffDigest, changedFiles: resultEvidence.changedFiles, reports: resultEvidence.reports, artifacts: resultEvidence.artifacts, watchdogIncidentRefs: resultEvidence.watchdogIncidentRefs, researchFindings: structuredEvidence?.researchFindings as { findings: string[]; sourceReferences: string[]; identifiedIssues: string[]; uncertainties: string[]; recommendations: string[] } | undefined };
+  const completedAt = new Date().toISOString();
+  const result: GovernedProcessResult = { status: status!, exitCode, signal, stdout: sanitizeEvidence(stdout, maxBytes), stderr: sanitizeEvidence(stderr, maxBytes), outputDigest: digestEvidence({ stdout, stderr }), durationMs: Date.now() - started, processId: child.pid ?? null, startedAt, completedAt, journalId: action.id, evidenceDigest: resultEvidence.evidenceDigest, evidenceSummary };
   const failureCategory: FailureCategory | undefined = result.status === "timed_out" ? "timeout" : result.status === "cancelled" ? "process" : result.status === "output_limit" ? "policy" : result.status === "failed" ? "process" : undefined;
   await finishJournalAction({ ownerScope: input.ownerScope, jobId: input.jobId, id: action.id, status: result.status === "succeeded" ? "succeeded" : "failed", failureCategory, result: { status: result.status, exitCode, signal, outputDigest: result.outputDigest, evidenceDigest: result.evidenceDigest }, evidence: { stdout: result.stdout, stderr: result.stderr, durationMs: result.durationMs, evidenceDigest: result.evidenceDigest, evidenceSummary } });
   const workspaceRetained = input.retainWorkspaceOnSuccess === true && result.status === "succeeded";
@@ -194,6 +203,6 @@ export async function runGovernedOpenCodeProcess(input: GovernedOpenCodeRunInput
   return workspaceRetained ? { ...result, workspaceRetained: true } : result;
 }
 
-export function createGovernedWorkspaceForOpenCode(input: { workspaceId: string; jobId: string; proposalId: string; ownerScope: string; profile: WorkspaceProfile; sourceSnapshot: string; allowedPaths: string[]; environmentNames?: string[] }) {
+export function createGovernedWorkspaceForOpenCode(input: { workspaceId: string; jobId: string; proposalId: string; ownerScope: string; profile: WorkspaceProfile; sourceSnapshot: string; sourceCommit?: string; sourceTree?: string; sourceManifestSha256?: string; allowedPaths: string[]; environmentNames?: string[] }) {
   return createWorkspaceManifest(input);
 }

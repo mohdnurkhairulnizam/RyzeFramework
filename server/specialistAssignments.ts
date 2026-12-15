@@ -20,7 +20,7 @@ function digest(value: unknown) { return crypto.createHash("sha256").update(JSON
 
 export async function createSpecialistAssignment(input: {
   ownerId: number; parentTaskId: string; channel: "telegram" | "dashboard"; deliveryTarget: string;
-  plan: SpecialistDelegationPlan; sourceSnapshot: string; workspaceManifestHash: string; budgetRemaining: number; round?: number; nextAction?: string | null;
+  plan: SpecialistDelegationPlan; sourceSnapshot: string; workspaceManifestHash: string; budgetRemaining: number; dispatchJobId?: string; round?: number; nextAction?: string | null;
 }) {
   const db = await getDb();
   const assignmentId = id("assignment");
@@ -29,7 +29,7 @@ export async function createSpecialistAssignment(input: {
     id: assignmentId, ownerId: input.ownerId, parentTaskId: input.parentTaskId, channel: input.channel,
     deliveryTarget: input.deliveryTarget, delegationId: input.plan.delegationId, specialistRole: input.plan.specialist,
     executionIdentity, workspaceId: input.plan.workspaceId, workspaceManifestHash: input.workspaceManifestHash,
-    sourceSnapshot: input.sourceSnapshot, executionProfile: input.plan.workspaceProfile,
+    sourceSnapshot: input.sourceSnapshot, executionProfile: input.plan.workspaceProfile, dispatchJobId: input.dispatchJobId ?? null,
     permittedCapabilities: JSON.stringify(input.plan.permissions), round: Math.max(1, Math.floor(input.round ?? 1)), budgetRemaining: Math.max(0, Math.floor(input.budgetRemaining)), nextAction: input.nextAction ?? null,
     status: "PLANNED" as const, cancellationRequested: false, createdAt: new Date(), updatedAt: new Date(),
   };
@@ -72,6 +72,15 @@ export async function requestParentSpecialistCancellation(ownerId: number, paren
     inArray(ryzeSpecialistAssignments.status, ["PLANNED", "QUEUED", "RUNNING", "REVIEWING"]),
   )).returning();
   return changed;
+}
+
+export async function isParentSpecialistCancellationRequested(ownerId: number, parentTaskId: string) {
+  const db = await getDb();
+  const rows = await db.select({ cancellationRequested: ryzeSpecialistAssignments.cancellationRequested })
+    .from(ryzeSpecialistAssignments)
+    .where(and(eq(ryzeSpecialistAssignments.ownerId, ownerId), eq(ryzeSpecialistAssignments.parentTaskId, parentTaskId), eq(ryzeSpecialistAssignments.cancellationRequested, true)))
+    .limit(1);
+  return rows.length > 0;
 }
 
 export async function reconcileSpecialistAssignments(ownerId: number) {

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
 import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
 
 const dataRoot = mkdtempSync(path.join(os.tmpdir(), "ryze-specialist-runtime-"));
 vi.stubEnv("RYZE_DATA_DIR", dataRoot);
@@ -12,6 +13,16 @@ vi.stubEnv("RYZE_LOCAL_OWNER_OPEN_ID", "specialist-runtime-owner");
 const db = await import("./db");
 const { createSpecialistDelegationPlan } = await import("./governedSpecialistDelegation");
 const { executeSpecialistThroughGovernedOpenCode } = await import("./governedSpecialistRuntime");
+const { inspectApprovedGitSnapshot } = await import("./governedSourceSnapshot");
+const sourceRepo = path.join(dataRoot, "source-repo");
+fs.mkdirSync(path.join(sourceRepo, "src"), { recursive: true });
+fs.writeFileSync(path.join(sourceRepo, "src/parser.ts"), "baseline parser\n");
+execFileSync("git", ["-C", sourceRepo, "init", "-q"]);
+execFileSync("git", ["-C", sourceRepo, "config", "user.email", "test@example.invalid"]);
+execFileSync("git", ["-C", sourceRepo, "config", "user.name", "Test"]);
+execFileSync("git", ["-C", sourceRepo, "add", "."]);
+execFileSync("git", ["-C", sourceRepo, "commit", "-qm", "baseline"]);
+const approvedSourceSnapshot = inspectApprovedGitSnapshot({ repositoryRoot: sourceRepo, commit: execFileSync("git", ["-C", sourceRepo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), snapshotId: "snapshot_runtime" });
 
 class FakeChild extends EventEmitter {
   stdout = new EventEmitter();
@@ -47,7 +58,9 @@ describe("governed specialist production composition", () => {
       workspaceId: "workspace_runtime",
       channel: "telegram",
       deliveryTarget: "telegram:private",
-      sourceSnapshot: "sha256:source",
+      sourceSnapshot: approvedSourceSnapshot.manifestSha256,
+      approvedSourceSnapshot,
+      verificationCommand: { executable: "node", args: ["-e", "process.exit(0)"] },
       overrides: { command: "fake-opencode", spawn: () => child as never },
     });
     await new Promise(resolve => setTimeout(resolve, 20));
@@ -73,7 +86,7 @@ describe("governed specialist production composition", () => {
       allowedPaths: ["src/parser.ts"],
       permissions: ["L0_READ"],
     });
-    await expect(executeSpecialistThroughGovernedOpenCode({ plan, ownerScope: "owner:1", ownerId: 1, parentTaskId: "task_runtime_2", channel: "telegram", deliveryTarget: "telegram:private", workspaceId: "workspace_readonly", sourceSnapshot: "sha256:source" })).rejects.toThrow(/Inspect-only/);
+    await expect(executeSpecialistThroughGovernedOpenCode({ plan, ownerScope: "owner:1", ownerId: 1, parentTaskId: "task_runtime_2", channel: "telegram", deliveryTarget: "telegram:private", workspaceId: "workspace_readonly", sourceSnapshot: "sha256:source", approvedSourceSnapshot, verificationCommand: { executable: "node", args: ["-e", "process.exit(0)"] } })).rejects.toThrow(/Inspect-only/);
   });
 
   it("launches a distinct research profile that cannot write its workspace", async () => {
@@ -83,7 +96,7 @@ describe("governed specialist production composition", () => {
     const plan = createSpecialistDelegationPlan({ delegationId: "delegation_research", ownerScope: "owner:1", parentTaskId: parentTask.id, specialist: "researcher", goal: "Inspect the bounded parser safely.", workspaceId: "workspace_research", workspaceProfile: "research", allowedPaths: ["src/parser.ts"], permissions: ["L0_READ"] });
     const child = new FakeChild();
     let mutationBlocked = false;
-    const promise = executeSpecialistThroughGovernedOpenCode({ plan, ownerScope: "owner:1", ownerId: 1, parentTaskId: parentTask.id, channel: "telegram", deliveryTarget: "telegram:private", workspaceId: "workspace_research", sourceSnapshot: "sha256:source", overrides: {
+    const promise = executeSpecialistThroughGovernedOpenCode({ plan, ownerScope: "owner:1", ownerId: 1, parentTaskId: parentTask.id, channel: "telegram", deliveryTarget: "telegram:private", workspaceId: "workspace_research", sourceSnapshot: approvedSourceSnapshot.manifestSha256, approvedSourceSnapshot, verificationCommand: { executable: "node", args: ["-e", "process.exit(0)"] }, overrides: {
       command: "fake-researcher",
       spawn: (_command, _args, options) => {
         try { fs.writeFileSync(path.join(options.cwd, "unauthorized.txt"), "blocked"); } catch { mutationBlocked = true; }
@@ -91,7 +104,7 @@ describe("governed specialist production composition", () => {
       },
     } });
     await new Promise(resolve => setTimeout(resolve, 20));
-    child.stdout.emit("data", "read-only research evidence");
+    child.stdout.emit("data", `${JSON.stringify({ researchFindings: { findings: ["parser baseline is readable"], sourceReferences: ["src/parser.ts"], identifiedIssues: [], uncertainties: ["synthetic"], recommendations: ["preserve baseline"] } })}\n`);
     child.emit("close", 0, null);
     const report = await promise;
     expect(report.status).toBe("completed");

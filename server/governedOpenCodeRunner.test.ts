@@ -49,6 +49,9 @@ describe("governed OpenCode process runner", () => {
     child.emit("close", 0, null);
     const result = await promise;
     expect(result.status).toBe("succeeded");
+    expect(result.processId).toBe(1234);
+    expect(result.startedAt).toMatch(/T/);
+    expect(result.completedAt).toMatch(/T/);
     expect(calls[0]).toEqual(["fake-opencode", "run", "--format", "json", "Inspect the bounded workspace."]);
     expect(result.stderr).toBe("");
   });
