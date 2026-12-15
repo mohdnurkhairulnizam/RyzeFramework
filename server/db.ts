@@ -65,6 +65,7 @@ export async function getDb() {
     ensureStage2SchemaCompatibility(_sqlite);
     ensureSelfModificationApprovalSchema(_sqlite);
     ensureGovernedActionJournalSchema(_sqlite);
+    ensureCapabilitySnapshotSchema(_sqlite);
   }
   return _db;
 }
@@ -74,6 +75,18 @@ export function ensureSelfModificationApprovalSchema(sqlite: Database.Database) 
   if (!columns.some(column => column.name === "selfModificationApprovalCodeHash")) {
     sqlite.exec("ALTER TABLE `ryze_settings` ADD COLUMN `selfModificationApprovalCodeHash` text");
   }
+}
+
+export function ensureCapabilitySnapshotSchema(sqlite: Database.Database) {
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS ryze_capability_snapshots (
+    id TEXT PRIMARY KEY NOT NULL,
+    userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    applicationStartedAt TEXT NOT NULL,
+    snapshotDigest TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
+    createdAt INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+  );
+  CREATE INDEX IF NOT EXISTS ryze_capability_snapshots_owner_idx ON ryze_capability_snapshots(userId, createdAt);`);
 }
 
 export function ensureGovernedActionJournalSchema(sqlite: Database.Database) {

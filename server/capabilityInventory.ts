@@ -1,0 +1,412 @@
+import { desc, eq } from "drizzle-orm";
+import { getDb, getSelfModificationApprovalCodeHash, getTelegramControl, getWorkerForUser, listActiveSkillGuidance, listSkillRegistryRevisions } from "./db";
+import { ryzeSelfModificationProposals } from "../drizzle/schema";
+import { ENV } from "./_core/env";
+import { getIntegrationStatus, type IntegrationStatus } from "./openCode";
+import { browserBridgeStatus, type BrowserBridgeStatus } from "./browserBridgeService";
+import { getMemoryProviderRuntimeHealth } from "./memoryProviderRuntime";
+import { readWatchdogActivity, type WatchdogActivityView } from "./watchdogActivity";
+import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
+import { BROWSER_BRIDGE_PROVIDER_KEY, isFixedBrowserBridgeProposal } from "./browserBridgeAdapter";
+import { getActiveCatalogAdapterProposal, listCatalogAdapterProposals } from "./catalogAdapterPersistence";
+import { readRuntimeIdentity, type RuntimeIdentity } from "./runtimeIdentity";
+
+/**
+ * Runtime capability inventory (Stage 3 self-awareness).
+ *
+ * The inventory inspects *actual* runtime registries and bounded health
+ * interfaces. It deliberately does not collapse everything into "available":
+ * each capability carries the states it was actually observed in, and the
+ * owner-facing disposition is derived from those states.
+ */
+export const CAPABILITY_INVENTORY_VERSION = "capability-inventory-v2" as const;
+
+export const CAPABILITY_STATES = [
+  "present_in_source", "installed", "registered", "loaded", "enabled", "configured",
+  "connected", "authorized", "healthy", "tested", "needs_setup", "pending_approval",
+  "degraded", "unavailable", "unknown",
+] as const;
+export type CapabilityState = (typeof CAPABILITY_STATES)[number];
+
+export const CAPABILITY_DISPOSITIONS = ["available_now", "available_after_setup", "pending_approval", "unavailable", "unknown"] as const;
+export type CapabilityDisposition = (typeof CAPABILITY_DISPOSITIONS)[number];
+
+export type CapabilityCategory = "core_ai" | "opencode_tool" | "skill" | "adapter" | "browser_desktop" | "communication" | "service" | "governed_execution" | "accounts";
+
+export type CapabilityEntry = {
+  id: string;
+  label: string;
+  category: CapabilityCategory;
+  description: string;
+  states: CapabilityState[];
+  disposition: CapabilityDisposition;
+  requiresOwnerAction: boolean;
+  detail: string;
+};
+
+export type CapabilityInventory = {
+  version: typeof CAPABILITY_INVENTORY_VERSION;
+  generatedAt: string;
+  identity: RuntimeIdentity;
+  entries: CapabilityEntry[];
+  limitations: string[];
+  probeErrors: string[];
+};
+
+export type SkillSummary = { skillId: string; status: string; tier: string; validationStatus: string; activeDeclarative: boolean; permissions: string[] };
+export type AdapterSummary = { providerKey: string; status: string; fixedBrowserBridge: boolean; active: boolean };
+export type PendingProposalSummary = { pendingApproval: number; ownerApproved: number; awaitingProposal: number; failed: number };
+export type TelegramSummary = { adminConfigured: boolean; workerState: "online" | "stale" | "paused" | "offline" | "missing"; accountConfigured: boolean };
+export type WatchdogReader = () => WatchdogActivityView;
+
+export type CapabilityInventoryDependencies = {
+  rootDir?: string;
+  now?: () => string;
+  identity?: () => RuntimeIdentity;
+  listTools?: () => Array<{ name: string; description: string; risk: string }>;
+  integrationStatus?: () => Promise<IntegrationStatus>;
+  browserBridgeStatus?: () => Promise<BrowserBridgeStatus>;
+  watchdogActivity?: WatchdogReader;
+  memoryHealth?: () => Promise<Record<string, unknown>>;
+  skills?: () => Promise<SkillSummary[]>;
+  adapters?: () => Promise<AdapterSummary[]>;
+  activeBrowserBridge?: () => Promise<{ active: boolean }>;
+  proposals?: () => Promise<PendingProposalSummary>;
+  telegram?: () => Promise<TelegramSummary>;
+  masterCodeConfigured?: () => Promise<boolean>;
+  wakeLoopRunning?: () => boolean;
+  nowMs?: () => number;
+};
+
+const WORKER_STALE_MS = 90_000;
+
+function isFresh(date: Date | null | undefined, nowMs: number, maxAgeMs = WORKER_STALE_MS) {
+  return Boolean(date && Number.isFinite(date.getTime()) && nowMs - date.getTime() <= maxAgeMs);
+}
+
+export function deriveDisposition(states: readonly CapabilityState[]): CapabilityDisposition {
+  if (!states.length || (states.length === 1 && states[0] === "unknown")) return "unknown";
+  if (states.includes("unavailable") && !states.includes("needs_setup") && !states.includes("pending_approval")) return "unavailable";
+  if (states.includes("pending_approval")) return "pending_approval";
+  if (states.includes("needs_setup") || states.includes("degraded")) return "available_after_setup";
+  if (states.includes("unavailable")) return "available_after_setup";
+  return "available_now";
+}
+
+function uniqueStates(states: CapabilityState[]): CapabilityState[] {
+  return Array.from(new Set(states));
+}
+
+export function makeEntry(input: Omit<CapabilityEntry, "states" | "disposition" | "requiresOwnerAction"> & { states: CapabilityState[]; requiresOwnerAction?: boolean }): CapabilityEntry {
+  const states = uniqueStates(input.states);
+  const disposition = deriveDisposition(states);
+  return {
+    ...input,
+    description: input.description.slice(0, 300),
+    detail: input.detail.slice(0, 300),
+    states,
+    disposition,
+    requiresOwnerAction: input.requiresOwnerAction ?? (disposition === "available_after_setup" || disposition === "pending_approval"),
+  };
+}
+
+// ---------- default (database-backed) dependencies ----------
+
+async function defaultSkills(userId: number): Promise<SkillSummary[]> {
+  const [revisions, guidance] = await Promise.all([listSkillRegistryRevisions(userId), listActiveSkillGuidance(userId)]);
+  const activeKeys = new Set(guidance.map(item => `${item.skillId}:${item.contentHash}`));
+  return (revisions as Array<{ skillId: string; status: string; tier: string; validationStatus: string; contentHash: string; permissions: string | string[] }>).slice(0, 50).map(row => ({
+    skillId: row.skillId,
+    status: row.status,
+    tier: row.tier,
+    validationStatus: row.validationStatus,
+    activeDeclarative: activeKeys.has(`${row.skillId}:${row.contentHash}`),
+    permissions: Array.isArray(row.permissions) ? row.permissions.slice(0, 8) : safeJsonArray(row.permissions),
+  }));
+}
+
+function safeJsonArray(value: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string").slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function defaultAdapters(userId: number): Promise<AdapterSummary[]> {
+  const rows = await listCatalogAdapterProposals(userId);
+  return rows.slice(0, 30).map(row => ({ providerKey: row.boundary.providerKey, status: row.status, fixedBrowserBridge: isFixedBrowserBridgeProposal(row), active: row.status === "active" }));
+}
+
+async function defaultActiveBrowserBridge(userId: number): Promise<{ active: boolean }> {
+  const row = await getActiveCatalogAdapterProposal(userId, BROWSER_BRIDGE_PROVIDER_KEY);
+  return { active: Boolean(row && isFixedBrowserBridgeProposal(row) && row.ownerApprovalId && row.rollbackCheckpointId && row.validationEvidence) };
+}
+
+async function defaultProposals(userId: number): Promise<PendingProposalSummary> {
+  const db = await getDb();
+  const rows = await db.select({ status: ryzeSelfModificationProposals.status }).from(ryzeSelfModificationProposals)
+    .where(eq(ryzeSelfModificationProposals.userId, userId)).orderBy(desc(ryzeSelfModificationProposals.updatedAt)).limit(200);
+  const count = (values: string[]) => rows.filter(row => values.includes(row.status)).length;
+  return {
+    pendingApproval: count(["tested", "proposal_ready", "isolated"]),
+    ownerApproved: count(["owner_approved", "checkpointed", "promoted", "executed"]),
+    awaitingProposal: count(["requested", "capability_gap_confirmed"]),
+    failed: count(["failed", "test_failed", "promotion_failed", "execution_failed", "delivery_failed", "blocked"]),
+  };
+}
+
+async function defaultTelegram(userId: number, nowMs: () => number): Promise<TelegramSummary> {
+  const control = await getTelegramControl(userId);
+  const worker = await getWorkerForUser(userId, "primary");
+  let workerState: TelegramSummary["workerState"] = "missing";
+  if (worker) {
+    if (worker.status === "paused") workerState = "paused";
+    else if (worker.status === "online" && isFresh(worker.lastHeartbeatAt, nowMs())) workerState = "online";
+    else if (worker.status === "online") workerState = "stale";
+    else workerState = "offline";
+  }
+  return {
+    adminConfigured: Boolean(control.access?.adminTelegramUserId || control.access?.adminTelegramUsername),
+    workerState,
+    accountConfigured: Boolean(control.account && control.account.status !== "removed"),
+  };
+}
+
+async function defaultMasterCodeConfigured(userId: number): Promise<boolean> {
+  return Boolean(await getSelfModificationApprovalCodeHash(userId));
+}
+
+// ---------- inventory ----------
+
+export async function buildCapabilityInventory(userId: number, dependencies: CapabilityInventoryDependencies = {}): Promise<CapabilityInventory> {
+  if (!Number.isInteger(userId) || userId < 1) throw new Error("Capability inventory requires an owner.");
+  const generatedAt = dependencies.now?.() ?? new Date().toISOString();
+  const nowMs = dependencies.nowMs ?? (() => Date.now());
+  const probeErrors: string[] = [];
+  const safe = async <T>(label: string, fn: () => Promise<T>, fallback: T): Promise<T> => {
+    try { return await fn(); } catch { probeErrors.push(label); return fallback; }
+  };
+
+  const identity = (dependencies.identity ?? (() => readRuntimeIdentity(dependencies.rootDir ?? process.cwd())))();
+  const [integration, browserBridge, memory, skills, adapters, activeBrowserBridge, proposals, telegram, masterCode] = await Promise.all([
+    safe("integration", () => (dependencies.integrationStatus ?? getIntegrationStatus)(), { localMode: false, openCode: "unavailable", freeLlmApi: "unavailable", chatReady: false } as IntegrationStatus),
+    safe("browser-bridge", () => (dependencies.browserBridgeStatus ?? browserBridgeStatus)(), { prepared: false, running: false, supervised: false, health: "unreachable", startOnRyzeStart: false } as BrowserBridgeStatus),
+    safe("memory", () => (dependencies.memoryHealth ?? getMemoryProviderRuntimeHealth)(), {} as Record<string, unknown>),
+    safe("skills", () => (dependencies.skills ?? (() => defaultSkills(userId)))(), [] as SkillSummary[]),
+    safe("adapters", () => (dependencies.adapters ?? (() => defaultAdapters(userId)))(), [] as AdapterSummary[]),
+    safe("browser-bridge-adapter", () => (dependencies.activeBrowserBridge ?? (() => defaultActiveBrowserBridge(userId)))(), { active: false }),
+    safe("proposals", () => (dependencies.proposals ?? (() => defaultProposals(userId)))(), { pendingApproval: 0, ownerApproved: 0, awaitingProposal: 0, failed: 0 } as PendingProposalSummary),
+    safe("telegram", () => (dependencies.telegram ?? (() => defaultTelegram(userId, nowMs)))(), { adminConfigured: false, workerState: "missing", accountConfigured: false } as TelegramSummary),
+    safe("master-code", () => (dependencies.masterCodeConfigured ?? (() => defaultMasterCodeConfigured(userId)))(), false),
+  ]);
+  let watchdog: WatchdogActivityView;
+  try {
+    watchdog = (dependencies.watchdogActivity ?? readWatchdogActivity)();
+  } catch {
+    probeErrors.push("watchdog");
+    watchdog = { state: "unavailable" } as WatchdogActivityView;
+  }
+
+  const entries: CapabilityEntry[] = [];
+  const exposed = new Set(identity.openCodeExposedTools);
+
+  // Core AI conversation
+  const chatStates: CapabilityState[] = ["present_in_source", "installed", "registered"];
+  if (identity.openCodeConfigState === "generated") chatStates.push("loaded");
+  if (integration.openCode === "connected") chatStates.push("connected");
+  if (integration.freeLlmApi === "connected") chatStates.push("healthy");
+  if (integration.chatReady) chatStates.push("enabled", "tested");
+  else if (!identity.localMode || integration.openCode === "not_configured" || integration.freeLlmApi === "not_configured") chatStates.push("needs_setup");
+  if (integration.openCode === "unavailable" || integration.freeLlmApi === "unavailable" || integration.freeLlmApi === "unauthorized") chatStates.push("degraded");
+  entries.push(makeEntry({
+    id: "ai.conversation", label: "Conversation through OpenCode and the configured AI gateway", category: "core_ai",
+    description: "Ryze understands requests, plans, and answers using OpenCode with the configured model gateway.",
+    states: chatStates,
+    detail: integration.freeLlmApi === "unauthorized" ? "The AI gateway rejected its key (HTTP 401); update the key in Ryze Settings." : `OpenCode ${integration.openCode}; gateway ${integration.freeLlmApi}; model ${ENV.freeLlmApiModel || "not set"}.`,
+  }));
+
+  // OpenCode native capabilities (governed workspace only)
+  const nativeStates: CapabilityState[] = ["present_in_source", "installed"];
+  const governedSourceReady = Boolean(ENV.governedSourceRepositoryRoot && ENV.governedSourceCommit);
+  nativeStates.push(governedSourceReady ? "configured" : "needs_setup");
+  entries.push(makeEntry({
+    id: "opencode.native_workspace_tools", label: "OpenCode native inspection, edit, and test tools in governed workspaces", category: "core_ai",
+    description: "Inside an owner-approved isolated workspace, OpenCode can read, edit, run tests and builds, and repair work; Ryze validates, approves, and promotes the result.",
+    states: nativeStates,
+    detail: governedSourceReady ? "A governed source revision is configured for self-evolution workspaces." : "Set the governed source repository revision to enable governed OpenCode development.",
+  }));
+  entries.push(makeEntry({
+    id: "opencode.native_chat_shell", label: "Shell, arbitrary file, and network tools in ordinary chat", category: "core_ai",
+    description: "Ordinary conversations intentionally cannot run shell commands, edit arbitrary files, or use generic HTTP.",
+    states: ["present_in_source", "registered", "unavailable"],
+    detail: "Denied by Ryze's OpenCode permission policy for the chat agent (deny-all except Ryze-scoped tools).",
+  }));
+
+  // Registered Ryze tools
+  const tools = (dependencies.listTools ?? (() => createOpenCodeLiveToolRegistry().list().map(tool => ({ name: tool.name, description: tool.description, risk: tool.risk }))))();
+  for (const tool of tools.slice(0, 40)) {
+    const states: CapabilityState[] = ["present_in_source", "installed", "registered", "tested"];
+    if (exposed.has(tool.name)) states.push("loaded", "enabled");
+    else states.push("unavailable");
+    let detail = exposed.has(tool.name) ? "Registered by Ryze and exposed to the active OpenCode agent." : "Registered in Ryze but not exposed to the active OpenCode agent profile; restart Ryze to regenerate the OpenCode configuration.";
+    if (tool.name === "ryze_browser_bridge_browse") {
+      if (activeBrowserBridge.active) states.push("configured");
+      else { states.push("needs_setup"); detail = "Requires the owner-approved Browser Bridge adapter to be active."; }
+    }
+    if (tool.name === "ryze_simulate_controlled_script") {
+      states.push("pending_approval");
+      detail = "Simulation only; requires owner confirmation in the Ryze dashboard.";
+    }
+    if (tool.name === "ryze_get_weather") detail = "Single approved Open-Meteo weather adapter (no credentials).";
+    entries.push(makeEntry({ id: `tool.${tool.name}`, label: tool.name, category: "opencode_tool", description: tool.description, states, detail }));
+  }
+
+  // Skills
+  const activeSkills = skills.filter(skill => skill.activeDeclarative);
+  const pendingSkills = skills.filter(skill => !skill.activeDeclarative && ["approved", "validated", "proposed", "candidate", "catalog_proposed", "staged", "staging"].includes(skill.status));
+  const failedSkills = skills.filter(skill => skill.validationStatus === "failed");
+  if (!skills.length) {
+    entries.push(makeEntry({ id: "skills.builtin_guidance", label: "Owner-approved declarative skills", category: "skill", description: "Owner-approved declarative guidance loaded into conversations.", states: ["present_in_source", "installed", "registered", "unknown"], detail: "No skill revisions are registered for this owner." }));
+  }
+  for (const skill of activeSkills.slice(0, 20)) {
+    entries.push(makeEntry({ id: `skill.${skill.skillId}`, label: skill.skillId, category: "skill", description: "Active declarative skill guidance.", states: ["present_in_source", "installed", "registered", "tested", "loaded", "enabled"], detail: `${skill.tier} skill with ${skill.permissions.join(", ") || "L0_READ"} permissions.` }));
+  }
+  if (pendingSkills.length) entries.push(makeEntry({ id: "skills.pending_activation", label: "Skills awaiting activation", category: "skill", description: "Registered skills that are approved or validated but not yet active.", states: ["registered", "pending_approval"], detail: `${pendingSkills.length} skill revision(s) awaiting owner activation.` }));
+  if (failedSkills.length) entries.push(makeEntry({ id: "skills.failed_validation", label: "Skills that failed validation", category: "skill", description: "Skill revisions whose validation did not pass.", states: ["registered", "unavailable"], detail: `${failedSkills.length} skill revision(s) failed validation and cannot be loaded.` }));
+  entries.push(makeEntry({
+    id: "skills.executable_evolution", label: "Executable skill installation by Ryze", category: "skill",
+    description: "Ryze can register and stage skill revisions; executable third-party skill code is not yet installed automatically.",
+    states: ["present_in_source", "registered", "pending_approval"], detail: "Executable skill activation remains owner-approved and limited to declarative guidance in this build.",
+  }));
+
+  // Adapters
+  const activeAdapters = adapters.filter(adapter => adapter.active);
+  if (!adapters.length) entries.push(makeEntry({ id: "adapters.registry", label: "Provider adapter registry", category: "adapter", description: "Reviewed provider adapters prepared through owner-approved proposals.", states: ["present_in_source", "installed", "registered", "unknown"], detail: "No adapter proposals have been prepared for this owner." }));
+  for (const adapter of activeAdapters.slice(0, 10)) {
+    entries.push(makeEntry({ id: `adapter.${adapter.providerKey}`, label: adapter.providerKey, category: "adapter", description: "Active owner-approved adapter.", states: ["present_in_source", "installed", "registered", "tested", "enabled", "authorized"], detail: adapter.fixedBrowserBridge ? "Fixed Browser Bridge recipe (public HTTPS page retrieval only)." : "Bounded provider adapter." }));
+  }
+  const pendingAdapters = adapters.filter(adapter => !adapter.active && ["proposed", "validated", "approved", "blocked"].includes(adapter.status));
+  if (pendingAdapters.length) entries.push(makeEntry({ id: "adapters.pending", label: "Adapter proposals awaiting owner action", category: "adapter", description: "Adapter proposals that are proposed, validated, approved, or blocked.", states: ["registered", "pending_approval"], detail: `${pendingAdapters.length} proposal(s).` }));
+
+  // Browser and desktop
+  const bridgeStates: CapabilityState[] = ["present_in_source", "installed", "registered"];
+  if (activeBrowserBridge.active) bridgeStates.push("authorized", "enabled");
+  if (browserBridge.running) bridgeStates.push("connected");
+  if (browserBridge.health === "healthy") bridgeStates.push("healthy");
+  if (!activeBrowserBridge.active || !browserBridge.running || browserBridge.health !== "healthy") bridgeStates.push("needs_setup");
+  entries.push(makeEntry({
+    id: "browser.bridge_public_pages", label: "Browser Bridge: public HTTPS page retrieval", category: "browser_desktop",
+    description: "Reads one public HTTPS page at a time through the approved fixed adapter. It is not full browser or computer control.",
+    states: bridgeStates,
+    detail: `Bridge prepared=${browserBridge.prepared}; running=${browserBridge.running}; health=${browserBridge.health}.`,
+  }));
+  entries.push(makeEntry({
+    id: "browser.interactive_control", label: "Interactive browser and desktop control", category: "browser_desktop",
+    description: "Clicking, typing, forms, uploads, downloads, and desktop applications under owner approval.",
+    states: ["present_in_source", "unavailable"], detail: "Not implemented in this build; Browser Bridge only retrieves public pages.",
+  }));
+
+  // Communication
+  const telegramStates: CapabilityState[] = ["present_in_source", "installed", "registered"];
+  if (telegram.adminConfigured && telegram.accountConfigured) telegramStates.push("configured");
+  else telegramStates.push("needs_setup");
+  if (telegram.workerState === "online") telegramStates.push("connected", "healthy");
+  else if (telegram.workerState === "stale") telegramStates.push("degraded");
+  else telegramStates.push("needs_setup");
+  entries.push(makeEntry({
+    id: "telegram.messaging", label: "Telegram messaging", category: "communication",
+    description: "Receive owner requests and deliver replies through the authorized Telegram chat.",
+    states: telegramStates,
+    detail: `Worker ${telegram.workerState}; ${telegram.adminConfigured ? "owner identity configured" : "owner Telegram identity missing"}.`,
+  }));
+  entries.push(makeEntry({ id: "files.store", label: "File input and output", category: "communication", description: "Receive authorized documents and save bounded generated files for the owner.", states: ["present_in_source", "installed", "registered", "configured", "enabled", "tested"] as CapabilityState[], detail: "Owner-scoped local file store with retention and download endpoints." }));
+  const memoryStates: CapabilityState[] = ["present_in_source", "installed", "registered"];
+  const dbOk = memory.canonicalSqliteAvailable !== false;
+  const memorySearchable = memory.searchable === true;
+  if (memory.enabled === true) memoryStates.push("enabled");
+  if (memorySearchable) memoryStates.push("healthy");
+  if (memory.failClosed === true || memory.reconciliationStatus === "failed") memoryStates.push("degraded");
+  if (memory.enabled !== true) memoryStates.push("needs_setup");
+  entries.push(makeEntry({ id: "memory.retrieval", label: "Memory and retrieval", category: "service", description: "Owner-scoped memory search used for context and task outcomes.", states: memoryStates, detail: `Mode ${String(memory.mode ?? "unknown")}; searchable=${memorySearchable}.` }));
+  entries.push(makeEntry({ id: "timers.scheduled", label: "Scheduled timers and reminders", category: "communication", description: "Schedule and report owner reminders during the wake cycle.", states: ["present_in_source", "installed", "registered", "configured", "enabled"], detail: "Application-native five-second wake loop checks due timers." }));
+  const wakeRunning = dependencies.wakeLoopRunning?.() ?? true;
+  entries.push(makeEntry({ id: "wake.loop", label: "Wake loop for approved work", category: "service", description: "Executes only exact owner-approved governed work every five seconds.", states: wakeRunning ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "degraded"], detail: wakeRunning ? "Running with the Ryze server." : "Not running in this process." }));
+  entries.push(makeEntry({ id: "database.local", label: "Local database health", category: "service", description: "SQLite store for tasks, approvals, journal, and settings.", states: ["present_in_source", "installed", "configured", dbOk ? "healthy" : "degraded"], detail: dbOk ? "SQLite reachable." : "SQLite health could not be confirmed." }));
+  const watchdogStates: CapabilityState[] = ["present_in_source", "installed"];
+  if (watchdog.state === "running") watchdogStates.push("enabled", "healthy");
+  else if (watchdog.state === "stale" || watchdog.state === "unavailable") watchdogStates.push("degraded");
+  else watchdogStates.push("needs_setup");
+  entries.push(makeEntry({ id: "watchdog.recovery", label: "Watchdog and recovery", category: "service", description: "Independent supervisor restarts stopped Ryze services through the bounded lifecycle path.", states: watchdogStates, detail: `Watchdog ${watchdog.state}${watchdog.rollbackRequired ? "; rollback required" : ""}.` }));
+  entries.push(makeEntry({ id: "self-awareness.inspection", label: "Runtime self-inspection", category: "service", description: "Inspect Ryze's own tools, skills, adapters, providers, and health on demand.", states: exposed.has("ryze_inspect_capabilities") ? ["present_in_source", "installed", "registered", "loaded", "enabled", "tested", "healthy"] : ["present_in_source", "installed", "registered", "tested", "unavailable"], detail: exposed.has("ryze_inspect_capabilities") ? "Exposed to the active OpenCode agent and answered natively in conversation." : "Available in Ryze but not exposed to the active OpenCode agent." }));
+
+  // Governed execution
+  entries.push(makeEntry({ id: "governed.image_generation", label: "Image generation (local SVG recipe)", category: "governed_execution", description: "Creates a bounded SVG image after one exact owner approval; no external provider.", states: masterCode ? ["present_in_source", "installed", "registered", "configured", "tested", "authorized"] : ["present_in_source", "installed", "registered", "needs_setup"], detail: masterCode ? "Requires one master-code approval per request." : "Set the master approval code in Settings." }));
+  entries.push(makeEntry({
+    id: "governed.opencode_self_evolution", label: "Governed OpenCode self-evolution", category: "governed_execution",
+    description: "Inspect Ryze's own source in an isolated workspace, prepare an exact change, test it, obtain owner approval, checkpoint, promote, verify, and roll back on failure.",
+    states: ["present_in_source", "installed", "registered", ...(governedSourceReady ? ["configured" as CapabilityState] : ["needs_setup" as CapabilityState]), ...(masterCode ? ["authorized" as CapabilityState] : [])],
+    detail: governedSourceReady ? "Governed source revision configured." : "Configure the governed source repository to enable self-evolution workspaces.",
+  }));
+  if (proposals.pendingApproval || proposals.ownerApproved || proposals.awaitingProposal || proposals.failed) {
+    const states: CapabilityState[] = ["registered"];
+    if (proposals.pendingApproval) states.push("pending_approval");
+    if (proposals.ownerApproved) states.push("enabled");
+    if (proposals.failed) states.push("degraded");
+    if (!proposals.pendingApproval && !proposals.ownerApproved && !proposals.failed) states.push("unknown");
+    entries.push(makeEntry({ id: "governed.proposals", label: "Governed change proposals", category: "governed_execution", description: "Self-modification proposals awaiting or following owner approval.", states, detail: `${proposals.pendingApproval} awaiting approval; ${proposals.ownerApproved} approved and executing; ${proposals.failed} failed.` }));
+  }
+
+  // Accounts and services
+  entries.push(makeEntry({
+    id: "accounts.github", label: "GitHub account integration", category: "accounts",
+    description: "Use the owner's GitHub account (repositories, issues, pull requests) through a connected, scoped integration.",
+    states: ["needs_setup"], detail: "Not integrated in this build. Ryze can only work on GitHub when the owner connects an integration.",
+    requiresOwnerAction: true,
+  }));
+  entries.push(makeEntry({ id: "accounts.other_services", label: "Google, email, calendar, and other connected accounts", category: "accounts", description: "Owner-authorized cloud account management.", states: ["needs_setup"], detail: "Not integrated in this build.", requiresOwnerAction: true }));
+
+  return {
+    version: CAPABILITY_INVENTORY_VERSION,
+    generatedAt,
+    identity,
+    entries,
+    limitations: [
+      "Ordinary chat has no shell, arbitrary-file, or generic network access; those tools exist only inside governed workspaces.",
+      "Browser Bridge retrieves public HTTPS pages only; it is not full browser or computer control.",
+      "A registered capability is not proof that its provider or account is healthy.",
+      "No credentials, secrets, or private file contents are read for this report.",
+    ],
+    probeErrors: Array.from(new Set(probeErrors)),
+  };
+}
+
+/** Bounded, non-sensitive snapshot used for change comparison. */
+export type CapabilitySnapshot = {
+  version: typeof CAPABILITY_INVENTORY_VERSION;
+  capturedAt: string;
+  applicationStartedAt: string;
+  ryzeVersion: string;
+  sourceRevision: string | null;
+  buildId: string | null;
+  configDigest: string;
+  configVersion: string;
+  openCodeProfileDigest: string | null;
+  entries: Array<{ id: string; disposition: CapabilityDisposition; states: CapabilityState[]; requiresOwnerAction: boolean }>;
+};
+
+export function toCapabilitySnapshot(inventory: CapabilityInventory): CapabilitySnapshot {
+  return {
+    version: inventory.version,
+    capturedAt: inventory.generatedAt,
+    applicationStartedAt: inventory.identity.applicationStartedAt,
+    ryzeVersion: inventory.identity.ryzeVersion,
+    sourceRevision: inventory.identity.sourceRevision,
+    buildId: inventory.identity.buildId,
+    configDigest: inventory.identity.activeConfigDigest,
+    configVersion: inventory.identity.activeConfigVersion,
+    openCodeProfileDigest: inventory.identity.openCodeProfileDigest,
+    entries: inventory.entries.slice(0, 120).map(entry => ({ id: entry.id.slice(0, 80), disposition: entry.disposition, states: entry.states, requiresOwnerAction: entry.requiresOwnerAction })),
+  };
+}

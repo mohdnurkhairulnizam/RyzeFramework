@@ -78,6 +78,7 @@ describe("managed Windows OpenCode configuration", () => {
       });
 
       expect(tools.map(tool => tool.name)).toEqual([
+        "ryze_inspect_capabilities",
         "ryze_read_memory",
         "ryze_list_files",
         "ryze_generate_note",

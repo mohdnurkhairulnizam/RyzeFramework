@@ -74,6 +74,7 @@ describe("approved skill guidance at OpenCode runtime", () => {
     await runOpenCodeChat(73, "session-73", { id: "task-74", prompt });
 
     const sentPrompt = openCodeMocks.sendOpenCodePrompt.mock.calls[0]?.[1] as string;
-    expect(sentPrompt).toBe(prompt);
+    expect(sentPrompt).toMatch(/\[RYZE RUNTIME CONTEXT[^\]]*\]\n\nWhat is 2 plus 2\?$/);
+    expect(sentPrompt).not.toContain("Prefer locally suitable plants.");
   });
 });

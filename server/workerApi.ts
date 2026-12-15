@@ -999,10 +999,10 @@ export function registerWorkerRoutes(app: Express) {
           ? "Return only a concise Markdown summary of the supplied document. Do not discuss file creation, attachment tools, chat capabilities, or how to save the result. Do not include a code fence or preamble; provide only the summary content."
           : task.prompt;
         const summaryTask = { ...task, prompt: subadmin ? subadminPrompt(subadmin, summaryPrompt) : summaryPrompt };
-        result = await runOpenCodeChat(userId, session.id, summaryTask, fileContext ?? conversationContext);
+        result = await runOpenCodeChat(userId, session.id, summaryTask, fileContext ?? conversationContext, { allowCapabilityAnswer: !subadmin });
       }
     } else if (ENV.localMode && Boolean(ENV.freeLlmApiKey)) {
-      result = await runOpenCodeChat(userId, session.id, { ...task, prompt: subadmin ? subadminPrompt(subadmin, task.prompt) : task.prompt });
+      result = await runOpenCodeChat(userId, session.id, { ...task, prompt: subadmin ? subadminPrompt(subadmin, task.prompt) : task.prompt }, undefined, { allowCapabilityAnswer: !subadmin });
     } else if (subadmin) {
       result = { summary: "The local model service is not configured, so I could not answer without invoking owner-only sandbox features.", success: false };
       await updateTask(userId, task.id, { status: "FAILED", summary: result.summary, completedAt: new Date() });

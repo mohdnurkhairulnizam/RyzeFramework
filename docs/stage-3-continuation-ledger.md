@@ -1,0 +1,111 @@
+# Stage 3 Continuation and Acceptance Ledger
+
+Branch: `ryzegpt` · Repository: https://github.com/mohdnurkhairulnizam/RyzeFramework
+Owner: mohdnurkhairulnizam · Last updated: 2026-12-15
+
+This is the single authoritative ledger for the Stage 3 takeover. Read this file and the latest
+source before continuing. Older handoff documents are historical evidence; they must not override
+the status recorded here.
+
+## 1. Baseline verified at takeover (2026-12-15)
+
+| Item | Value |
+|---|---|
+| Remote branch head at takeover | `63a99f95b7df0e720274e952ba647e15837fda8e` (same as the known baseline; remote had not advanced) |
+| Branch | `ryzegpt` (single-branch clone of origin) |
+| Sandbox baseline checks | `pnpm install --frozen-lockfile`, `vitest run` 86 files / 411 tests pass, `tsc --noEmit` pass |
+| Owner-reported state | Phase 0 Windows installer installed on HP notebook; Ryze's conversational capability answer was stale ("same toolset as before, no upgrades") |
+
+## 2. Root cause of the stale capability answer (verified in source)
+
+The ordinary conversation path (dashboard **and** Telegram) is `runOpenCodeChat` →
+`sendOpenCodePrompt` → OpenCode HTTP API with agent `ryze-agent`. The OpenCode agent can only call
+tools that are (a) declared in the generated plugin and (b) allowed by the generated permission
+policy (`scripts/windows/ensure-opencode-config.mjs`).
+
+Findings:
+
+1. `ryze_inspect_capabilities` was registered in Ryze's live tool registry (`server/openCodeLiveTools.ts`)
+   and served by the bridge (`/api/opencode/v1/tools/execute`), **but it was not declared in the
+   generated OpenCode plugin nor in the permission allowlist**. The agent therefore had no
+   capability-inspection tool, and the model answered from memory ("same toolset").
+2. The `ryze-agent` system prompt contained no instruction to inspect runtime state for capability
+   questions, and no runtime identity (version/revision/start time) was injected into prompts.
+3. The WP-6 inspection report described registered tools and health, but had no runtime identity,
+   no per-capability state model, no persisted snapshot, and no "changes since previous session"
+   comparison. A dashboard panel alone could not help a Telegram conversation.
+4. The bridge (`isActiveOwnerToolSession`) already allows owner dashboard/Telegram sessions with no
+   sub-admin binding; sub-admin sessions are denied, which is preserved.
+
+## 3. Master Stage 3 objectives
+
+Stage 3 = a capable, adaptive, governed personal AI operator. Ryze is the central authority;
+OpenCode is the governed execution engine; internal agents are subordinate; external AI platforms
+are consultants; Stage 2 memory remains canonical; no agent approves or promotes its own work.
+
+| # | Workstream | Existing work packages | Status (2026-12-15) |
+|---|---|---|---|
+| WS1 | OpenCode capabilities and permission architecture | WP-8 workspace runner, WP-9 journal/evidence, WP-10 checkpoint/recovery, WP-13 OpenCode-backed execution, WP-14 bounded repair/wake continuation | WP-8/WP-9 implemented + tested; WP-10 first slice implemented; live-install checkpoint, retry execution, wake-loop continuation for governed OpenCode = in progress |
+| WS2 | Progressive skill acquisition | WP-1 protected skill registry, catalog browse/proposal, adapter promotion (Milestone 2) | Registry, catalog, declarative activation, rollback implemented + tested. Discovery→evaluation→isolated staging→activation of *executable* skills NOT implemented (declarative only) |
+| WS3 | Adaptive problem solving and recovery | WP-7 bounded task-completion loop, `governedRetryCoordinator`, `decideBoundedRetry` | Implemented + tested for allowlisted methods |
+| WS4 | Browser and desktop operation | Browser Bridge (public HTTPS retrieval), Milestone 2 approval path | Public page retrieval only; interactive control NOT implemented (honestly reported by inventory) |
+| WS5 | Authorized account and service management | Telegram accounts/sub-admins, FreeLLMAPI profiles, execution grants | Telegram + gateway profile management implemented; GitHub/Google/email integration NOT implemented (reported as needs_setup) |
+| WS6 | Internal multi-agent orchestration | OpenCode agents/subagents; governed workspaces | Single governed agent; specialist delegation NOT implemented |
+| WS7 | External AI consultation | Not implemented | Immutable goal contract, consultant loop, provenance NOT implemented |
+| — | Governed self-improvement (WP-11, WP-12) | Exact proposal (`governedSelfEvolution.ts`), master-code approval, promotion coordinator + revision store | Modules implemented + unit tested; natural-language end-to-end OpenCode→diff→exact proposal→approval→promotion→verification flow = in progress |
+| — | Self-awareness | WP-6 + this takeover | Implemented (see §4) |
+
+## 4. Completed in this takeover
+
+### Self-awareness (WS: cross-cutting) — 2026-12-15
+
+- `server/runtimeIdentity.ts`: installed version (`package.json`), source revision
+  (`ryze-source-revision.txt` marker → `RYZE_SOURCE_REVISION` env → unknown), build id, application
+  start time, non-secret config digest, generated OpenCode profile digest and exposed tool list
+  (fails closed if the config contains credential-like keys).
+- `server/capabilityInventory.ts`: per-capability states (present_in_source, installed, registered,
+  loaded, enabled, configured, connected, authorized, healthy, tested, needs_setup,
+  pending_approval, degraded, unavailable, unknown) and derived dispositions (available_now,
+  available_after_setup, pending_approval, unavailable, unknown). Covers core AI, OpenCode native
+  tools, every registered tool, skills, adapters, browser/desktop, Telegram, files, memory, timers,
+  wake loop, database, watchdog, image generation, governed self-evolution, accounts.
+- `server/capabilitySnapshot.ts` + `ryze_capability_snapshots` table: bounded, secret-free snapshots
+  (max 20 per owner, 64 KiB), comparison against the most recent snapshot from a *different*
+  application start; no baseline → states so honestly.
+- `server/capabilityIntent.ts`: deterministic natural-language routing (EN + Malay) for capability
+  questions; ordinary task requests are not hijacked.
+- `server/capabilityAnswer.ts`: plain-language answer with Available now / Available after setup /
+  Pending approval / Unavailable / Changes sections, ≤ 3 800 chars.
+- `runOpenCodeChat` (shared by dashboard and Telegram) answers capability questions from a fresh
+  inspection **before** calling the model; failures fall back to the model. Ordinary prompts are
+  prefixed with a bounded `[RYZE RUNTIME CONTEXT]` block. Sub-admin sessions never get owner
+  capability answers.
+- `ryze_inspect_capabilities` now returns runtime identity, full inventory, and change set.
+  OpenCode plugin + permission list updated (generator parity test). `capabilityAwareness` tRPC
+  query added for the dashboard.
+- Tests: `server/capabilityAwareness.test.ts` (12), `server/capabilityTelegramIntegration.test.ts` (5,
+  real worker HTTP inbound path), generator parity; full suite 88 files / 428 tests pass.
+
+## 5. Test evidence commands
+
+```bash
+pnpm install --frozen-lockfile
+pnpm test            # vitest run
+pnpm check           # tsc --noEmit
+pnpm build:local
+pnpm worker:test     # python worker tests
+```
+
+## 6. Known failures / accepted limitations
+
+- No Windows 10 client acceptance performed by the AI. Only owner-reported results are accepted as such.
+- Interactive browser/desktop control, external account integrations, multi-agent specialists, and
+  external AI consultation are not implemented; they are reported honestly as such.
+- Timer/watchdog behaviour validated only by owner-reported disposable Windows runs.
+
+## 7. Owner-side actions (collect at final delivery)
+
+1. Install the new Windows release (see final delivery report).
+2. Restart Ryze so `Start-Ryze.cmd` regenerates `opencode.json` with `ryze_inspect_capabilities`.
+3. Ask Telegram: "Are you aware what you can do? Is there any upgrade? Since last you online?"
+4. Restart Ryze, ask "What changed since your last session?" to verify change tracking.

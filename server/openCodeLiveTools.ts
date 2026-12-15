@@ -10,6 +10,7 @@ import { getActiveCatalogAdapterProposal } from "./catalogAdapterPersistence";
 import { BROWSER_BRIDGE_MAX_ERROR_CHARS, BROWSER_BRIDGE_MAX_MARKDOWN_CHARS, BROWSER_BRIDGE_PROVIDER_KEY, browserBridgeRecipeRegistry, isFixedBrowserBridgeProposal, validateBrowserBridgeInput } from "./browserBridgeAdapter";
 import { createOpenMeteoWeatherAdapter, validateWeatherInput } from "./weatherAdapter";
 import { requestSelfCapabilityInspection } from "./selfCapabilityInspection";
+import { buildCapabilityReport, inspectCapabilityReportWithoutPersistence } from "./capabilityAnswer";
 import path from "node:path";
 
 const selfCapabilityInput = z.object({}).strict();
@@ -29,6 +30,20 @@ const selfCapabilityResult = z.object({
   serviceSurfaces: z.array(z.object({ id: z.string().max(80), label: z.string().max(160), mode: z.string().max(80), state: z.enum(["present", "missing"]) }).strict()).max(20),
   structure: z.array(z.object({ path: z.string().max(120), present: z.boolean(), files: z.number().int().nonnegative(), directories: z.number().int().nonnegative(), skippedSensitiveEntries: z.number().int().nonnegative(), truncated: z.boolean() }).strict()).max(20),
   limitations: z.array(z.string().max(300)).max(30),
+  runtime: z.object({
+    ryzeVersion: z.string().max(40), sourceRevision: z.string().max(40).nullable(), buildId: z.string().max(64).nullable(),
+    applicationStartedAt: z.string().max(40), activeConfigVersion: z.string().max(40), openCodeConfigState: z.string().max(20),
+    openCodeExposedTools: z.array(z.string().max(80)).max(40), openCodeNativeMutationAllowed: z.boolean(),
+  }).strict().optional(),
+  capabilitiesInventory: z.array(z.object({
+    id: z.string().max(100), label: z.string().max(120), category: z.string().max(32), description: z.string().max(300),
+    states: z.array(z.string().max(32)).max(16), disposition: z.string().max(32), requiresOwnerAction: z.boolean(), detail: z.string().max(300),
+  }).strict()).max(120).optional(),
+  changes: z.object({
+    hasBaseline: z.boolean(), previousApplicationStartedAt: z.string().max(40).nullable(),
+    runtime: z.object({ versionChanged: z.boolean(), revisionChanged: z.boolean(), buildChanged: z.boolean(), configChanged: z.boolean(), openCodeProfileChanged: z.boolean() }).strict(),
+    added: z.array(z.string().max(100)).max(50), removed: z.array(z.string().max(100)).max(50), changed: z.array(z.string().max(200)).max(50),
+  }).strict().optional(),
 }).strict();
 
 const readMemoryInput = z.object({ query: z.string().trim().max(500) }).strict();
@@ -101,13 +116,16 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
   const registry = new OpenCodeToolRegistry();
   registry.register({
     name: "ryze_inspect_capabilities",
-    description: "Inspect Ryze's current registered capabilities, known limits, approved service surfaces, and bounded local health status. This is read-only, skips sensitive names, returns no file contents or secrets, and cannot change the system.",
+    description: "Inspect Ryze's actual runtime capabilities: installed version, source revision, tools exposed to the active agent, skills, adapters, providers, service health, per-capability states and dispositions, and changes since the previous session. Read-only; returns no file contents or secrets.",
     risk: "L0_READ",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     validateInput: value => selfCapabilityInput.parse(value),
     execute: async (_rawInput, context) => {
       if (!context) throw new Error("Owner context is required.");
       const report = await requestSelfCapabilityInspection(context.ownerId);
+      // The snapshot is best-effort: if durable storage is unavailable the tool
+      // still answers from the live inventory and states that no baseline exists.
+      const capability = await buildCapabilityReport(context.ownerId).catch(() => inspectCapabilityReportWithoutPersistence(context.ownerId));
       return {
         summary: report.summary,
         readOnly: true as const,
@@ -117,11 +135,30 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
         serviceSurfaces: report.serviceSurfaces.map(surface => ({ id: surface.id, label: surface.label, mode: surface.mode, state: surface.state })),
         structure: report.structure,
         limitations: [...report.limitations],
+        runtime: {
+          ryzeVersion: capability.inventory.identity.ryzeVersion,
+          sourceRevision: capability.inventory.identity.sourceRevision,
+          buildId: capability.inventory.identity.buildId,
+          applicationStartedAt: capability.inventory.identity.applicationStartedAt,
+          activeConfigVersion: capability.inventory.identity.activeConfigVersion,
+          openCodeConfigState: capability.inventory.identity.openCodeConfigState,
+          openCodeExposedTools: capability.inventory.identity.openCodeExposedTools,
+          openCodeNativeMutationAllowed: capability.inventory.identity.openCodeNativeMutationAllowed,
+        },
+        capabilitiesInventory: capability.inventory.entries.map(entry => ({ id: entry.id, label: entry.label, category: entry.category, description: entry.description, states: entry.states, disposition: entry.disposition, requiresOwnerAction: entry.requiresOwnerAction, detail: entry.detail })),
+        changes: {
+          hasBaseline: capability.changes.hasBaseline,
+          previousApplicationStartedAt: capability.changes.previousApplicationStartedAt,
+          runtime: { versionChanged: capability.changes.runtime.versionChanged, revisionChanged: capability.changes.runtime.revisionChanged, buildChanged: capability.changes.runtime.buildChanged, configChanged: capability.changes.runtime.configChanged, openCodeProfileChanged: capability.changes.runtime.openCodeProfileChanged },
+          added: capability.changes.added.map(item => item.id),
+          removed: capability.changes.removed.map(item => item.id),
+          changed: capability.changes.changed.map(item => `${item.id}: ${item.from} -> ${item.to}`),
+        },
       };
     },
     validateResult: value => selfCapabilityResult.parse(value),
     timeoutMs: 20_000,
-    maxResultBytes: 120_000,
+    maxResultBytes: 160_000,
   });
   registry.register({
     name: "ryze_read_memory",

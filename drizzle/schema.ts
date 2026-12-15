@@ -610,4 +610,15 @@ export const ryzeTelegramLogs = sqliteTable("ryze_telegram_logs", {
   createdAt: timestampMs("createdAt"),
 });
 
+export const ryzeCapabilitySnapshots = sqliteTable("ryze_capability_snapshots", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  applicationStartedAt: text("applicationStartedAt").notNull(),
+  snapshotDigest: text("snapshotDigest").notNull(),
+  snapshot: text("snapshot").notNull(),
+  createdAt: timestampMs("createdAt"),
+}, (table) => [
+  index("ryze_capability_snapshots_owner_idx").on(table.userId, table.createdAt),
+]);
+
 export type User = typeof users.$inferSelect;
