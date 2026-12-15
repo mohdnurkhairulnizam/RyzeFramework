@@ -44,6 +44,15 @@ function assertId(value: string, label: string) { if (!idPattern.test(value)) th
 function assertRevision(value: string, label: string) { if (!revisionPattern.test(value)) throw new Error(`Invalid ${label}.`); }
 function digest(value: unknown) { return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex"); }
 
+export function exactSelfEvolutionProposalHash(proposal: Omit<ExactSelfEvolutionProposal, "proposalHash"> | ExactSelfEvolutionProposal) {
+  const { proposalHash: _, ...payload } = proposal as ExactSelfEvolutionProposal;
+  return digest(payload);
+}
+
+export function verifyExactSelfEvolutionProposal(proposal: ExactSelfEvolutionProposal) {
+  return exactSelfEvolutionProposalHash(proposal as Omit<ExactSelfEvolutionProposal, "proposalHash">) === proposal.proposalHash;
+}
+
 export function createGovernedCheckpoint(input: { checkpointId: string; ownerScope: string; proposalId: string; activeRevision: string; workspaceId: string }) {
   assertId(input.checkpointId, "checkpoint identifier");
   assertId(input.proposalId, "proposal identifier");
@@ -83,7 +92,9 @@ export async function restoreGovernedCheckpoint(input: { checkpoint: CheckpointR
 }
 
 export function decideBoundedRetry(input: { budget: RetryBudget; history: RetryOutcome[]; proposedMethodKey: string; failureCategory?: string }): RetryDecision {
-  if (!Number.isInteger(input.budget.maxAttempts) || input.budget.maxAttempts < 1 || input.budget.attempted >= input.budget.maxAttempts) return { allowed: false, reason: "attempt_budget_exhausted", nextRetryOrdinal: input.budget.attempted };
+  const budgetValues = [input.budget.maxAttempts, input.budget.maxRecoveryAttempts, input.budget.attempted, input.budget.recoveries];
+  if (!budgetValues.every(value => Number.isSafeInteger(value) && value >= 0) || input.budget.maxAttempts < 1 || input.budget.maxRecoveryAttempts < 1) return { allowed: false, reason: "invalid_retry_budget", nextRetryOrdinal: Math.max(0, input.budget.attempted || 0) };
+  if (input.budget.attempted >= input.budget.maxAttempts) return { allowed: false, reason: "attempt_budget_exhausted", nextRetryOrdinal: input.budget.attempted };
   if (input.budget.recoveries >= input.budget.maxRecoveryAttempts) return { allowed: false, reason: "recovery_budget_exhausted", nextRetryOrdinal: input.budget.attempted };
   const sameKnownFailure = input.history.some(item => item.methodKey === input.proposedMethodKey && (item.status === "failed" || item.status === "interrupted") && item.failureCategory === input.failureCategory && ["policy", "scope", "timeout"].includes(item.failureCategory ?? ""));
   if (sameKnownFailure) return { allowed: false, reason: "same_known_bad_method_rejected", nextRetryOrdinal: input.budget.attempted };
@@ -105,5 +116,5 @@ export function buildExactSelfEvolutionProposal(input: {
   if (![input.maxAttempts, input.timeLimitSeconds, input.recoveryLimit].every(value => Number.isSafeInteger(value) && value >= 1)) throw new Error("Proposal limits are invalid.");
   const evidence = collectGovernedEvidence({ ...input.evidence, jobId: input.evidence.jobId, proposalId: input.proposalId, ownerScope: input.ownerScope, baselineRevision: input.baselineRevision, workspaceRevision: input.workspaceRevision });
   const proposalWithoutHash = { version: "governed-self-evolution-proposal-v1" as const, proposalId: input.proposalId, ownerScope: input.ownerScope, goal: input.goal.trim(), baselineRevision: input.baselineRevision, workspaceRevision: input.workspaceRevision, allowedPaths, methodKey: input.methodKey.trim(), providerBoundary: input.providerBoundary.trim(), deliveryTarget: input.deliveryTarget.trim(), evidence, limits: { maxAttempts: input.maxAttempts, timeLimitSeconds: input.timeLimitSeconds, recoveryLimit: input.recoveryLimit }, rollback: { checkpointRequired: true as const, plan: "Ryze verifies and restores the exact owner-bound checkpoint before retry or delivery." } };
-  return { ...proposalWithoutHash, proposalHash: digest(proposalWithoutHash) };
+  return { ...proposalWithoutHash, proposalHash: exactSelfEvolutionProposalHash(proposalWithoutHash) };
 }

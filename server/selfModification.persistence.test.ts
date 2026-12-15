@@ -10,6 +10,7 @@ vi.stubEnv("RYZE_LOCAL_OWNER_OPEN_ID", "self-mod-owner");
 const db = await import("./db");
 const selfModification = await import("./selfModification");
 const wakeLoop = await import("./ryzeWakeLoop");
+const evolution = await import("./governedSelfEvolution");
 
 beforeAll(async () => {
   await db.getDb();
@@ -88,5 +89,19 @@ describe("durable governed self-modification approvals", () => {
     });
     expect(consumed.proposalId).toBe(proposal!.id);
     expect((await selfModification.getSelfModificationProposal(owner!.id, proposal!.id))?.status).toBe("owner_approved");
+  });
+
+  it("persists and reloads an exact evidence-bound OpenCode proposal", async () => {
+    const owner = await db.getUserByOpenId("self-mod-owner");
+    const proposal = evolution.buildExactSelfEvolutionProposal({
+      proposalId: "proposal_exact_db1", ownerScope: `owner:${owner!.id}`, goal: "Prepare a bounded local capability",
+      baselineRevision: "sha256:base", workspaceRevision: "sha256:work", allowedPaths: ["skills/example.ts"],
+      methodKey: "opencode.run.fixed-json-v1", providerBoundary: "provider-free-fixture", deliveryTarget: "owner-file-store",
+      evidence: { jobId: "job_exact_db1", proposalId: "proposal_exact_db1", ownerScope: `owner:${owner!.id}`, baselineRevision: "sha256:base", workspaceRevision: "sha256:work", exactDiff: "diff --git a/skills/example.ts b/skills/example.ts\n+safe", changedFiles: [{ path: "skills/example.ts", change: "modified", bytes: 4, digest: "a".repeat(64) }] },
+      maxAttempts: 2, timeLimitSeconds: 60, recoveryLimit: 2,
+    });
+    const saved = await selfModification.createExactSelfEvolutionProposal(owner!.id, undefined, proposal);
+    expect(saved).toMatchObject({ status: "tested", capabilityKey: "ryze_governed_opencode", proposalHash: proposal.proposalHash, testEvidence: expect.stringContaining(proposal.evidence.evidenceDigest) });
+    expect(saved?.proposal).toMatchObject({ version: "governed-self-evolution-proposal-v1", evidence: { exactDiffDigest: expect.stringMatching(/^[a-f0-9]{64}$/) } });
   });
 });

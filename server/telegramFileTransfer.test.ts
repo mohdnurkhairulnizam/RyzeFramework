@@ -236,7 +236,7 @@ describe("Telegram file transfer boundary", () => {
     const assistantIdentity = await db.getTelegramSenderAuthorization(ownerId, "88888");
     const staleTimer = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
       method: "POST", headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ workerId: "primary", chatId: "88888", senderId: "88888", senderName: "Ryze timer", text: "Times up! Reveal the answer", messageId: "9206", isPrivate: true, source: "timer", timerId: "0123456789abcdef", timerSubadminId: assistantIdentity?.subadminId, timerSubadminVersion: (assistantIdentity?.version ?? 0) + 1 }),
+      body: JSON.stringify({ workerId: "primary", chatId: "88888", senderId: "88888", senderName: "Ryze timer", text: "Times up! Reveal the answer", messageId: "9206", isPrivate: true, source: "timer", timerId: "0123456789abcdef", timerTaskId: "task_stale_timer", timerIdempotencyKey: "timer:stale:test", timerSubadminId: assistantIdentity?.subadminId, timerSubadminVersion: (assistantIdentity?.version ?? 0) + 1 }),
     });
     expect(await staleTimer.json()).toMatchObject({ accepted: false, ignored: true });
 
@@ -387,7 +387,7 @@ describe("Telegram file transfer boundary", () => {
       vi.stubGlobal("fetch", realFetch);
     }
     const timerDelivery = await sendGroup("Timer follow-up from the addressed group", "9306", {
-      isAddressed: false, source: "timer", timerId: "abcdef0123456789",
+      isAddressed: false, source: "timer", timerId: "abcdef0123456789", timerTaskId: "task_group_timer", timerIdempotencyKey: "timer:group:test",
     });
     expect(await timerDelivery.json()).toMatchObject({ accepted: true, replyQueued: true });
   });

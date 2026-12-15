@@ -1,0 +1,62 @@
+name: Windows x64 installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ryzegpt]
+
+jobs:
+  build-windows-installer:
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the delivery revision
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build and audit the Windows source package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build\package | Out-Null
+          python scripts\package-windows-source.py --revision $env:GITHUB_SHA --output build\package\RyzeFramework-source.zip
+          if ($LASTEXITCODE -ne 0) { throw 'The audited source package was rejected.' }
+          Expand-Archive -LiteralPath build\package\RyzeFramework-source.zip -DestinationPath build\staging -Force
+
+      - name: Compile the per-user x64 installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress --yes
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp installer\RyzeFramework.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
+          Get-FileHash build\package\RyzeFramework-source.zip -Algorithm SHA256 | Format-List
+          Get-FileHash installer\output\RyzeFramework-Windows-x64-Phase0.exe -Algorithm SHA256 | Format-List
+          Get-Item installer\output\RyzeFramework-Windows-x64-Phase0.exe | Format-List Name,Length,FullName
+
+      - name: Write artifact manifest
+        shell: pwsh
+        run: |
+          $installer = Get-FileHash installer\output\RyzeFramework-Windows-x64-Phase0.exe -Algorithm SHA256
+          $source = Get-FileHash build\package\RyzeFramework-source.zip -Algorithm SHA256
+          @{
+            installer = @{ name = $installer.Path; bytes = (Get-Item $installer.Path).Length; sha256 = $installer.Hash; architecture = 'x64'; runner = 'windows-2022' }
+            sourcePackage = @{ name = $source.Path; bytes = (Get-Item $source.Path).Length; sha256 = $source.Hash }
+            revision = $env:GITHUB_SHA
+          } | ConvertTo-Json -Depth 4 | Set-Content build\package\windows-installer-manifest.json
+
+      - name: Upload Windows installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RyzeFramework-Windows-x64-Phase0-${{ github.sha }}
+          path: |
+            installer/output/RyzeFramework-Windows-x64-Phase0.exe
+            build/package/RyzeFramework-source.zip
+            build/package/windows-installer-manifest.json
+          if-no-files-found: error
+          retention-days: 30

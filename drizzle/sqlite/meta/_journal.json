@@ -162,6 +162,27 @@
       "when": 1796773337703,
       "tag": "0022_telegram_subadmin_username_compat",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797030000000,
+      "tag": "0023_natural_language_timers",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797033600000,
+      "tag": "0024_governed_execution_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797037200000,
+      "tag": "0025_telegram_governed_approval_binding",
+      "breakpoints": true
     }
   ]
 }

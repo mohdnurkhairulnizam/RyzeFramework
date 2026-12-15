@@ -69,6 +69,7 @@ import { buildRetrievalContext, createReviewedMemory, reviewMemory } from "../me
 import { activeMemoryProvider, getMemoryProviderRuntimeHealth } from "../memoryProviderRuntime";
 import { approveOwnerCorrection, captureOwnerCorrection, CORRECTION_TYPES, listOwnerCorrections, retrieveCorrectionLessons } from "../correctionBridge";
 import { handleConversationalTeaching } from "../conversationalTeaching";
+import { parseNaturalLanguageTimer } from "../timerIntent";
 import { createPrivateBackup, listPrivateBackups, requestPrivateRestore, runOperationalBaseline } from "../operationalBaseline";
 import { runStage1SelfTest } from "../stage1SelfTest";
 import { runStage2SelfTest } from "../stage2SelfTest";
@@ -100,7 +101,8 @@ import {
 } from "../telegramBridge";
 import { requestSelfCapabilityInspection } from "../selfCapabilityInspection";
 import { catalogAdapterPromotionCommandSchema, parseCatalogAdapterPromotionCommand } from "../catalogAdapterPromotion";
-import { createImageProposal, createSelfModificationApproval, createSelfModificationMasterApproval, consumeSelfModificationApproval, consumeSelfModificationMasterApproval, executeApprovedImageProposal, getSelfModificationProposal, listSelfModificationProposals } from "../selfModification";
+import { createExactSelfEvolutionProposal, createImageProposal, createSelfModificationApproval, createSelfModificationMasterApproval, consumeSelfModificationApproval, consumeSelfModificationMasterApproval, executeApprovedImageProposal, getSelfModificationProposal, listSelfModificationProposals } from "../selfModification";
+import { buildExactSelfEvolutionProposal } from "../governedSelfEvolution";
 import { readRyzeClock, RYZE_WAKE_INTERVAL_MS } from "../ryzeWakeLoop";
 
 const maxUploadBytes = 5 * 1024 * 1024;
@@ -781,6 +783,18 @@ export const ryzeRouter = router({
         await addTaskLog(owner.userId, task.id, "ryze", teaching.kind === "rejected" ? "warning" : "success", teaching.summary);
         return { taskId: task.id, mode: "teaching" as const, success: teaching.kind !== "rejected", teaching };
       }
+      const timer = parseNaturalLanguageTimer(input.prompt);
+      if (timer) {
+        const task = await createTask(owner.userId, session.id, input.prompt, "schedule_timer");
+        await updateTask(owner.userId, task.id, {
+          timerDueAt: timer.dueAt,
+          timerPrompt: timer.prompt,
+          summary: `Reminder scheduled for ${timer.dueAt.toLocaleString()}.`,
+          totalSteps: 1,
+        });
+        await addTaskLog(owner.userId, task.id, "ryze", "success", `Owner-scoped dashboard reminder scheduled for ${timer.dueAt.toLocaleString()}. No OpenCode call or external delivery was performed.`);
+        return { taskId: task.id, mode: "timer" as const, success: true };
+      }
       const action = determineDemoAction(input.prompt);
       const task = await createTask(
         owner.userId,
@@ -1011,6 +1025,27 @@ export const ryzeRouter = router({
     .mutation(async ({ ctx, input }) => {
       try { return await createImageProposal(ctx.user.id, input.taskId, input); }
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The image proposal could not be prepared." }); }
+    }),
+  createGovernedSelfEvolutionProposal: protectedProcedure
+    .input(z.object({
+      proposalId: z.string().trim().regex(/^[A-Za-z0-9_-]{8,120}$/), taskId: z.string().trim().max(100).optional(),
+      goal: z.string().trim().min(1).max(1000), baselineRevision: z.string().trim().min(1).max(256), workspaceRevision: z.string().trim().min(1).max(256),
+      allowedPaths: z.array(z.string().trim().min(1).max(180)).min(1).max(256), methodKey: z.string().trim().min(1).max(160), providerBoundary: z.string().trim().min(1).max(256), deliveryTarget: z.string().trim().min(1).max(256),
+      evidence: z.object({
+        jobId: z.string().trim().min(1).max(120), exactDiff: z.string().max(512 * 1024).optional(),
+        changedFiles: z.array(z.object({ path: z.string().trim().min(1).max(180), change: z.enum(["added", "modified", "deleted"]), bytes: z.number().int().nonnegative(), digest: z.string().regex(/^[a-f0-9]{64}$/) })).max(256),
+        reports: z.array(z.object({ kind: z.enum(["test_report", "type_check_report", "build_report"]), name: z.string().trim().min(1).max(256), status: z.enum(["passed", "failed", "not_run", "blocked"]), command: z.string().trim().min(1).max(1024), summary: z.string().trim().min(1).max(16 * 1024), durationMs: z.number().int().nonnegative() })).max(64).optional(),
+        artifacts: z.array(z.object({ path: z.string().trim().min(1).max(180), bytes: z.number().int().nonnegative(), digest: z.string().regex(/^[a-f0-9]{64}$/), mediaType: z.string().trim().min(1).max(128) })).max(128).optional(),
+        sanitizedLogs: z.array(z.string().trim().min(1).max(16 * 1024)).max(64).optional(), watchdogIncidentRefs: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/)).max(64).optional(),
+      }),
+      maxAttempts: z.number().int().min(1).max(5), timeLimitSeconds: z.number().int().min(1).max(120), recoveryLimit: z.number().int().min(1).max(5),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        const ownerScope = `owner:${ctx.user.id}`;
+        const proposal = buildExactSelfEvolutionProposal({ ...input, ownerScope, evidence: { ...input.evidence, proposalId: input.proposalId, ownerScope, baselineRevision: input.baselineRevision, workspaceRevision: input.workspaceRevision } });
+        return await createExactSelfEvolutionProposal(ctx.user.id, input.taskId, proposal);
+      } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The governed self-evolution proposal could not be prepared." }); }
     }),
   createSelfModificationApproval: protectedProcedure
     .input(z.object({ proposalId: z.string().trim().min(1).max(100), proposalHash: z.string().regex(/^[a-f0-9]{64}$/), channel: z.enum(["dashboard", "telegram"]), deliveryTarget: z.string().trim().min(1).max(200), confirmationCode: z.string().min(8).max(128), ttlSeconds: z.number().int().min(60).max(900).optional() }))

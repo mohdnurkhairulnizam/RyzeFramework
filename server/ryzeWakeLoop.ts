@@ -1,8 +1,9 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, lte, ne } from "drizzle-orm";
 import { addTaskLog, getDb, updateTask } from "./db";
 import { executeApprovedImageProposal } from "./selfModification";
 import { ryzeSelfModificationProposals, ryzeTasks, users } from "../drizzle/schema";
 import { recoverGovernedOpenCodeStartup } from "./governedOpenCodeRecovery";
+import { reconcileGovernedDispatchJobs } from "./governedTaskDispatcher";
 
 export const RYZE_WAKE_INTERVAL_MS = 5_000;
 export const RYZE_IMAGE_TASK_TIMEOUT_MS = 2 * 60 * 1_000;
@@ -59,6 +60,7 @@ export async function runApprovedWorkWake(now = new Date()): Promise<WakeResult>
     const owners = await db.select({ id: users.id }).from(users);
     for (const owner of owners) {
       try { await recoverGovernedOpenCodeStartup(owner.id); } catch { recoveryErrors += 1; }
+      try { await reconcileGovernedDispatchJobs(owner.id); } catch { recoveryErrors += 1; }
     }
     const rows = await db.select({ proposalId: ryzeSelfModificationProposals.id, approvalId: ryzeSelfModificationProposals.approvalId, userId: ryzeSelfModificationProposals.userId, taskId: ryzeSelfModificationProposals.taskId })
       .from(ryzeSelfModificationProposals)
@@ -106,6 +108,20 @@ export async function runApprovedWorkWake(now = new Date()): Promise<WakeResult>
       await addTaskLog(row.userId, row.taskId, "ryze", "success", `Wake-cycle reconciliation finalized the already-delivered artifact: ${filename}.`);
       await updateTask(row.userId, row.taskId, { status: "COMPLETED", summary, completedSteps: 2, totalSteps: 2, completedAt: new Date() });
     }
+    const dueTimers = await db.select({ id: ryzeTasks.id, userId: ryzeTasks.userId, timerDueAt: ryzeTasks.timerDueAt, timerPrompt: ryzeTasks.timerPrompt })
+      .from(ryzeTasks)
+      .where(and(eq(ryzeTasks.action, "schedule_timer"), eq(ryzeTasks.status, "PENDING"), lte(ryzeTasks.timerDueAt, new Date(checkedAt.epochMs))));
+    for (const timer of dueTimers) {
+      const reminder = timer.timerPrompt?.trim() || "Your scheduled reminder is due.";
+      await addTaskLog(timer.userId, timer.id, "ryze", "success", `Scheduled reminder due: ${reminder}`);
+      await updateTask(timer.userId, timer.id, {
+        status: "COMPLETED",
+        summary: `Reminder due: ${reminder}`,
+        completedSteps: 1,
+        totalSteps: 1,
+        completedAt: new Date(checkedAt.epochMs),
+      });
+    }
     const nowMs = checkedAt.epochMs;
     const imageTasks = await db.select({ id: ryzeTasks.id, userId: ryzeTasks.userId, createdAt: ryzeTasks.createdAt })
       .from(ryzeTasks)
@@ -123,7 +139,7 @@ export async function runApprovedWorkWake(now = new Date()): Promise<WakeResult>
         completedAt: new Date(nowMs),
       });
     }
-    return { checkedAt, checked: rows.length, executed, skipped: Math.max(0, rows.length - executed - errors), errors };
+    return { checkedAt, checked: rows.length + dueTimers.length, executed: executed + dueTimers.length, skipped: Math.max(0, rows.length + dueTimers.length - executed - dueTimers.length - errors), errors };
   } finally {
     wakeInProgress = false;
   }

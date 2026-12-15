@@ -9,6 +9,7 @@ vi.stubEnv("RYZE_DATA_DIR", dataRoot);
 vi.stubEnv("RYZE_LOCAL_OWNER_OPEN_ID", "recovery-owner");
 const db = await import("./db");
 const selfModification = await import("./selfModification");
+const evolution = await import("./governedSelfEvolution");
 const journal = await import("./governedActionJournal");
 const recovery = await import("./governedOpenCodeRecovery");
 const workspace = await import("./governedOpenCodeWorkspace");
@@ -23,7 +24,30 @@ async function ownerAndProposal(prompt: string) {
   return { owner: owner!, proposal: proposal! };
 }
 
+async function ownerAndExactProposal(id: string) {
+  const owner = await db.getUserByOpenId("recovery-owner");
+  const proposal = evolution.buildExactSelfEvolutionProposal({
+    proposalId: id, ownerScope: `owner:${owner!.id}`, goal: "Recover an exact governed proposal",
+    baselineRevision: "sha256:base", workspaceRevision: "sha256:work", allowedPaths: ["skills/example.ts"],
+    methodKey: "opencode.run.fixed-json-v1", providerBoundary: "provider-free-fixture", deliveryTarget: "owner-file-store",
+    evidence: { jobId: `job_${id}`, proposalId: id, ownerScope: `owner:${owner!.id}`, baselineRevision: "sha256:base", workspaceRevision: "sha256:work", exactDiff: "+safe", changedFiles: [{ path: "skills/example.ts", change: "modified", bytes: 4, digest: "b".repeat(64) }] },
+    maxAttempts: 2, timeLimitSeconds: 60, recoveryLimit: 2,
+  });
+  const saved = await selfModification.createExactSelfEvolutionProposal(owner!.id, undefined, proposal);
+  return { owner: owner!, proposal: saved! };
+}
+
 describe("governed OpenCode watchdog startup recovery", () => {
+  it("recognizes an exact governed proposal persisted by the promotion coordinator", async () => {
+    const { owner, proposal } = await ownerAndExactProposal("proposal_recovery_exact");
+    const dbHandle = await db.getDb();
+    await dbHandle.update(schema.ryzeSelfModificationProposals).set({ status: "owner_approved", checkpointId: "checkpoint_recovery_exact", approvalId: "approval_recovery_exact" }).where(eq(schema.ryzeSelfModificationProposals.id, proposal.id));
+    const action = await journal.journalPreAction({ jobId: `job_${proposal.id}`, proposalId: proposal.id, ownerScope: `owner:${owner.id}`, workspaceId: `ws_${proposal.id}`, sequence: 0, actionType: "governed_promotion", methodKey: proposal.proposal.methodKey, input: { proposalHash: proposal.proposalHash }, allowedScope: proposal.proposal.allowedPaths, checkpointId: "checkpoint_recovery_exact" });
+    await journal.startJournalAction(`owner:${owner.id}`, action.jobId, action.id);
+    const result = await recovery.recoverGovernedOpenCodeStartup(owner.id);
+    expect(result.decisions).toContainEqual(expect.objectContaining({ proposalId: proposal.id, decision: "retry_allowed", execution: "not_run" }));
+  });
+
   it("marks an interrupted action retry-eligible only with the original checkpoint and scope", async () => {
     const { owner, proposal } = await ownerAndProposal("recovery retry");
     const dbHandle = await db.getDb();

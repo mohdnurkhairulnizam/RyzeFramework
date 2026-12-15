@@ -1,0 +1,41 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync, mkdirSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { inspectApprovedGitSnapshot, materializeApprovedGitSnapshot } from "./governedSourceSnapshot";
+
+const roots: string[] = [];
+const makeRepo = () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ryze-source-snapshot-")); roots.push(root);
+  execFileSync("git", ["-C", root, "init", "-q"]);
+  execFileSync("git", ["-C", root, "config", "user.email", "test@example.invalid"]);
+  execFileSync("git", ["-C", root, "config", "user.name", "Ryze Test"]);
+  mkdirSync(path.join(root, "src")); writeFileSync(path.join(root, "src", "safe.ts"), "export const safe = true;\n");
+  writeFileSync(path.join(root, ".env"), "SECRET=never-materialize\n");
+  execFileSync("git", ["-C", root, "add", "."]); execFileSync("git", ["-C", root, "commit", "-qm", "synthetic snapshot"]);
+  return root;
+};
+afterEach(() => { while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
+
+describe("approved immutable Git source snapshots", () => {
+  it("materializes committed regular files and excludes secrets without changing the source", () => {
+    const repo = makeRepo();
+    const commit = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    const snapshot = inspectApprovedGitSnapshot({ repositoryRoot: repo, commit, snapshotId: "snapshot_test_1" });
+    expect(snapshot.files.map(file => file.path)).toContain("src/safe.ts");
+    expect(snapshot.files.map(file => file.path)).not.toContain(".env");
+    const workspace = mkdtempSync(path.join(os.tmpdir(), "ryze-source-workspace-")); roots.push(workspace);
+    const result = materializeApprovedGitSnapshot({ snapshot, workspaceRoot: workspace, allowedPaths: ["src"] });
+    expect(readFileSync(path.join(workspace, "src", "safe.ts"), "utf8")).toContain("safe = true");
+    expect(result.materialized).toHaveLength(1);
+    expect(readFileSync(path.join(repo, "src", "safe.ts"), "utf8")).toContain("safe = true");
+  });
+
+  it("rejects a full commit that contains a symlink", () => {
+    const repo = makeRepo(); symlinkSync("src/safe.ts", path.join(repo, "link.ts"));
+    execFileSync("git", ["-C", repo, "add", "link.ts"]); execFileSync("git", ["-C", repo, "commit", "-qm", "symlink"]);
+    const commit = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    expect(() => inspectApprovedGitSnapshot({ repositoryRoot: repo, commit, snapshotId: "snapshot_test_2" })).toThrow(/non-regular/);
+  });
+});

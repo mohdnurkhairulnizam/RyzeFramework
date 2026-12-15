@@ -41,6 +41,7 @@ import { buildRetrievalContext } from "./memoryGovernance";
 import { activeMemoryProvider } from "./memoryProviderRuntime";
 import { getStoredFilePath, storageDelete, storagePut } from "./storage";
 import { ENV } from "./_core/env";
+import { parseNaturalLanguageTimer } from "./timerIntent";
 import { telegramAcknowledgementSchema, validateFileMetadata, validateGeneratedArtifact } from "./resultValidators";
 import { deleteUserFile } from "./fileRetention";
 import { FILE_RETENTION_MS } from "../shared/fileRetention";
@@ -48,11 +49,17 @@ import { browserVerificationHandoff, isOwnerResumeSignal } from "./ownerContinua
 import { ownerAuthorization } from "./ownerAuthorization";
 import { GitHubBrowserExecutorAdapter } from "./githubBrowserExecutor";
 import { handleOwnerSkillCatalogTelegramCommand, isSkillCatalogTelegramCommand } from "./skillCatalogTelegram";
+import { handleGovernedTelegramCommand } from "./governedTelegramRuntime";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ANALYSIS_BYTES = 64 * 1024;
 const MAX_GENERATED_SUMMARY_BYTES = 64 * 1024;
 const workerIdSchema = z.string().regex(/^[a-zA-Z0-9._-]{1,64}$/);
+function managedTimerIdentity(workerId: string, chatId: string, messageId: string) {
+  const seed = `${workerId}:${chatId}:${messageId}`;
+  const digest = crypto.createHash("sha256").update(seed).digest("hex");
+  return { timerId: `timer_${digest.slice(0, 32)}`, taskId: `task_${digest.slice(0, 32)}`, idempotencyKey: `timer:${digest}` };
+}
 const fileIdSchema = z.string().regex(/^file_[a-zA-Z0-9_-]{14}$/);
 const allowedMimeTypes = new Set([
   "text/plain", "text/markdown", "text/csv", "application/json", "application/pdf",
@@ -81,7 +88,9 @@ const inboundSchema = z.object({
   isAddressed: z.boolean().optional(),
   fileId: fileIdSchema.optional(),
   source: z.enum(["telegram", "timer"]).optional(),
-  timerId: z.string().regex(/^[a-f0-9]{16}$/).optional(),
+  timerId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/).optional(),
+  timerTaskId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/).optional(),
+  timerIdempotencyKey: z.string().regex(/^[A-Za-z0-9._:-]{8,160}$/).optional(),
   timerSubadminId: z.number().int().positive().optional(),
   timerSubadminVersion: z.number().int().positive().optional(),
 });
@@ -332,7 +341,7 @@ function summaryFilename(sourceName: string, taskId: string) {
   return cleanFilename(`summary-${stem}-${taskId}.md`);
 }
 
-async function queueTextReply(userId: number, input: { workerId: string; chatId: string; senderId: string; messageId: string; displayName?: string; isGroup?: boolean }, text: string, taskId?: string, purpose = "text") {
+async function queueTextReply(userId: number, input: { workerId: string; chatId: string; senderId: string; messageId: string; displayName?: string; isGroup?: boolean; source?: string; timerId?: string; timerTaskId?: string; timerIdempotencyKey?: string }, text: string, taskId?: string, purpose = "text") {
   const worker = await getWorkerForUser(userId, input.workerId);
   const replyKey = replyKeyFor(input.workerId, input.chatId, input.messageId, purpose);
   if (!worker || worker.status !== "online" || worker.automationPaused || await hasTelegramReplyRecord(userId, replyKey)) return false;
@@ -341,6 +350,7 @@ async function queueTextReply(userId: number, input: { workerId: string; chatId:
   const contentHash = crypto.createHash("sha256").update(boundedText).digest("hex");
   await queueWorkerCommand(userId, input.workerId, "send_message", {
     chatId: input.chatId, text: boundedText, sourceMessageId: input.messageId, taskId, replyKey, contentHash,
+    ...(input.source === "timer" && input.timerId && input.timerTaskId && input.timerIdempotencyKey ? { timerId: input.timerId, timerTaskId: input.timerTaskId, timerIdempotencyKey: input.timerIdempotencyKey } : {}),
   });
   await addTelegramLog(userId, { direction: "system", telegramUserId: input.senderId, chatId: input.chatId, messagePreview: "Authorized same-chat text reply queued.", status: `queued:${replyKey}` });
   return true;
@@ -478,12 +488,27 @@ export function registerWorkerRoutes(app: Express) {
     if (!command) return void jsonError(res, 404, "COMMAND_NOT_FOUND", "Worker command was not found.");
 
     if (command.command === "send_message" && input.data.status === "completed") {
-      const payload = command.payload ? JSON.parse(command.payload) as { chatId?: string; contentHash?: string; replyKey?: string; taskId?: string } : {};
+      const payload = command.payload ? JSON.parse(command.payload) as { chatId?: string; contentHash?: string; replyKey?: string; taskId?: string; timerId?: string; timerTaskId?: string; timerIdempotencyKey?: string } : {};
       const worker = await getWorkerForUser(userId, workerId.data);
       if (!worker || worker.status !== "online" || worker.automationPaused) return void jsonError(res, 409, "SEND_PAUSED", "Telegram sending is paused or the worker is not online.");
       if (!payload.chatId || input.data.chatId !== payload.chatId || !payload.contentHash || input.data.contentHash !== payload.contentHash || !input.data.messageId) return void jsonError(res, 409, "SEND_VALIDATION_FAILED", "Telegram did not confirm the expected recipient and content.");
       if (payload.replyKey && await hasTelegramReplyBeenSent(userId, payload.replyKey)) return void jsonError(res, 409, "DUPLICATE_REPLY", "This Telegram reply was already recorded as sent.");
       await addTelegramLog(userId, { direction: "outgoing", chatId: payload.chatId, messagePreview: input.data.message ?? "Authorized same-chat reply sent.", status: `sent:${payload.replyKey ?? commandId}` });
+      if (payload.timerId && payload.timerTaskId && payload.timerIdempotencyKey && input.data.messageId && input.data.contentHash) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 1500);
+        try {
+          await fetch("http://127.0.0.1:3778/api/timers/v1/ack", {
+            method: "POST", redirect: "error", signal: controller.signal,
+            headers: { Authorization: `Bearer ${ENV.workerToken}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ timerId: payload.timerId, taskId: payload.timerTaskId, idempotencyKey: payload.timerIdempotencyKey, messageId: input.data.messageId, contentHash: input.data.contentHash }),
+          });
+        } catch {
+          // The runner retains delivery_pending and reconciles the evidence after restart.
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
     }
 
     if (command.command === "send_file" && input.data.status === "completed") {
@@ -675,6 +700,16 @@ export function registerWorkerRoutes(app: Express) {
       return void res.status(202).json({ accepted: false, ignored: true, replySent: false });
     }
     const replyInput = { ...input.data, isGroup, displayName: authorization.kind === "subadmin" ? authorization.displayName : undefined };
+    if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && /^\/governed-opencode(?:@\w+)?\s+/i.test(input.data.text)) {
+      try {
+        const governed = await handleGovernedTelegramCommand({ userId, workerId: input.data.workerId, chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId, text: input.data.text });
+        return void res.status(202).json(governed ?? { accepted: false, ignored: true });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "The governed OpenCode request was rejected.";
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, "governed-opencode-rejected");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, governed: "rejected" });
+      }
+    }
     const timerInputText = isGroup ? input.data.text.replace(/^@\w+\s+/, "") : input.data.text;
     if (isGroup && (input.data.fileId || /\b(?:file|document|attachment|upload|send me the latest)\b/i.test(input.data.text))) {
       const queued = await queueTextReply(userId, replyInput, "Ryze: Group file handling is disabled. Please continue this file request in the authorized private chat.", undefined, "group-file-private-only");
@@ -686,7 +721,7 @@ export function registerWorkerRoutes(app: Express) {
     }
     if (input.data.source === "timer") {
       const hasGeneration = input.data.timerSubadminId !== undefined && input.data.timerSubadminVersion !== undefined;
-      if (!input.data.timerId || (input.data.timerSubadminId !== undefined) !== (input.data.timerSubadminVersion !== undefined)
+      if (!input.data.timerId || !input.data.timerTaskId || !input.data.timerIdempotencyKey || (input.data.timerSubadminId !== undefined) !== (input.data.timerSubadminVersion !== undefined)
         || (authorization.kind === "subadmin" && (!hasGeneration || authorization.subadminId !== input.data.timerSubadminId || authorization.version !== input.data.timerSubadminVersion || authorization.permission === "chat_only"))
         || (authorization.kind === "owner" && hasGeneration)) {
         await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Timer delivery denied because the authorization generation is missing, stale, or lacks the timer role.", status: "denied-stale-timer" });
@@ -743,9 +778,10 @@ export function registerWorkerRoutes(app: Express) {
           return void res.status(202).json({ accepted: true, replyQueued: queued, timer: "invalid-command" });
         }
         const identity = { chatId: input.data.chatId, senderId: input.data.senderId, isGroup };
+        const managed = managedTimerIdentity(input.data.workerId, input.data.chatId, input.data.messageId);
         const generation = { timerSubadminId: authorization.subadminId!, timerSubadminVersion: authorization.version! };
         const timerResponse = timerCommand.action === "schedule"
-          ? await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...timerCommand.when, prompt: timerCommand.prompt, ...generation })
+          ? await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...managed, ...timerCommand.when, prompt: timerCommand.prompt, ...generation })
           : timerCommand.action === "list"
             ? await requestLocalTimerApi("list", { ...identity, ...generation })
             : await requestLocalTimerApi("cancel", { ...identity, timerId: timerCommand.timerId, ...generation });
@@ -772,6 +808,20 @@ export function registerWorkerRoutes(app: Express) {
       }
     }
 
+    if (authorization.kind === "owner" && input.data.source !== "timer") {
+      const naturalTimer = parseNaturalLanguageTimer(timerInputText);
+      if (naturalTimer) {
+        const identity = { chatId: input.data.chatId, senderId: input.data.senderId, isGroup };
+        const managed = managedTimerIdentity(input.data.workerId, input.data.chatId, input.data.messageId);
+        const timerResponse = await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...managed, ...naturalTimer.when, prompt: naturalTimer.prompt });
+        const message = timerResponse.ok
+          ? `Timer ${String(timerResponse.data.timerId ?? "")} is scheduled for ${String(timerResponse.data.dueLocal ?? "the requested time")}.`
+          : "The local timer service is unavailable; no timer change was made.";
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, "timer-schedule-natural");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, timer: "schedule" });
+      }
+    }
+
     if (authorization.kind === "owner" && input.data.source !== "timer" && /^\/timer(?:@\w+)?(?:\s|$)/i.test(timerInputText.trim())) {
       const timerCommand = parseExplicitTimerCommand(timerInputText);
       if (!timerCommand) {
@@ -779,8 +829,9 @@ export function registerWorkerRoutes(app: Express) {
         return void res.status(202).json({ accepted: true, replyQueued: queued, timer: "invalid-command" });
       }
       const identity = { chatId: input.data.chatId, senderId: input.data.senderId, isGroup };
+      const managed = managedTimerIdentity(input.data.workerId, input.data.chatId, input.data.messageId);
       const timerResponse = timerCommand.action === "schedule"
-        ? await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...timerCommand.when, prompt: timerCommand.prompt })
+        ? await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...managed, ...timerCommand.when, prompt: timerCommand.prompt })
         : timerCommand.action === "list"
           ? await requestLocalTimerApi("list", identity)
           : await requestLocalTimerApi("cancel", { ...identity, timerId: timerCommand.timerId });

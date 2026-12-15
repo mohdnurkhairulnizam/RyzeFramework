@@ -8,16 +8,24 @@ The ZIP contains no owner password, FreeLLMAPI provider key, Telegram session, o
 
 The FreeLLMAPI status checks whether its authenticated `/models` endpoint responds. It does not test whether a model can complete a prompt. Use a harmless workspace prompt for that check. Updates preserve existing SQLite data, files, `.env` configuration, and Telegram session; do not delete these to resolve a startup or gateway issue.
 
+## Windows x64 installer artifact
+
+The delivery branch builds `RyzeFramework-Windows-x64-Phase0.exe` on a GitHub Actions `windows-2022` runner with Inno Setup. The installer uses `PrivilegesRequired=lowest`, installs under `%LOCALAPPDATA%\Programs\RyzeFramework`, and keeps persistent data under `%LOCALAPPDATA%\RyzeFramework`. It contains no owner password, provider key, Telegram session, database, or build output.
+
+Download the executable from the `RyzeFramework-Windows-x64-Phase0-<commit>` workflow artifact. Verify the SHA-256 value in `windows-installer-manifest.json` before opening it. The installer extracts the audited source package to a temporary directory and runs the existing first-install PowerShell path. That path provisions the pinned application dependencies and writes configuration only after the owner chooses the initial password.
+
+The GitHub runner build verifies packaging and architecture. It is not a Windows 10 client installation test. The owner must perform the first installation on the HP laptop and record the startup, migration, worker, restart, backup, and uninstall results.
+
 ## Before installing
 
 Use 64-bit Windows 10 or newer. The installer automatically installs the official user-scoped Node.js LTS package (`OpenJS.NodeJS.LTS`) through the community source of Windows Package Manager (`winget`) when a supported Node.js 22.x–24.x runtime is not already available. Explicit source selection avoids falling through to the Microsoft Store source and its region/agreement requirements. If `winget` is unavailable or cannot find the package, install Node.js 22 or 24 LTS manually from https://nodejs.org/ and rerun the installer. The installer downloads locked application dependencies from the internet. Installation/update now checks and prepares the isolated Python/MemPalace dependency runtime automatically, but normal Ryze operation remains SQLite-only and does not enable MemPalace routers. Keep Windows updated and use a Windows account password; enable BitLocker if you want disk encryption for local data.
 
 ## Install
 
-1. Extract the ZIP to a temporary folder such as Downloads. Do not extract it into the final installation directory.
-2. Double-click `Install-Ryze.cmd`. If Windows asks for permission, allow the script to run for your user account; it does not require administrator rights or change the machine-wide execution policy.
+1. Download the workflow artifact and verify its SHA-256 against `windows-installer-manifest.json`.
+2. Double-click `RyzeFramework-Windows-x64-Phase0.exe`. It installs for the current Windows user and does not require administrator credentials. If Windows SmartScreen displays a warning for an owner-built artifact, verify the hash before choosing the Windows option to continue.
 3. Enter the same owner password twice. Use at least 6 characters. The password is not saved in plain text; the installer stores a salted hash and random session-signing secret in local configuration. A six-digit numeric PIN is much easier to guess; use a longer mixed passphrase if practical.
-4. The installer copies the program to `%LOCALAPPDATA%\Programs\RyzeFramework`, installs locked dependencies with a repaired direct-link layout, rebuilds the native SQLite and OpenCode packages, verifies `better-sqlite3`, verifies the Windows `opencode.exe` sidecar, builds `dist\index.js`, and restricts access to the local config/data folders to your Windows account. It may take several minutes and requires internet access. Visual Studio or C++ Build Tools should not be required. If any runtime check fails, the installer stops with a diagnostic instead of reporting a usable installation.
+4. The installer copies the program to `%LOCALAPPDATA%\Programs\RyzeFramework`, installs locked dependencies with a repaired direct-link layout, rebuilds the native SQLite and OpenCode packages, verifies `better-sqlite3`, verifies the Windows `opencode.exe` sidecar, builds `dist\index.js`, and restricts access to the local config/data folders to your Windows account. It may take several minutes and requires internet access. Visual Studio or C++ Build Tools should not be required. If any runtime check fails, the installer stops with a diagnostic instead of reporting a usable installation. The existing ZIP procedure remains available for recovery and source-based updates.
 
 ### Optional MemPalace/Python runtime
 

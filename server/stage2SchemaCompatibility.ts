@@ -153,5 +153,10 @@ export function ensureStage2SchemaCompatibility(sqlite: Database.Database) {
       );
       CREATE INDEX IF NOT EXISTS ryze_self_mod_approval_owner_idx ON ryze_self_modification_approvals (userId, status, expiresAt);
     `);
+    const approvalColumns = new Set((sqlite.pragma("table_info('ryze_self_modification_approvals')") as Array<{ name: string }>).map(column => column.name));
+    for (const column of ["telegramUserId", "telegramChatId", "telegramRequestMessageId", "sourceSnapshotId", "sourceSnapshotHash", "workspaceId", "workspaceManifestHash", "executionProfile", "capabilityKey"]) {
+      if (!approvalColumns.has(column)) sqlite.exec(`ALTER TABLE ryze_self_modification_approvals ADD COLUMN ${column} text`);
+    }
+    sqlite.exec("CREATE INDEX IF NOT EXISTS ryze_self_mod_approval_telegram_binding_idx ON ryze_self_modification_approvals (userId, telegramChatId, telegramRequestMessageId, status)");
   })();
 }

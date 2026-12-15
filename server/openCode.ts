@@ -16,6 +16,8 @@ type OpenCodeMessageListEntry = OpenCodeMessage & {
   info?: OpenCodeMessage;
 };
 
+type OpenCodeApiResponse = { data?: unknown } | unknown[];
+
 export type IntegrationStatus = {
   localMode: boolean;
   openCode: "connected" | "unavailable" | "not_configured";
@@ -24,9 +26,12 @@ export type IntegrationStatus = {
 };
 
 export class OpenCodeError extends Error {
-  constructor(message: string) {
+  readonly retryable: boolean;
+
+  constructor(message: string, options: { retryable?: boolean } = {}) {
     super(message);
     this.name = "OpenCodeError";
+    this.retryable = options.retryable ?? false;
   }
 }
 
@@ -54,10 +59,11 @@ async function openCodeRequest(path: string, init: RequestInit = {}, timeoutMs =
       signal: timedSignal(timeoutMs),
     });
   } catch {
-    throw new OpenCodeError("The local OpenCode service is unavailable. Start Ryze again and check opencode-error.log.");
+    throw new OpenCodeError("The local OpenCode service is unavailable. Start Ryze again and check opencode-error.log.", { retryable: true });
   }
   if (!response.ok) {
     if (response.status === 401 || response.status === 403) throw new OpenCodeError("The local OpenCode service rejected its private credential. Stop and restart Ryze.");
+    if (response.status >= 500) throw new OpenCodeError("OpenCode could not complete the request. Check the FreeLLMAPI URL, selected model, gateway key, and OpenCode logs.", { retryable: true });
     const message = response.status >= 500
       ? "OpenCode could not complete the request. Check the FreeLLMAPI URL, selected model, gateway key, and OpenCode logs."
       : `OpenCode rejected the request (HTTP ${response.status}).`;
@@ -137,9 +143,15 @@ function normalizeMessage(entry: OpenCodeMessageListEntry): OpenCodeMessage {
   // metadata and content as one flat object. Keep accepting both forms so a
   // server upgrade cannot turn a completed answer into a polling timeout.
   if (entry.info && typeof entry.info === "object") {
-    return { ...entry.info, parts: entry.parts ?? entry.info.parts };
+    return { ...entry.info, time: normalizeMessageTime(entry.info.time), parts: entry.parts ?? entry.info.parts };
   }
-  return entry;
+  return { ...entry, time: normalizeMessageTime(entry.time) };
+}
+
+function normalizeMessageTime(time: OpenCodeMessage["time"]): OpenCodeMessage["time"] {
+  if (!time) return time;
+  const normalize = (value: number | undefined) => value !== undefined && value > 0 && value < 10_000_000_000 ? value * 1000 : value;
+  return { created: normalize(time.created), completed: normalize(time.completed) };
 }
 
 export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
@@ -152,17 +164,27 @@ export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
   }, 15_000);
 
   const deadline = Date.now() + 120_000;
+  let transientPollFailures = 0;
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 900));
-    const result = await openCodeRequest(`/api/session/${encodedId}/message?limit=20&order=desc&type=assistant`, {}, 8_000);
-    const messages = Array.isArray(result?.data)
-      ? (result.data as OpenCodeMessageListEntry[]).map(normalizeMessage)
-      : [];
-    const latest = messages.find((message) =>
+    let result: OpenCodeApiResponse;
+    try {
+      result = await openCodeRequest(`/api/session/${encodedId}/message?limit=20&order=desc&type=assistant`, {}, 8_000) as OpenCodeApiResponse;
+      transientPollFailures = 0;
+    } catch (error) {
+      if (!(error instanceof OpenCodeError) || !error.retryable || transientPollFailures >= 4) throw error;
+      transientPollFailures += 1;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(750 * 2 ** transientPollFailures, 4_000)));
+      continue;
+    }
+    const rawMessages = Array.isArray(result) ? result : result && typeof result === "object" && Array.isArray(result.data) ? result.data : [];
+    const messages = (rawMessages as OpenCodeMessageListEntry[]).map(normalizeMessage);
+    const candidates = messages.filter((message) =>
       (message.type === "assistant" || message.role === "assistant") &&
       typeof message.time?.created === "number" &&
-      message.time.created >= startedAt
+      message.time.created >= startedAt - 2_000
     );
+    const latest = candidates.find((message) => message.error || message.outcome === "failed" || message.finish || typeof message.time?.completed === "number") ?? candidates[0];
     if (!latest) continue;
     if (latest.error || latest.finish === "error" || latest.outcome === "failed") {
       throw new OpenCodeError("FreeLLMAPI/OpenCode reported a model error. Check the configured gateway, model, key, and quota.");

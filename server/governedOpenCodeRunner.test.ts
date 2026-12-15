@@ -3,6 +3,8 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import fs from "node:fs";
+import crypto from "node:crypto";
 
 const dataRoot = mkdtempSync(path.join(os.tmpdir(), "ryze-governed-runner-"));
 vi.stubEnv("RYZE_DATA_DIR", dataRoot);
@@ -11,6 +13,9 @@ const db = await import("./db");
 const runner = await import("./governedOpenCodeRunner");
 const workspace = await import("./governedOpenCodeWorkspace");
 const journal = await import("./governedActionJournal");
+const evolution = await import("./governedSelfEvolution");
+const materializer = await import("./governedOpenCodeArtifactMaterializer");
+const revisionStore = await import("./governedRevisionStore");
 
 class FakeChild extends EventEmitter {
   stdout = new EventEmitter();
@@ -91,5 +96,58 @@ describe("governed OpenCode process runner", () => {
     const rows = await journal.listActionJournal("owner:1", input.jobId);
     expect(rows[0]).toMatchObject({ status: "failed", failureCategory: "process" });
     expect(rows[0].evidence).not.toContain("SIGKILL");
+  });
+
+  it("attaches bounded diff, report, artifact, and watchdog evidence to the terminal journal", async () => {
+    const child = new FakeChild();
+    const input = makeInput("evidence");
+    const resultPromise = runner.runGovernedOpenCodeProcess({
+      ...input,
+      evidence: {
+        exactDiff: "diff --git a/skills/example.ts b/skills/example.ts\n+safe change",
+        changedFiles: [{ path: "skills/example.ts", change: "modified", bytes: 12, digest: "a".repeat(64) }],
+        reports: [{ kind: "test_report", name: "focused", status: "passed", command: "pnpm test", summary: "Focused tests passed.", durationMs: 12 }],
+        artifacts: [{ path: "artifacts/result.json", bytes: 20, digest: "b".repeat(64), mediaType: "application/json" }],
+        watchdogIncidentRefs: ["incident-runner-evidence.json"],
+      },
+    }, { spawn: () => child as never });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    child.stdout.emit("data", "safe-result");
+    child.emit("close", 0, null);
+    const result = await resultPromise;
+    expect(result.evidenceSummary).toMatchObject({
+      exactDiffDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+      changedFiles: [{ path: "skills/example.ts" }],
+      reports: [{ kind: "test_report", status: "passed" }],
+      artifacts: [{ path: "artifacts/result.json" }],
+      watchdogIncidentRefs: ["incident-runner-evidence.json"],
+    });
+    const rows = await journal.listActionJournal("owner:1", input.jobId);
+    expect(rows[0].evidence).toContain(result.evidenceDigest);
+    expect(rows[0].evidence).toContain("incident-runner-evidence.json");
+  });
+
+  it("retains a successful workspace only when explicitly requested and materializes its exact artifact evidence", async () => {
+    const child = new FakeChild();
+    const input = makeInput("materialize");
+    const content = "export const artifact = true;\n";
+    const digest = crypto.createHash("sha256").update(content).digest("hex");
+    const proposal = evolution.buildExactSelfEvolutionProposal({
+      proposalId: input.proposalId, ownerScope: input.ownerScope, goal: "Materialize a bounded OpenCode artifact",
+      baselineRevision: input.workspace.sourceSnapshot, workspaceRevision: "sha256:materialized", allowedPaths: ["skills/example.ts"],
+      methodKey: "opencode.run.fixed-json-v1", providerBoundary: "provider-free-fixture", deliveryTarget: "owner-file-store",
+      evidence: { jobId: input.jobId, proposalId: input.proposalId, ownerScope: input.ownerScope, baselineRevision: input.workspace.sourceSnapshot, workspaceRevision: "sha256:materialized", exactDiff: "+artifact", changedFiles: [{ path: "skills/example.ts", change: "added", bytes: Buffer.byteLength(content), digest }] },
+      maxAttempts: 2, timeLimitSeconds: 60, recoveryLimit: 2,
+    });
+    fs.mkdirSync(path.join(revisionStore.governedRevisionStoreRoot(), "revisions", crypto.createHash("sha256").update(input.workspace.sourceSnapshot).digest("hex")), { recursive: true });
+    fs.writeFileSync(path.join(revisionStore.governedRevisionStoreRoot(), "revisions", crypto.createHash("sha256").update(input.workspace.sourceSnapshot).digest("hex"), "revision-manifest.json"), "{}\n");
+    const resultPromise = runner.runGovernedOpenCodeProcess({ ...input, retainWorkspaceOnSuccess: true, evidence: { changedFiles: [{ path: "skills/example.ts", change: "added", bytes: Buffer.byteLength(content), digest }], artifacts: [] } }, { spawn: (_command, _args, options) => { fs.mkdirSync(path.join(options.cwd, "skills"), { recursive: true }); fs.writeFileSync(path.join(options.cwd, "skills/example.ts"), content); return child as never; } });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    child.emit("close", 0, null);
+    const result = await resultPromise;
+    expect(result.workspaceRetained).toBe(true);
+    await expect(materializer.materializeSuccessfulOpenCodeWorkspace({ proposal, workspace: input.workspace, result, checkpointId: "checkpoint_materialize" })).resolves.toBe("sha256:materialized");
+    expect(revisionStore.readGovernedActiveRevision()).toBe("sha256:materialized");
+    workspace.cleanupWorkspace(input.workspace.workspaceId);
   });
 });

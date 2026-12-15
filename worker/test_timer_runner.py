@@ -175,7 +175,7 @@ class TimerRunnerTests(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as unauthorized:
                 post("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "after": "10s", "prompt": "secret prompt"}, False)
             self.assertEqual(unauthorized.exception.code, 401)
-            with post("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "after": "10s", "prompt": "secret prompt", "timerSubadminId": 7, "timerSubadminVersion": 4}) as response:
+            with post("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "after": "10s", "prompt": "secret prompt", "timerId": "timer_test_approval", "taskId": "task_test_approval", "idempotencyKey": "timer:test:approval", "timerSubadminId": 7, "timerSubadminVersion": 4}) as response:
                 scheduled = json.loads(response.read())
             timer_id = scheduled["timerId"]
             with post("list", {"chatId": "123456", "senderId": "123456"}) as response:
@@ -209,7 +209,15 @@ class TimerRunnerTests(unittest.TestCase):
 
         self.assertTrue(dispatch_once(self.store, "local-test-token", now=1011, submit=fake_submit))
         row = self.store.db.execute("SELECT * FROM timers WHERE timer_id=?", (timer_id,)).fetchone()
+        self.assertEqual(row["state"], "delivery_pending")
+        with self.assertRaisesRegex(ValueError, "content hash"):
+            self.store.acknowledge_delivery(timer_id, task_id="wrong-task", idempotency_key="wrong-idempotency", telegram_message_id="123456789", content_hash="bad")
+        row_before_ack = self.store.db.execute("SELECT task_id,idempotency_key FROM timers WHERE timer_id=?", (timer_id,)).fetchone()
+        self.store.acknowledge_delivery(timer_id, task_id=row_before_ack["task_id"], idempotency_key=row_before_ack["idempotency_key"], telegram_message_id="123456789", content_hash="a" * 64)
+        row = self.store.db.execute("SELECT state FROM timers WHERE timer_id=?", (timer_id,)).fetchone()
         self.assertEqual(row["state"], "accepted")
+        with self.assertRaisesRegex(ValueError, "not awaiting"):
+            self.store.acknowledge_delivery(timer_id, task_id=row_before_ack["task_id"], idempotency_key=row_before_ack["idempotency_key"], telegram_message_id="123456790", content_hash="b" * 64)
         self.assertEqual(captured["chatId"], captured["senderId"])
         self.assertTrue(captured["isPrivate"])
 
@@ -238,6 +246,7 @@ class TimerRunnerTests(unittest.TestCase):
             with post("schedule", {
                 "workerId": "primary", "chatId": "-100123456789", "senderId": "123456",
                 "isGroup": True, "after": "10s", "prompt": "Group follow-up",
+                "timerId": "timer_test_group", "taskId": "task_test_group", "idempotencyKey": "timer:test:group",
             }) as response:
                 timer_id = json.loads(response.read())["timerId"]
             row = self.store.db.execute("SELECT * FROM timers WHERE timer_id=?", (timer_id,)).fetchone()

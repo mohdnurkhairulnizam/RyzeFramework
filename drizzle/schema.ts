@@ -58,6 +58,8 @@ export const ryzeTasks = sqliteTable("ryze_tasks", {
   sessionId: text("sessionId").notNull().references(() => ryzeSessions.id, { onDelete: "cascade" }),
   prompt: text("prompt").notNull(),
   action: text("action").notNull(),
+  timerDueAt: integer("timerDueAt", { mode: "timestamp_ms" }),
+  timerPrompt: text("timerPrompt"),
   status: text("status", { enum: ["PENDING", "IN_PROGRESS", "COMPLETED", "FAILED"] }).default("PENDING").notNull(),
   summary: text("summary"),
   retryCount: integer("retryCount").default(0).notNull(),
@@ -367,6 +369,15 @@ export const ryzeSelfModificationApprovals = sqliteTable("ryze_self_modification
   status: text("status", { enum: ["pending", "consumed", "expired", "rejected"] }).notNull().default("pending"),
   consumedAt: integer("consumedAt", { mode: "timestamp_ms" }),
   createdAt: timestampMs("createdAt"),
+  telegramUserId: text("telegramUserId"),
+  telegramChatId: text("telegramChatId"),
+  telegramRequestMessageId: text("telegramRequestMessageId"),
+  sourceSnapshotId: text("sourceSnapshotId"),
+  sourceSnapshotHash: text("sourceSnapshotHash"),
+  workspaceId: text("workspaceId"),
+  workspaceManifestHash: text("workspaceManifestHash"),
+  executionProfile: text("executionProfile"),
+  capabilityKey: text("capabilityKey"),
 }, (table) => [
   index("ryze_self_mod_approval_owner_idx").on(table.userId, table.status, table.expiresAt),
 ]);
@@ -397,6 +408,54 @@ export const ryzeGovernedActionJournal = sqliteTable("ryze_governed_action_journ
   uniqueIndex("ryze_governed_action_job_sequence_uq").on(table.jobId, table.sequence),
   index("ryze_governed_action_owner_idx").on(table.ownerScope, table.createdAt),
   index("ryze_governed_action_recovery_idx").on(table.ownerScope, table.status, table.createdAt),
+]);
+
+export const ryzeGovernedExecutionGrants = sqliteTable("ryze_governed_execution_grants", {
+  id: text("id").primaryKey(),
+  ownerId: integer("ownerId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  ownerScope: text("ownerScope").notNull(),
+  taskId: text("taskId").notNull().references(() => ryzeTasks.id, { onDelete: "cascade" }),
+  proposalId: text("proposalId").notNull().references(() => ryzeSelfModificationProposals.id, { onDelete: "cascade" }),
+  proposalHash: text("proposalHash").notNull(),
+  snapshotId: text("snapshotId").notNull(),
+  snapshotHash: text("snapshotHash").notNull(),
+  workspaceId: text("workspaceId").notNull(),
+  workspaceManifestHash: text("workspaceManifestHash").notNull(),
+  profile: text("profile").notNull(),
+  capabilityKey: text("capabilityKey").notNull(),
+  approvalId: text("approvalId"),
+  channel: text("channel", { enum: ["telegram"] }).notNull(),
+  deliveryTarget: text("deliveryTarget").notNull(),
+  nonceHash: text("nonceHash").notNull(),
+  status: text("status", { enum: ["pending", "consumed", "revoked", "expired"] }).notNull().default("pending"),
+  issuedAt: timestampMs("issuedAt"),
+  expiresAt: integer("expiresAt", { mode: "timestamp_ms" }).notNull(),
+  consumedAt: integer("consumedAt", { mode: "timestamp_ms" }),
+  revokedAt: integer("revokedAt", { mode: "timestamp_ms" }),
+  dispatchJobId: text("dispatchJobId"),
+  telegramUserId: text("telegramUserId"),
+  telegramChatId: text("telegramChatId"),
+  telegramRequestMessageId: text("telegramRequestMessageId"),
+}, (table) => [
+  index("ryze_governed_grant_owner_status_idx").on(table.ownerId, table.status, table.expiresAt),
+  uniqueIndex("ryze_governed_grant_dispatch_uq").on(table.dispatchJobId),
+]);
+
+export const ryzeGovernedDispatchJobs = sqliteTable("ryze_governed_dispatch_jobs", {
+  id: text("id").primaryKey(),
+  ownerId: integer("ownerId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  taskId: text("taskId").notNull().references(() => ryzeTasks.id, { onDelete: "cascade" }),
+  proposalId: text("proposalId").notNull().references(() => ryzeSelfModificationProposals.id, { onDelete: "cascade" }),
+  grantId: text("grantId").notNull().references(() => ryzeGovernedExecutionGrants.id, { onDelete: "cascade" }),
+  status: text("status", { enum: ["queued", "running", "succeeded", "failed", "interrupted", "cancelled"] }).notNull().default("queued"),
+  createdAt: timestampMs("createdAt"),
+  startedAt: integer("startedAt", { mode: "timestamp_ms" }),
+  finishedAt: integer("finishedAt", { mode: "timestamp_ms" }),
+  evidenceDigest: text("evidenceDigest"),
+  failureReason: text("failureReason"),
+}, (table) => [
+  uniqueIndex("ryze_governed_dispatch_grant_uq").on(table.grantId),
+  index("ryze_governed_dispatch_owner_status_idx").on(table.ownerId, table.status, table.createdAt),
 ]);
 
 export const ryzeSettings = sqliteTable("ryze_settings", {

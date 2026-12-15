@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { ryzeGovernedActionJournal, ryzeSelfModificationProposals } from "../drizzle/schema";
 import { cleanupWorkspace, digestEvidence, sanitizeEvidence } from "./governedOpenCodeWorkspace";
 import { listActionJournal, recoverInterruptedActions, recordRecoveryDecision, type RecoveryDecision } from "./governedActionJournal";
+import { exactSelfEvolutionProposalHash, type ExactSelfEvolutionProposal } from "./governedSelfEvolution";
 
 const proposalIdPattern = /^[A-Za-z0-9_-]{8,120}$/;
 const secretLike = /(api[-_]?key|access[-_]?token|refresh[-_]?token|password|secret|credential|authorization|bearer)/i;
@@ -16,13 +17,17 @@ export type RecoveryDecisionRecord = {
   execution: "not_run" | "completed" | "failed";
 };
 
-function safeProposalPayload(raw: string) {
+function safeProposalPayload(raw: string, storedHash: string) {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const value = parsed as Record<string, unknown>;
     if (JSON.stringify(value).match(secretLike)) return null;
-    if (typeof value.providerRecipe !== "string" || typeof value.deliveryTarget !== "string") return null;
+    if (value.version === "governed-self-evolution-proposal-v1") {
+      const exact = value as unknown as ExactSelfEvolutionProposal;
+      if (typeof exact.proposalHash !== "string" || exactSelfEvolutionProposalHash(exact) !== exact.proposalHash || exact.proposalHash !== storedHash) return null;
+      if (typeof exact.providerBoundary !== "string" || typeof exact.methodKey !== "string" || typeof exact.deliveryTarget !== "string") return null;
+    } else if (typeof value.providerRecipe !== "string" || typeof value.deliveryTarget !== "string") return null;
     if (!Array.isArray(value.allowedPaths) || value.allowedPaths.some(path => typeof path !== "string")) return null;
     return value;
   } catch {
@@ -33,7 +38,7 @@ function safeProposalPayload(raw: string) {
 async function decide(ownerScope: string, journal: Awaited<ReturnType<typeof listActionJournal>>[number]): Promise<RecoveryDecisionRecord> {
   const db = await getDb();
   const [proposal] = await db.select().from(ryzeSelfModificationProposals).where(and(eq(ryzeSelfModificationProposals.id, journal.proposalId), eq(ryzeSelfModificationProposals.ownerScope, ownerScope))).limit(1);
-  const proposalPayload = proposal ? safeProposalPayload(proposal.proposal) : null;
+  const proposalPayload = proposal ? safeProposalPayload(proposal.proposal, proposal.proposalHash) : null;
   if (!proposal || !proposalPayload || !proposalIdPattern.test(proposal.id)) {
     return { journalId: journal.id, proposalId: journal.proposalId, decision: "new_proposal_required", reason: "The original governed proposal is missing, malformed, or contains a prohibited credential field.", execution: "not_run" };
   }

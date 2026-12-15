@@ -8,13 +8,24 @@ import { ryzeSelfModificationApprovals, ryzeSelfModificationProposals } from "..
 import { createWorkspaceManifest, materializeWorkspace, cleanupWorkspace } from "./governedOpenCodeWorkspace";
 import { bindJournalCheckpoint, finishJournalAction, journalPreAction, startJournalAction } from "./governedActionJournal";
 import { collectGovernedEvidence } from "./governedEvidenceCollector";
-import { createGovernedCheckpoint, verifyActiveRevision } from "./governedSelfEvolution";
+import { createGovernedCheckpoint, verifyActiveRevision, type ExactSelfEvolutionProposal, verifyExactSelfEvolutionProposal } from "./governedSelfEvolution";
 
 export const IMAGE_CAPABILITY_KEY = "ryze_image_generation" as const;
 export const IMAGE_PROVIDER_RECIPE = "local-bounded-svg-v1" as const;
 export const IMAGE_DELIVERY_TARGET = "owner-file-store" as const;
 
 export type SelfModificationChannel = "dashboard" | "telegram";
+export type TelegramGovernedApprovalBinding = {
+  telegramUserId: string;
+  telegramChatId: string;
+  telegramRequestMessageId: string;
+  sourceSnapshotId: string;
+  sourceSnapshotHash: string;
+  workspaceId: string;
+  workspaceManifestHash: string;
+  executionProfile: string;
+  capabilityKey: string;
+};
 export type SelfModificationStatus = typeof STATUS[number];
 const STATUS = [
   "requested", "capability_gap_confirmed", "proposal_ready", "isolated", "tested",
@@ -54,7 +65,7 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-export function proposalHash(proposal: ImageProposal): string {
+export function proposalHash(proposal: unknown): string {
   return createHash("sha256").update(canonical(proposal), "utf8").digest("hex");
 }
 
@@ -106,6 +117,21 @@ export async function createImageProposal(userId: number, taskId: string | undef
   return getSelfModificationProposal(userId, id);
 }
 
+export async function createExactSelfEvolutionProposal(userId: number, taskId: string | undefined, proposal: ExactSelfEvolutionProposal) {
+  if (!Number.isInteger(userId) || userId < 1 || proposal.ownerScope !== `owner:${userId}`) throw new Error("Exact proposal owner binding is invalid.");
+  if (!verifyExactSelfEvolutionProposal(proposal)) throw new Error("Exact proposal hash verification failed.");
+  const serialized = JSON.stringify(proposal);
+  if (/(?:\.env|private[_-]?key|cookie|authorization|bearer|password|secret|credential)/i.test(serialized)) throw new Error("Exact proposal contains a prohibited credential or private-data marker.");
+  const db = await getDb();
+  const id = `selfmod_${nanoid(16)}`;
+  await db.insert(ryzeSelfModificationProposals).values({
+    id, userId, taskId: taskId ?? null, ownerScope: proposal.ownerScope, goal: proposal.goal,
+    capabilityKey: "ryze_governed_opencode", proposalHash: proposal.proposalHash, proposal: serialized,
+    status: "tested", testEvidence: `governed-evidence-v1:${proposal.evidence.evidenceDigest}`,
+  }).onConflictDoNothing();
+  return getSelfModificationProposal(userId, id);
+}
+
 export async function getSelfModificationProposal(userId: number, id: string) {
   const db = await getDb();
   const [row] = await db.select().from(ryzeSelfModificationProposals).where(and(
@@ -113,8 +139,11 @@ export async function getSelfModificationProposal(userId: number, id: string) {
     eq(ryzeSelfModificationProposals.ownerScope, `owner:${userId}`),
   )).limit(1);
   if (!row) return null;
-  const proposal = JSON.parse(row.proposal) as ImageProposal;
-  if (proposalHash(proposal) !== row.proposalHash) throw new Error("Self-modification proposal hash mismatch; inspection failed closed.");
+  const proposal = JSON.parse(row.proposal) as ImageProposal & Partial<ExactSelfEvolutionProposal>;
+  const hashMatches = proposal.version === "governed-self-evolution-proposal-v1"
+    ? verifyExactSelfEvolutionProposal(proposal as ExactSelfEvolutionProposal)
+    : proposalHash(proposal) === row.proposalHash;
+  if (!hashMatches || (proposal.version === "governed-self-evolution-proposal-v1" && row.proposalHash !== proposal.proposalHash)) throw new Error("Self-modification proposal hash mismatch; inspection failed closed.");
   return { ...row, proposal, testEvidence: row.testEvidence };
 }
 
@@ -141,7 +170,7 @@ export async function createSelfModificationApproval(userId: number, input: { pr
   return { id, proposalId: proposal.id, proposalHash: proposal.proposalHash, channel: input.channel, deliveryTarget: input.deliveryTarget, expiresAt };
 }
 
-export async function createSelfModificationMasterApproval(userId: number, input: { proposalId: string; proposalHash: string; channel: SelfModificationChannel; deliveryTarget: string; ttlSeconds?: number }) {
+export async function createSelfModificationMasterApproval(userId: number, input: { proposalId: string; proposalHash: string; channel: SelfModificationChannel; deliveryTarget: string; ttlSeconds?: number; telegramBinding?: TelegramGovernedApprovalBinding }) {
   const masterHash = await getSelfModificationApprovalCodeHash(userId);
   if (!masterHash) throw new Error("Configure the master approval code in Settings before approving governed work.");
   const proposal = await getSelfModificationProposal(userId, input.proposalId);
@@ -151,7 +180,7 @@ export async function createSelfModificationMasterApproval(userId: number, input
   const id = `selfmod_approval_${nanoid(16)}`;
   const expiresAt = new Date(Date.now() + Math.min(Math.max(input.ttlSeconds ?? 600, 60), 900) * 1000);
   const db = await getDb();
-  await db.insert(ryzeSelfModificationApprovals).values({ id, userId, proposalId: proposal.id, proposalHash: proposal.proposalHash, goal: proposal.goal, channel: input.channel, deliveryTarget: input.deliveryTarget, nonce: "master", codeVerifier: `master:${masterHash}`, expiresAt });
+  await db.insert(ryzeSelfModificationApprovals).values({ id, userId, proposalId: proposal.id, proposalHash: proposal.proposalHash, goal: proposal.goal, channel: input.channel, deliveryTarget: input.deliveryTarget, nonce: "master", codeVerifier: `master:${masterHash}`, expiresAt, ...input.telegramBinding });
   return { id, proposalId: proposal.id, proposalHash: proposal.proposalHash, channel: input.channel, deliveryTarget: input.deliveryTarget, expiresAt };
 }
 
@@ -177,7 +206,7 @@ export async function consumeSelfModificationApproval(userId: number, input: { a
   return { approvalId: approval.id, proposalId: approval.proposalId };
 }
 
-export async function consumeSelfModificationMasterApproval(userId: number, input: { approvalId: string; proposalId: string; proposalHash: string; goal: string; channel: SelfModificationChannel; deliveryTarget: string }) {
+export async function consumeSelfModificationMasterApproval(userId: number, input: { approvalId: string; proposalId: string; proposalHash: string; goal: string; channel: SelfModificationChannel; deliveryTarget: string; telegramBinding?: TelegramGovernedApprovalBinding }) {
   const db = await getDb();
   const [approval] = await db.select().from(ryzeSelfModificationApprovals).where(and(
     eq(ryzeSelfModificationApprovals.id, input.approvalId), eq(ryzeSelfModificationApprovals.userId, userId),
@@ -187,6 +216,11 @@ export async function consumeSelfModificationMasterApproval(userId: number, inpu
   if (!approval || !masterHash) throw new Error("Master approval is missing or not configured.");
   if (approval.expiresAt.getTime() <= Date.now()) throw new Error("Approval has expired.");
   if (approval.codeVerifier !== `master:${masterHash}` || approval.proposalHash !== input.proposalHash || approval.goal !== input.goal || approval.channel !== input.channel || approval.deliveryTarget !== input.deliveryTarget) throw new Error("Master approval binding does not match the requested task.");
+  if (input.telegramBinding) {
+    for (const key of Object.keys(input.telegramBinding) as Array<keyof TelegramGovernedApprovalBinding>) {
+      if (approval[key] !== input.telegramBinding[key]) throw new Error(`Master approval binding does not match ${key}.`);
+    }
+  }
   const consumedAt = new Date();
   const changed = await db.update(ryzeSelfModificationApprovals).set({ status: "consumed", consumedAt }).where(and(
     eq(ryzeSelfModificationApprovals.id, approval.id), eq(ryzeSelfModificationApprovals.userId, userId), eq(ryzeSelfModificationApprovals.status, "pending"),

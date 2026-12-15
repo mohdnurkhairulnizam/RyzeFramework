@@ -34,6 +34,7 @@ MAX_RESPONSE_BYTES = 8192
 TIMER_API_HOST = "127.0.0.1"
 TIMER_API_PORT = 3778
 TIMER_API_PREFIX = "/api/timers/v1/"
+TIMER_ACK_PATH = TIMER_API_PREFIX + "ack"
 
 
 def default_db_path() -> Path:
@@ -156,7 +157,9 @@ class TimerStore:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=10000")
         self.db.execute("""CREATE TABLE IF NOT EXISTS timers (
-            timer_id TEXT PRIMARY KEY,
+            `timer_id` TEXT PRIMARY KEY,
+            `task_id` TEXT NOT NULL DEFAULT '',
+            `idempotency_key` TEXT NOT NULL DEFAULT '',
             worker_id TEXT NOT NULL,
             chat_id TEXT NOT NULL,
             sender_id TEXT NOT NULL,
@@ -167,7 +170,7 @@ class TimerStore:
             prompt TEXT NOT NULL,
             due_at REAL NOT NULL,
             expires_at REAL NOT NULL,
-            state TEXT NOT NULL CHECK (state IN ('scheduled','sending','accepted','failed','expired','cancelled')),
+            state TEXT NOT NULL CHECK (state IN ('scheduled','sending','delivery_pending','accepted','failed','expired','cancelled')),
             attempts INTEGER NOT NULL DEFAULT 0,
             last_error TEXT,
             created_at REAL NOT NULL,
@@ -181,6 +184,11 @@ class TimerStore:
             self.db.execute("ALTER TABLE timers ADD COLUMN subadmin_version INTEGER")
         if "is_group" not in columns:
             self.db.execute("ALTER TABLE timers ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0")
+        if "task_id" not in columns:
+            self.db.execute("ALTER TABLE timers ADD COLUMN task_id TEXT NOT NULL DEFAULT ''")
+        if "idempotency_key" not in columns:
+            self.db.execute("ALTER TABLE timers ADD COLUMN idempotency_key TEXT NOT NULL DEFAULT ''")
+        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS timers_idempotency_uq ON timers(worker_id, idempotency_key) WHERE idempotency_key <> ''")
         self.db.commit()
         if os.name != "nt":
             try:
@@ -193,7 +201,9 @@ class TimerStore:
 
     def schedule(self, *, worker_id: str, chat_id: str, sender_id: str, prompt: str,
                  due_at: float, now: float | None = None, subadmin_id: int | None = None,
-                 subadmin_version: int | None = None, is_group: bool = False) -> str:
+                 subadmin_version: int | None = None, is_group: bool = False,
+                 timer_id: str | None = None, task_id: str | None = None,
+                 idempotency_key: str | None = None) -> str:
         chat_id, sender_id = validate_target(chat_id, sender_id, is_group)
         if (subadmin_id is None) != (subadmin_version is None) or (subadmin_id is not None and (subadmin_id <= 0 or subadmin_version is None or subadmin_version <= 0)):
             raise ValueError("Sub-admin timer identity must include a positive membership ID and version.")
@@ -202,13 +212,23 @@ class TimerStore:
             raise ValueError(f"Follow-up prompt must contain 1–{MAX_PROMPT_CHARS} characters and no NUL bytes.")
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", worker_id):
             raise ValueError("Worker ID is invalid.")
+        if timer_id is None: timer_id = uuid.uuid4().hex
+        if task_id is None: task_id = uuid.uuid4().hex
+        if idempotency_key is None: idempotency_key = uuid.uuid4().hex
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", timer_id) or not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", task_id) or not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", idempotency_key):
+            raise ValueError("Timer, task, and idempotency identities are invalid.")
         now = time.time() if now is None else now
         if due_at <= now or due_at - now > MAX_TIMER_SECONDS:
             raise ValueError("Timer must be in the future and no more than 30 days away.")
-        timer_id = uuid.uuid4().hex[:16]
+        existing = self.db.execute("SELECT * FROM timers WHERE timer_id=? OR (worker_id=? AND idempotency_key=?)", (timer_id, worker_id, idempotency_key)).fetchone()
+        if existing:
+            same = (existing["task_id"] == task_id and existing["worker_id"] == worker_id and existing["chat_id"] == chat_id and existing["sender_id"] == sender_id and existing["prompt"] == prompt and abs(existing["due_at"] - due_at) < 0.001 and existing["idempotency_key"] == idempotency_key)
+            if not same:
+                raise ValueError("Conflicting duplicate timer definition.")
+            return existing["timer_id"]
         self.db.execute(
-            "INSERT INTO timers(timer_id,worker_id,chat_id,sender_id,subadmin_id,subadmin_version,is_group,message_id,prompt,due_at,expires_at,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (timer_id, worker_id, chat_id, sender_id, subadmin_id, subadmin_version, int(is_group), message_id_for_now(), prompt, due_at,
+            "INSERT INTO timers(timer_id,task_id,idempotency_key,worker_id,chat_id,sender_id,subadmin_id,subadmin_version,is_group,message_id,prompt,due_at,expires_at,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (timer_id, task_id, idempotency_key, worker_id, chat_id, sender_id, subadmin_id, subadmin_version, int(is_group), message_id_for_now(), prompt, due_at,
              due_at + MAX_DELIVERY_LAG_SECONDS, "scheduled", now, now),
         )
         self.db.commit()
@@ -267,11 +287,24 @@ class TimerStore:
 
     def finish(self, timer_id: str, *, accepted: bool, retry_at: float | None = None, error: str | None = None) -> None:
         if accepted:
-            self.db.execute("UPDATE timers SET state='accepted',last_error=NULL,updated_at=? WHERE timer_id=? AND state='sending'", (time.time(), timer_id))
+            self.db.execute("UPDATE timers SET state='delivery_pending',last_error='Ryze accepted the timer inbound request; Telegram delivery acknowledgement is pending.',updated_at=? WHERE timer_id=? AND state='sending'", (time.time(), timer_id))
         elif retry_at is not None:
             self.db.execute("UPDATE timers SET state='scheduled',due_at=?,last_error=?,updated_at=? WHERE timer_id=? AND state='sending'", (retry_at, (error or "temporary local delivery failure")[:160], time.time(), timer_id))
         else:
             self.db.execute("UPDATE timers SET state='failed',last_error=?,updated_at=? WHERE timer_id=? AND state='sending'", ((error or "delivery rejected")[:160], time.time(), timer_id))
+        self.db.commit()
+
+    def acknowledge_delivery(self, timer_id: str, *, task_id: str, idempotency_key: str, telegram_message_id: str, content_hash: str) -> None:
+        if not re.fullmatch(r"\d{1,32}", str(telegram_message_id)):
+            raise ValueError("Telegram delivery message ID is invalid.")
+        if not re.fullmatch(r"[a-f0-9]{64}", str(content_hash)):
+            raise ValueError("Telegram delivery content hash is invalid.")
+        changed = self.db.execute(
+            "UPDATE timers SET state='accepted',last_error=NULL,updated_at=? WHERE timer_id=? AND task_id=? AND idempotency_key=? AND state='delivery_pending'",
+            (time.time(), timer_id, task_id, idempotency_key),
+        )
+        if changed.rowcount != 1:
+            raise ValueError("Timer is not awaiting a Telegram delivery acknowledgement.")
         self.db.commit()
 
     def recover_interrupted(self) -> None:
@@ -293,6 +326,8 @@ def build_payload(row: sqlite3.Row) -> dict:
         "isGroup": bool(row["is_group"]),
         "source": "timer",
         "timerId": row["timer_id"],
+        "timerTaskId": row["task_id"],
+        "timerIdempotencyKey": row["idempotency_key"],
     }
     if row["subadmin_id"] is not None and row["subadmin_version"] is not None:
         payload["timerSubadminId"] = row["subadmin_id"]
@@ -361,7 +396,7 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
             expected = "Bearer " + token
             if not token or not hmac.compare_digest(supplied, expected):
                 return self.send_json(401, {"error": "unauthorized"})
-            if self.path not in {TIMER_API_PREFIX + "schedule", TIMER_API_PREFIX + "list", TIMER_API_PREFIX + "cancel"}:
+            if self.path not in {TIMER_API_PREFIX + "schedule", TIMER_API_PREFIX + "list", TIMER_API_PREFIX + "cancel", TIMER_ACK_PATH}:
                 return self.send_json(404, {"error": "not found"})
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -371,14 +406,23 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
                 if not isinstance(payload, dict):
                     return self.send_json(400, {"error": "invalid request"})
                 is_group = payload.get("isGroup", False)
+                store = TimerStore(database)
+                if self.path == TIMER_ACK_PATH:
+                    try:
+                        allowed = {"timerId", "taskId", "idempotencyKey", "messageId", "contentHash"}
+                        if set(payload) != allowed:
+                            return self.send_json(400, {"error": "invalid acknowledgement"})
+                        store.acknowledge_delivery(str(payload["timerId"]), task_id=str(payload["taskId"]), idempotency_key=str(payload["idempotencyKey"]), telegram_message_id=str(payload["messageId"]), content_hash=str(payload["contentHash"]))
+                        return self.send_json(200, {"accepted": True, "timerId": str(payload["timerId"])})
+                    finally:
+                        store.close()
                 if type(is_group) is not bool:
                     return self.send_json(400, {"error": "invalid request"})
                 chat_id, sender_id = validate_target(str(payload.get("chatId", "")), str(payload.get("senderId", "")), is_group)
-                store = TimerStore(database)
                 try:
                     if self.path.endswith("/schedule"):
-                        allowed = {"workerId", "chatId", "senderId", "after", "at", "prompt", "isGroup", "timerSubadminId", "timerSubadminVersion"}
-                        if set(payload) - allowed or (bool(payload.get("after")) == bool(payload.get("at"))):
+                        allowed = {"workerId", "chatId", "senderId", "after", "at", "prompt", "isGroup", "timerId", "taskId", "idempotencyKey", "timerSubadminId", "timerSubadminVersion"}
+                        if set(payload) - allowed or (bool(payload.get("after")) == bool(payload.get("at"))) or not {"timerId", "taskId", "idempotencyKey"}.issubset(payload):
                             return self.send_json(400, {"error": "invalid request"})
                         has_subadmin_id = "timerSubadminId" in payload
                         has_subadmin_version = "timerSubadminVersion" in payload
@@ -395,7 +439,9 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
                         due_at = now + parse_delay(str(payload["after"])) if payload.get("after") else parse_local_clock(str(payload["at"]), now)
                         timer_id = store.schedule(worker_id=worker_id, chat_id=chat_id, sender_id=sender_id,
                                                   prompt=str(payload.get("prompt", "")), due_at=due_at, now=now,
-                                                  subadmin_id=subadmin_id, subadmin_version=subadmin_version, is_group=is_group)
+                                                  subadmin_id=subadmin_id, subadmin_version=subadmin_version, is_group=is_group,
+                                                  timer_id=str(payload["timerId"]), task_id=str(payload["taskId"]),
+                                                  idempotency_key=str(payload["idempotencyKey"]))
                         return self.send_json(202, {"accepted": True, "timerId": timer_id,
                                                     "dueLocal": dt.datetime.fromtimestamp(due_at).astimezone().isoformat(timespec="seconds")})
                     if self.path.endswith("/list"):
@@ -448,7 +494,7 @@ def dispatch_once(store: TimerStore, token: str, now: float | None = None,
     result, error = submit(row, token)
     if result == "accepted":
         store.finish(row["timer_id"], accepted=True)
-        print(f"Timer {row['timer_id']} was accepted by Ryze for the authorized Telegram chat; Telegram delivery is not confirmed by this runner.", flush=True)
+        print(f"Timer {row['timer_id']} was accepted by Ryze; Telegram delivery remains pending acknowledgement.", flush=True)
     elif result == "retry":
         delay = min(60, 2 ** min(int(row["attempts"]), 6))
         store.finish(row["timer_id"], accepted=False, retry_at=now + delay, error=error)
@@ -464,7 +510,8 @@ def command_schedule(args: argparse.Namespace) -> int:
     due_at = now + parse_delay(args.after) if args.after else parse_local_clock(args.at, now)
     store = TimerStore(Path(args.database))
     try:
-        timer_id = store.schedule(worker_id=args.worker_id, chat_id=args.telegram_user_id,
+        timer_id = store.schedule(timer_id=uuid.uuid4().hex, task_id=uuid.uuid4().hex, idempotency_key=uuid.uuid4().hex,
+                                  worker_id=args.worker_id, chat_id=args.telegram_user_id,
                                   sender_id=args.telegram_user_id, prompt=args.prompt,
                                   due_at=due_at, now=now)
     finally:

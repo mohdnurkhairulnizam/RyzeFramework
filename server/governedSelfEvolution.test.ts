@@ -44,4 +44,12 @@ describe("governed self-evolution coordinator", () => {
     expect(proposal.evidence.exactDiffDigest).toHaveLength(64);
     expect(evolution.buildExactSelfEvolutionProposal(input).proposalHash).toBe(proposal.proposalHash);
   });
+
+  it("fails closed for malformed retry budgets and tampered evidence", () => {
+    expect(evolution.decideBoundedRetry({ budget: { maxAttempts: 0, maxRecoveryAttempts: 2, attempted: 0, recoveries: 0 }, history: [], proposedMethodKey: "method:new" })).toMatchObject({ allowed: false, reason: "invalid_retry_budget" });
+    const base = { proposalId: "proposal_exact_2", ownerScope: "owner:1", goal: "Bounded change", baselineRevision: "sha256:base", workspaceRevision: "sha256:work", allowedPaths: ["skills/x.ts"], methodKey: "opencode.run.fixed-json-v1", providerBoundary: "provider-free-fixture", deliveryTarget: "owner-file-store", maxAttempts: 2, timeLimitSeconds: 60, recoveryLimit: 2 };
+    const proposal = evolution.buildExactSelfEvolutionProposal({ ...base, evidence });
+    const tampered = evolution.buildExactSelfEvolutionProposal({ ...base, evidence: { ...evidence, exactDiff: `${evidence.exactDiff}\n+tampered` } });
+    expect(tampered.proposalHash).not.toBe(proposal.proposalHash);
+  });
 });
