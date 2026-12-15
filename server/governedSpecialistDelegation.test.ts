@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertSpecialistPlanBinding, createSpecialistDelegationPlan } from "./governedSpecialistDelegation";
+import { assertSpecialistPlanBinding, createSpecialistDelegationPlan, executeSpecialistPlan } from "./governedSpecialistDelegation";
 
 describe("governed WS6 specialist delegation", () => {
   const base = {
@@ -32,5 +32,18 @@ describe("governed WS6 specialist delegation", () => {
     const plan = createSpecialistDelegationPlan(base);
     expect(() => assertSpecialistPlanBinding(plan, { ownerScope: "owner:74", parentTaskId: base.parentTaskId, workspaceId: base.workspaceId })).toThrow(/binding mismatch/);
     expect(() => assertSpecialistPlanBinding(plan, { ownerScope: base.ownerScope, parentTaskId: "task_other_1234", workspaceId: base.workspaceId })).toThrow(/binding mismatch/);
+  });
+
+  it("returns bounded owner-bound evidence only from the injected governed runner", async () => {
+    const plan = createSpecialistDelegationPlan(base);
+    const report = await executeSpecialistPlan({
+      plan,
+      ownerScope: base.ownerScope,
+      parentTaskId: base.parentTaskId,
+      workspaceId: base.workspaceId,
+      run: async received => ({ summary: `Completed ${received.specialist} work.`, evidence: { files: ["src/parser.ts"], network: false } }),
+    });
+    expect(report).toMatchObject({ delegationId: plan.delegationId, ownerScope: base.ownerScope, workspaceId: base.workspaceId, status: "completed" });
+    expect(report.evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
   });
 });

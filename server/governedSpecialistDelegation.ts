@@ -24,6 +24,15 @@ export type SpecialistDelegationPlan = {
   createdAt: string;
 };
 
+export type SpecialistExecutionReport = {
+  delegationId: string;
+  ownerScope: string;
+  workspaceId: string;
+  status: "completed" | "blocked";
+  summary: string;
+  evidenceDigest: string;
+};
+
 const idPattern = /^[A-Za-z0-9_-]{8,100}$/;
 const ownerPattern = /^owner:[0-9]+$/;
 const permissionSet = new Set<SpecialistPermission>(["L0_READ", "L1_WRITE_GOVERNED_WORKSPACE", "L2_EXECUTE_GOVERNED_TESTS"]);
@@ -84,4 +93,25 @@ export function assertSpecialistPlanBinding(plan: SpecialistDelegationPlan, inpu
   }
   if (plan.inheritedPermissions.length !== 0 || plan.externalSideEffects !== false) throw new Error("Specialist plan contains forbidden inherited permissions or side effects.");
   return true;
+}
+
+export async function executeSpecialistPlan(input: {
+  plan: SpecialistDelegationPlan;
+  ownerScope: string;
+  parentTaskId: string;
+  workspaceId: string;
+  run: (plan: SpecialistDelegationPlan) => Promise<{ summary: string; evidence: unknown }>;
+}): Promise<SpecialistExecutionReport> {
+  assertSpecialistPlanBinding(input.plan, input);
+  const result = await input.run(input.plan);
+  const summary = result.summary.trim().slice(0, 2000);
+  if (!summary) throw new Error("Specialist execution returned no bounded summary.");
+  return {
+    delegationId: input.plan.delegationId,
+    ownerScope: input.ownerScope,
+    workspaceId: input.workspaceId,
+    status: "completed",
+    summary,
+    evidenceDigest: crypto.createHash("sha256").update(JSON.stringify({ delegationId: input.plan.delegationId, evidence: result.evidence })).digest("hex"),
+  };
 }

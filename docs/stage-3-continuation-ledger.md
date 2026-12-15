@@ -163,7 +163,9 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
 - Added three security regressions and an honest capability-inventory entry. The planner is **not**
   represented as available execution: specialist process spawning, multi-round result collection,
   promotion, and Telegram continuation wiring remain disabled until the next WS6 slice.
-- Evidence: TypeScript check and focused capability/Telegram/planner suite passed (21 tests).
+- Added a bounded execution seam that accepts only an injected governed runner and returns owner/task/
+  workspace-bound evidence with a digest; it does not spawn processes or grant permissions itself.
+- Evidence: TypeScript check and focused capability/Telegram/planner suite passed (22 tests).
 
 ## 5. Test evidence commands
 
