@@ -136,6 +136,8 @@ def main() -> int:
         with zipfile.ZipFile(raw) as source, zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as target:
             for info in source.infolist():
                 name = info.filename
+                if name == f"{PREFIX}ryze-source-revision.txt":
+                    continue
                 if name in EXCLUDED_ENTRIES or name.lower().endswith(".zip"):
                     continue
                 target.writestr(info, source.read(name))

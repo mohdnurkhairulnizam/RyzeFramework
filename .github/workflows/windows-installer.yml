@@ -21,6 +21,12 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Preserve repository bytes for package audit
+        shell: pwsh
+        run: |
+          git config core.autocrlf false
+          git reset --hard $env:GITHUB_SHA
+
       - name: Build and audit the Windows source package
         shell: pwsh
         run: |
