@@ -153,6 +153,18 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
   `10C8FF92B9F2C5CADC118CFB1D4890CEC384C41A499D9DA6AE9CA251F0BCCB81` (8,752,234 bytes). The embedded
   `ryze-source-revision.txt` marker was independently verified as the same full revision.
 
+### WS6 first slice — governed specialist delegation boundary — 2026-12-16
+
+- Added `server/governedSpecialistDelegation.ts`, an owner-bound planner for fixed specialist roles
+  (`researcher`, `implementer`, `reviewer`) with bounded workspace paths, explicit permission sets,
+  immutable input digest, no inherited permissions, and no external side effects. Researchers are
+  read-only; inspect workspaces cannot receive mutation or execution permissions; cross-owner, task,
+  or workspace bindings fail closed.
+- Added three security regressions and an honest capability-inventory entry. The planner is **not**
+  represented as available execution: specialist process spawning, multi-round result collection,
+  promotion, and Telegram continuation wiring remain disabled until the next WS6 slice.
+- Evidence: TypeScript check and focused capability/Telegram/planner suite passed (21 tests).
+
 ## 5. Test evidence commands
 
 ```bash

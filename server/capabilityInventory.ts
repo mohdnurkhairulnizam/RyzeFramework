@@ -349,6 +349,12 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     states: ["present_in_source", "installed", "registered", ...(governedSourceReady ? ["configured" as CapabilityState] : ["needs_setup" as CapabilityState]), ...(masterCode ? ["authorized" as CapabilityState] : [])],
     detail: governedSourceReady ? "Governed source revision configured." : "Configure the governed source repository to enable self-evolution workspaces.",
   }));
+  entries.push(makeEntry({
+    id: "governed.specialist_delegation", label: "Governed internal specialist delegation", category: "governed_execution",
+    description: "Creates owner-bound specialist plans with isolated workspace paths and explicit permissions that are never inherited from a parent task.",
+    states: ["present_in_source", "installed", "registered", "needs_setup"],
+    detail: "WS6 planner is implemented and security-tested; specialist execution, result collection, and promotion wiring are not yet enabled in this build.",
+  }));
   if (proposals.pendingApproval || proposals.ownerApproved || proposals.awaitingProposal || proposals.failed) {
     const states: CapabilityState[] = ["registered"];
     if (proposals.pendingApproval) states.push("pending_approval");
