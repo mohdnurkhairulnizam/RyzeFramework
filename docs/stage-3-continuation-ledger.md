@@ -122,8 +122,9 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
   prohibited. Generic model replies are recorded as `RESPONSE_COMPLETED` or `CONTINUING`, never as
   `COMPLETED`, unless verified task evidence exists.
 - Evidence: TypeScript check passed; authenticated Telegram capability integration and procedure
-  tests passed (23 tests); lifecycle semantics regression tests added. Full-suite/build and the
-  required two-round tool-execution acceptance remain pending. Stage 3 remains incomplete.
+  tests passed (23 tests); lifecycle semantics regression tests added. Final validation passed:
+  Vitest 90 files / 435 tests, TypeScript check, `build:local`, and Python worker tests 23/23.
+  The required two-round actual tool-execution acceptance remains pending. Stage 3 remains incomplete.
 
 ## 5. Test evidence commands
 
@@ -153,7 +154,7 @@ pnpm worker:test     # python worker tests
 
 | Item | Value |
 |---|---|
-| Branch / remote head | `ryzegpt`, verified on origin |
+| Branch / remote head | `ryzegpt`, verified on origin at `5c265e59cff2f7c87ff2c604af0a250a197eeca1` |
 | Commits added in takeover | `b9b95f7` (runtime self-awareness), `a705d2b` (governed natural-language evolution) |
 | Windows installer run for `a705d2b` | GitHub Actions run 49530541061 — success |
 | Installer SHA-256 | `7883872A347F1AEAFB0828B91BF0815293D8F1458D99E1671C77289577E2B601` (10 188 397 bytes) |
