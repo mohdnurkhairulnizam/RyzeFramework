@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { nanoid } from "nanoid";
-import { queueWorkerCommand } from "./db";
+import { queueWorkerCommand, ensureSession, createTask } from "./db";
 import { createSelfModificationMasterApproval, consumeSelfModificationMasterApproval, getSelfModificationProposal } from "./selfModification";
 import { inspectConfiguredApprovedGitSnapshot, materializeApprovedGitSnapshot } from "./governedSourceSnapshot";
 import { createGovernedWorkspaceForOpenCode, runGovernedOpenCodeProcess, type GovernedOpenCodeRunInput } from "./governedOpenCodeRunner";
@@ -9,12 +9,14 @@ import { createGovernedCheckpoint, type ExactSelfEvolutionProposal } from "./gov
 import { createCandidateGovernedRevision } from "./governedRevisionStore";
 import { issueExecutionGrant, type ExecutionGrantBinding } from "./executionGrant";
 import { dispatchGovernedTask } from "./governedTaskDispatcher";
+import { runGovernedEvolutionProposal } from "./governedEvolutionWorkspaceRun";
+import { promoteGovernedCandidate } from "./governedCandidatePromotion";
 
-const COMMAND = /^\/governed-opencode(?:@\w+)?\s+(request|approve)\s+(.+)$/i;
+const COMMAND = /^\/governed-opencode(?:@\w+)?\s+(request|approve|evolve|promote)\s+(.+)$/i;
 const ID = /^[A-Za-z0-9_-]{8,120}$/;
 const HASH = /^[a-f0-9]{64}$/;
 export type GovernedTelegramInput = { userId: number; workerId: string; chatId: string; senderId: string; messageId: string; text: string };
-type RuntimeDeps = { run?: typeof runGovernedOpenCodeProcess };
+type RuntimeDeps = { run?: typeof runGovernedOpenCodeProcess; evolve?: typeof runGovernedEvolutionProposal };
 
 function workspaceHash(workspace: WorkspaceManifest) {
   const { createdAt: _createdAt, ...stable } = workspace;
@@ -37,6 +39,20 @@ function parse(input: GovernedTelegramInput) {
   const parts = match[2]!.trim().split(/\s+/);
   if (match[1]!.toLowerCase() === "request" && parts.length === 1 && ID.test(parts[0]!)) return { kind: "request" as const, proposalId: parts[0]! };
   if (match[1]!.toLowerCase() === "approve" && parts.length === 4 && ID.test(parts[0]!) && ID.test(parts[1]!) && HASH.test(parts[2]!) && ID.test(parts[3]!)) return { kind: "approve" as const, proposalId: parts[0]!, approvalId: parts[1]!, proposalHash: parts[2]!, requestMessageId: parts[3]! };
+  const verb = match[1]!.toLowerCase();
+  if (verb === "evolve") {
+    const paths: string[] = [];
+    const words = match[2]!.trim().split(/\s+/);
+    const goalWords: string[] = [];
+    for (let index = 0; index < words.length; index += 1) {
+      if (words[index] === "--path") { const next = words[index + 1]; if (!next || paths.length >= 3) throw new Error("Use --path <relative file> at most three times."); paths.push(next); index += 1; } else goalWords.push(words[index]!);
+    }
+    const goal = goalWords.join(" ").trim();
+    if (goal.length < 3 || goal.length > 1000 || /[\u0000-\u001f]/.test(goal)) throw new Error("Describe the evolution goal in plain words (3 to 1000 characters).");
+    if (!paths.length) throw new Error("Name at least one file the change may touch with --path <relative file>.");
+    return { kind: "evolve" as const, goal, paths };
+  }
+  if (verb === "promote" && parts.length === 2 && /^candidate_[a-f0-9]{64}$/.test(parts[0]!) && ID.test(parts[1]!)) return { kind: "promote" as const, candidateId: parts[0]!, approvalId: parts[1]! };
   throw new Error("Use /governed-opencode request <proposal-id> or /governed-opencode approve <proposal-id> <approval-id> <proposal-hash> <request-message-id>.");
 }
 
@@ -62,6 +78,27 @@ export async function handleGovernedTelegramCommand(input: GovernedTelegramInput
   if (input.chatId !== input.senderId) throw new Error("Governed OpenCode execution is private-chat-only.");
   const command = parse(input);
   if (!command) return null;
+  if (command.kind === "evolve") {
+    const evolve = deps.evolve ?? runGovernedEvolutionProposal;
+    const session = await ensureSession(input.userId);
+    const task = await createTask(input.userId, session.id, `Governed evolution: ${command.goal}`, "governed_opencode");
+    const outcome = await evolve({ userId: input.userId, goal: command.goal, allowedPaths: command.paths, deliveryTarget: `telegram:${input.chatId}`, taskId: task.id });
+    if (outcome.status !== "proposal_ready") {
+      const queued = await queueResult(input, `I could not prepare a safe change for that request (${outcome.stopReason.replace(/_/g, " ")}). ${outcome.detail} Nothing was changed.`, undefined, `evolve-stopped:${input.messageId}`);
+      return { accepted: true, phase: "stopped", stopReason: outcome.stopReason, ...queued };
+    }
+    const bound = await loadBoundWorkspace(input.userId, outcome.recordId);
+    const approval = await createSelfModificationMasterApproval(input.userId, { proposalId: bound.recordId, proposalHash: bound.proposal.proposalHash, channel: "telegram", deliveryTarget: `telegram:${input.chatId}`, telegramBinding: { telegramUserId: input.senderId, telegramChatId: input.chatId, telegramRequestMessageId: input.messageId, sourceSnapshotId: bound.snap.snapshotId, sourceSnapshotHash: bound.snap.manifestSha256, workspaceId: bound.workspace.workspaceId, workspaceManifestHash: workspaceHash(bound.workspace), executionProfile: bound.workspace.profile, capabilityKey: "ryze_governed_opencode" } });
+    cleanupWorkspace(bound.workspace.workspaceId);
+    const files = outcome.changedFiles.join(", ");
+    const queued = await queueResult(input, `I prepared a change for "${bound.proposal.goal.slice(0, 200)}" touching ${files.slice(0, 400)}. It is not applied yet. To let OpenCode build a candidate in an isolated copy, reply with /governed-opencode approve ${bound.recordId} ${approval.id} ${bound.proposal.proposalHash} ${input.messageId}. The approval expires at ${approval.expiresAt.toISOString()}.`, bound.taskId, `approval:${approval.id}`);
+    return { accepted: true, phase: "approval_requested", approvalId: approval.id, proposalId: bound.recordId, ...queued };
+  }
+  if (command.kind === "promote") {
+    const promoted = await promoteGovernedCandidate({ userId: input.userId, candidateId: command.candidateId, approvalId: command.approvalId });
+    const queued = await queueResult(input, `Change applied. Active governed revision is now ${promoted.activeRevision}. The previous revision was checkpointed as ${promoted.checkpointId}.`, undefined, `promoted:${promoted.candidateId}`);
+    return { accepted: true, phase: "promoted", candidateId: promoted.candidateId, activeRevision: promoted.activeRevision, checkpointId: promoted.checkpointId, ...queued };
+  }
   if (command.kind === "request") {
     const bound = await loadBoundWorkspace(input.userId, command.proposalId);
     const approval = await createSelfModificationMasterApproval(input.userId, { proposalId: bound.recordId, proposalHash: bound.proposal.proposalHash, channel: "telegram", deliveryTarget: `telegram:${input.chatId}`, telegramBinding: { telegramUserId: input.senderId, telegramChatId: input.chatId, telegramRequestMessageId: input.messageId, sourceSnapshotId: bound.snap.snapshotId, sourceSnapshotHash: bound.snap.manifestSha256, workspaceId: bound.workspace.workspaceId, workspaceManifestHash: workspaceHash(bound.workspace), executionProfile: bound.workspace.profile, capabilityKey: "ryze_governed_opencode" } });
@@ -84,8 +121,8 @@ export async function handleGovernedTelegramCommand(input: GovernedTelegramInput
   const expected = JSON.stringify([...bound.proposal.evidence.changedFiles, ...bound.proposal.evidence.artifacts].map(file => file.path).sort());
   const actual = JSON.stringify([...result.evidenceSummary.changedFiles, ...result.evidenceSummary.artifacts].map(file => file.path).sort());
   if (expected !== actual) throw new Error("Governed artifact evidence does not match the approved proposal.");
-  const candidate = await createCandidateGovernedRevision({ proposal: bound.proposal, workspace: bound.workspace, checkpointId, approvalId: consumed.approvalId, taskId: bound.taskId, snapshotId: bound.snap.snapshotId, snapshotHash: bound.snap.manifestSha256, profile: bound.workspace.profile });
+  const candidate = await createCandidateGovernedRevision({ proposal: bound.proposal, workspace: bound.workspace, checkpointId, approvalId: consumed.approvalId, proposalRecordId: bound.recordId, taskId: bound.taskId, snapshotId: bound.snap.snapshotId, snapshotHash: bound.snap.manifestSha256, profile: bound.workspace.profile });
   cleanupWorkspace(bound.workspace.workspaceId);
-  const queued = await queueResult(input, `Governed OpenCode completed and produced candidate ${candidate.candidateId}. No active revision was changed.`, bound.taskId, `candidate:${candidate.candidateId}`);
+  const queued = await queueResult(input, `OpenCode built candidate ${candidate.candidateId} in an isolated copy; no active revision was changed. To apply it, reply with /governed-opencode promote ${candidate.candidateId} ${consumed.approvalId}.`, bound.taskId, `candidate:${candidate.candidateId}`);
   return { accepted: true, phase: "candidate_created", candidateId: candidate.candidateId, dispatchJobId, ...queued };
 }

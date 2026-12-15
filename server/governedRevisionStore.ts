@@ -115,6 +115,7 @@ export async function createCandidateGovernedRevision(input: {
   workspace: WorkspaceManifest;
   checkpointId: string;
   approvalId: string;
+  proposalRecordId: string;
   taskId: string;
   snapshotId: string;
   snapshotHash: string;
@@ -130,6 +131,7 @@ export async function createCandidateGovernedRevision(input: {
       version: "governed-candidate-revision-v1",
       candidateId,
       taskId: input.taskId,
+      proposalRecordId: input.proposalRecordId,
       proposalId: input.proposal.proposalId,
       proposalHash: input.proposal.proposalHash,
       approvalId: input.approvalId,
@@ -152,4 +154,104 @@ export async function createCandidateGovernedRevision(input: {
 
 export function promoteApprovedProposalToLocalRevisionStore(input: Omit<Parameters<typeof promoteApprovedGovernedProposal>[0], "adapter">) {
   return promoteApprovedGovernedProposal({ ...input, adapter: createGovernedRevisionStoreAdapter() });
+}
+
+export type CandidateRevisionFile = { path: string; bytes: number; digest: string; kind: "changed" | "artifact"; mediaType?: string };
+export type CandidateRevisionManifest = {
+  version: "governed-candidate-revision-v1";
+  candidateId: string;
+  taskId: string;
+  proposalRecordId: string;
+  proposalId: string;
+  proposalHash: string;
+  approvalId: string;
+  checkpointId: string;
+  snapshotId: string;
+  snapshotHash: string;
+  workspaceId: string;
+  workspaceManifestHash: string;
+  profile: string;
+  files: CandidateRevisionFile[];
+  activePointerModified: false;
+};
+
+const candidatePattern = /^candidate_[a-f0-9]{64}$/;
+const digestPattern = /^[a-f0-9]{64}$/;
+
+export function candidateRevisionDirectory(candidateId: string) {
+  if (!candidatePattern.test(candidateId)) throw new Error("Invalid candidate revision identifier.");
+  return revisionDirectory(candidateId);
+}
+
+/** Read and fully verify a candidate revision manifest and every declared file. */
+export function readCandidateRevisionManifest(candidateId: string): { manifest: CandidateRevisionManifest; directory: string } {
+  const directory = candidateRevisionDirectory(candidateId);
+  const manifestPath = path.join(directory, "candidate-manifest.json");
+  const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as CandidateRevisionManifest;
+  if (!parsed || parsed.version !== "governed-candidate-revision-v1" || parsed.candidateId !== candidateId) throw new Error("The candidate revision manifest is invalid.");
+  if (typeof parsed.proposalRecordId !== "string" || !/^[A-Za-z0-9_-]{8,120}$/.test(parsed.proposalRecordId)) throw new Error("The candidate manifest proposal record is invalid.");
+  if (parsed.activePointerModified !== false) throw new Error("The candidate manifest claims an active pointer change.");
+  for (const key of ["proposalHash", "snapshotHash", "workspaceManifestHash"] as const) if (!digestPattern.test(parsed[key])) throw new Error(`The candidate manifest ${key} is invalid.`);
+  if (!Array.isArray(parsed.files) || parsed.files.length === 0 || parsed.files.length > 256) throw new Error("The candidate manifest declares no bounded files.");
+  for (const file of parsed.files) {
+    const relative = validateWorkspaceRelativePath(file.path);
+    const absolute = assertInside(directory, path.join(directory, relative));
+    const stat = fs.lstatSync(absolute);
+    if (!stat.isFile()) throw new Error("Candidate files must be regular files.");
+    if (stat.size !== file.bytes) throw new Error("Candidate file size does not match its manifest.");
+    if (crypto.createHash("sha256").update(fs.readFileSync(absolute)).digest("hex") !== file.digest) throw new Error("Candidate file digest does not match its manifest.");
+  }
+  return { manifest: parsed, directory };
+}
+
+/** Copy a verified candidate into the managed revision store and switch the active pointer. */
+export function promoteVerifiedCandidateRevision(manifest: CandidateRevisionManifest, sourceDirectory: string) {
+  const revision = `candidate-${crypto.createHash("sha256").update(JSON.stringify(manifest.files.map(file => [file.path, file.digest]))).digest("hex").slice(0, 24)}`;
+  const destination = revisionDirectory(revision);
+  if (fs.existsSync(destination)) throw new Error("The governed target revision already exists.");
+  fs.mkdirSync(destination, { recursive: true, mode: 0o700 });
+  try {
+    for (const file of manifest.files) {
+      const relative = validateWorkspaceRelativePath(file.path);
+      const source = assertInside(sourceDirectory, path.join(sourceDirectory, relative));
+      const target = assertInside(destination, path.join(destination, relative));
+      const bytes = fs.readFileSync(source);
+      if (bytes.length !== file.bytes || crypto.createHash("sha256").update(bytes).digest("hex") !== file.digest) throw new Error("Candidate file changed during promotion.");
+      fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(target, bytes, { mode: 0o600, flag: "wx" });
+    }
+    writeAtomic(path.join(destination, "revision-manifest.json"), { version: "governed-revision-v1", revision, proposalId: manifest.proposalId, candidateId: manifest.candidateId, checkpointId: manifest.checkpointId, approvalId: manifest.approvalId, files: manifest.files });
+    return { revision, destination };
+  } catch (error) {
+    fs.rmSync(destination, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+export function verifyManagedRevision(revision: string) {
+  if (!revisionPattern.test(revision)) throw new Error("Invalid revision.");
+  const directory = revisionDirectory(revision);
+  const manifest = JSON.parse(fs.readFileSync(path.join(directory, "revision-manifest.json"), "utf8")) as { revision: string; files: CandidateRevisionFile[] };
+  if (manifest.revision !== revision) throw new Error("The managed revision manifest does not match the requested revision.");
+  for (const file of manifest.files) {
+    const absolute = assertInside(directory, path.join(directory, validateWorkspaceRelativePath(file.path)));
+    if (crypto.createHash("sha256").update(fs.readFileSync(absolute)).digest("hex") !== file.digest) throw new Error("A managed revision file failed post-promotion verification.");
+  }
+  return manifest;
+}
+
+export function switchActiveRevision(revision: string | null, extra: Record<string, unknown> = {}) {
+  if (revision === null) {
+    fs.rmSync(path.join(storeRoot(), ACTIVE_FILE), { force: true });
+    return null;
+  }
+  if (!revisionPattern.test(revision)) throw new Error("Revision is outside the governed store boundary.");
+  writeAtomic(path.join(storeRoot(), ACTIVE_FILE), { version: "governed-active-revision-v1", revision, ...extra });
+  return readActiveRevision();
+}
+
+export function removeManagedRevision(revision: string) {
+  const directory = revisionDirectory(revision);
+  if (readActiveRevision() === revision) throw new Error("The active revision cannot be removed.");
+  fs.rmSync(directory, { recursive: true, force: true });
 }

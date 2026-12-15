@@ -45,14 +45,14 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
 
 | # | Workstream | Existing work packages | Status (2026-12-15) |
 |---|---|---|---|
-| WS1 | OpenCode capabilities and permission architecture | WP-8 workspace runner, WP-9 journal/evidence, WP-10 checkpoint/recovery, WP-13 OpenCode-backed execution, WP-14 bounded repair/wake continuation | WP-8/WP-9 implemented + tested; WP-10 first slice implemented; live-install checkpoint, retry execution, wake-loop continuation for governed OpenCode = in progress |
+| WS1 | OpenCode capabilities and permission architecture | WP-8 workspace runner, WP-9 journal/evidence, WP-10 checkpoint/recovery, WP-13 OpenCode-backed execution, WP-14 bounded repair/wake continuation | WP-8/WP-9 implemented + tested; WP-10 first slice implemented; WP-14 bounded repair (primary then repair method, unchanged scope) implemented + tested; governed checkpoint/restore on promotion failure tested; live Windows-install verification pending |
 | WS2 | Progressive skill acquisition | WP-1 protected skill registry, catalog browse/proposal, adapter promotion (Milestone 2) | Registry, catalog, declarative activation, rollback implemented + tested. Discovery→evaluation→isolated staging→activation of *executable* skills NOT implemented (declarative only) |
 | WS3 | Adaptive problem solving and recovery | WP-7 bounded task-completion loop, `governedRetryCoordinator`, `decideBoundedRetry` | Implemented + tested for allowlisted methods |
 | WS4 | Browser and desktop operation | Browser Bridge (public HTTPS retrieval), Milestone 2 approval path | Public page retrieval only; interactive control NOT implemented (honestly reported by inventory) |
 | WS5 | Authorized account and service management | Telegram accounts/sub-admins, FreeLLMAPI profiles, execution grants | Telegram + gateway profile management implemented; GitHub/Google/email integration NOT implemented (reported as needs_setup) |
 | WS6 | Internal multi-agent orchestration | OpenCode agents/subagents; governed workspaces | Single governed agent; specialist delegation NOT implemented |
 | WS7 | External AI consultation | Not implemented | Immutable goal contract, consultant loop, provenance NOT implemented |
-| — | Governed self-improvement (WP-11, WP-12) | Exact proposal (`governedSelfEvolution.ts`), master-code approval, promotion coordinator + revision store | Modules implemented + unit tested; natural-language end-to-end OpenCode→diff→exact proposal→approval→promotion→verification flow = in progress |
+| — | Governed self-improvement (WP-11, WP-12) | Exact proposal (`governedSelfEvolution.ts`), master-code approval, promotion coordinator + revision store | Implemented + tested end to end (see §4, 2026-12-15 milestone C): Telegram `evolve` → isolated workspace → exact diff/proposal → owner approval → isolated candidate → explicit owner `promote` → verified active revision, with checkpoint/rollback, tamper/replay/stale rejection. Not yet exercised against a live Windows install |
 | — | Self-awareness | WP-6 + this takeover | Implemented (see §4) |
 
 ## 4. Completed in this takeover
@@ -85,6 +85,29 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
   query added for the dashboard.
 - Tests: `server/capabilityAwareness.test.ts` (12), `server/capabilityTelegramIntegration.test.ts` (5,
   real worker HTTP inbound path), generator parity; full suite 88 files / 428 tests pass.
+
+### Milestone C — natural-language governed evolution (WP-10/11/12/14) — 2026-12-15
+
+- `server/governedEvolutionWorkspaceRun.ts` (`runGovernedEvolutionProposal`): runs the governed OpenCode
+  workspace against the configured approved snapshot, computes changed files inside the owner-named
+  allowed paths (max 3 paths), rejects deletions, empty results, >32 files, failed reported tests and
+  secret-like content, builds the exact diff and exact self-evolution proposal, then persists it as a
+  `tested` proposal. WP-14: one bounded retry with a materially different already-approved method
+  (`opencode.run.fixed-json-v1` → `opencode.run.repair-v1`); scope, provider, paths and limits cannot change.
+- Telegram (owner private chat only): `/governed-opencode evolve <plain-language goal> --path <file> [--path <file>]`
+  creates a task, prepares the proposal and replies with the approval line;
+  `/governed-opencode approve ...` (existing) builds a candidate in an isolated copy;
+  `/governed-opencode promote <candidateId> <approvalId>` applies it.
+- `server/governedCandidatePromotion.ts` (`promoteGovernedCandidate`): verifies candidate manifest and
+  every file digest, exact proposal hash, owner-approved status, approval binding, task binding and file
+  digests against approved evidence; refuses stale baselines; journals `governed_candidate_promotion`;
+  checkpoints the previous active revision; copies verified files into the managed revision store,
+  verifies them, switches the active pointer; on any failure restores the previous pointer and records
+  `rolled_back` / `promotion_failed`. Promotion is owner-command only; the wake loop never promotes.
+- Tests: `server/governedEvolutionFlow.test.ts` (5, synthetic git repo + fake OpenCode + real worker HTTP
+  inbound): evolve→approve→candidate→promote with verified file content; repair-method retry; bounded stop;
+  tampered candidate / foreign chat / path traversal / missing path rejection; revision-store collision →
+  `rolled_back` with pointer unchanged; replay and stale proposals rejected. Full suite 89 files / 433 tests pass.
 
 ## 5. Test evidence commands
 
