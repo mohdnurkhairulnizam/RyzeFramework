@@ -68,6 +68,7 @@ import {
 import { buildRetrievalContext, createReviewedMemory, reviewMemory } from "../memoryGovernance";
 import { answerCapabilityQuestion, buildCapabilityReport, composeCapabilityAnswer, type CapabilityReportDependencies } from "../capabilityAnswer";
 import { detectCapabilityQuestion } from "../capabilityIntent";
+import { isIncompleteModelResponse, responseEvidence, taskEvidence } from "../taskLifecycle";
 import { readRuntimeIdentity } from "../runtimeIdentity";
 import { activeMemoryProvider, getMemoryProviderRuntimeHealth } from "../memoryProviderRuntime";
 import { approveOwnerCorrection, captureOwnerCorrection, CORRECTION_TYPES, listOwnerCorrections, retrieveCorrectionLessons } from "../correctionBridge";
@@ -406,10 +407,13 @@ export async function runOpenCodeChat(
       const { answer } = await answerCapabilityQuestion(userId, capabilityIntent, options.capabilityDependencies);
       await addTaskLog(userId, task.id, "system", "info", "Ryze answered from a fresh runtime capability inspection (no model guess).");
       await addTaskLog(userId, task.id, "ryze", "success", answer);
-      await updateTask(userId, task.id, { status: "COMPLETED", summary: answer, completedSteps: 1, totalSteps: 1, completedAt: new Date() });
+      await updateTask(userId, task.id, { status: "COMPLETED", lifecycleState: "COMPLETED", executionEvidence: JSON.stringify(taskEvidence("Fresh structured capability inspection delivered to the owner.", "capability-inspection")), nextAction: null, stopReason: "Verified inspection report delivered.", summary: answer, completedSteps: 1, totalSteps: 1, responseCompletedAt: new Date(), taskCompletedAt: new Date(), completedAt: new Date() });
       return { success: true, summary: answer, capabilityAnswer: true };
     } catch (error) {
-      await addTaskLog(userId, task.id, "system", "warning", `Runtime capability inspection failed; falling back to the conversation model. ${error instanceof Error ? error.message.slice(0, 160) : ""}`.trim());
+      const summary = `Runtime capability inspection failed: ${error instanceof Error ? error.message.slice(0, 300) : String(error)}`;
+      await addTaskLog(userId, task.id, "system", "error", summary);
+      await updateTask(userId, task.id, { status: "FAILED", lifecycleState: "BLOCKED", executionEvidence: JSON.stringify(responseEvidence(summary, "capability-inspection")), nextAction: "Repair or reconnect the runtime inspection service before retrying.", stopReason: "Authoritative capability inspection failed; model fallback is prohibited.", summary, responseCompletedAt: new Date(), completedAt: new Date() });
+      return { success: false, summary, capabilityAnswer: true };
     }
   }
   try {
@@ -436,20 +440,9 @@ export async function runOpenCodeChat(
     }
     const answer = await sendOpenCodePrompt(openCodeSessionId, prompt);
     await addTaskLog(userId, task.id, "nerd", "success", answer);
-    await addTaskLog(
-      userId,
-      task.id,
-      "ryze",
-      "success",
-      "OpenCode completed the bounded owner-scoped workflow; no unapproved local or external action was run."
-    );
-    await updateTask(userId, task.id, {
-      status: "COMPLETED",
-      summary: answer,
-      completedSteps: 1,
-      totalSteps: 1,
-      completedAt: new Date(),
-    });
+    const incomplete = isIncompleteModelResponse(answer);
+    await addTaskLog(userId, task.id, "ryze", incomplete ? "warning" : "info", incomplete ? "OpenCode returned an incomplete response; no owner action was verified and the task remains resumable." : "OpenCode response observed; owner objective completion was not inferred from model text.");
+    await updateTask(userId, task.id, { status: "IN_PROGRESS", lifecycleState: incomplete ? "CONTINUING" : "RESPONSE_COMPLETED", executionEvidence: JSON.stringify(responseEvidence(answer, "opencode-model")), nextAction: incomplete ? "Continue execution only after an authorized action or explicit next step is available." : "Await owner confirmation or continue through a governed action dispatcher.", stopReason: incomplete ? "Model response contained no action or verification evidence." : "Response completed without verified objective completion.", summary: answer, completedSteps: 0, totalSteps: 1, responseCompletedAt: new Date() });
     return { success: true, summary: answer };
   } catch (error) {
     const summary =

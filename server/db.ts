@@ -66,6 +66,7 @@ export async function getDb() {
     ensureSelfModificationApprovalSchema(_sqlite);
     ensureGovernedActionJournalSchema(_sqlite);
     ensureCapabilitySnapshotSchema(_sqlite);
+    ensureTaskLifecycleSchema(_sqlite);
   }
   return _db;
 }
@@ -112,6 +113,18 @@ export function ensureGovernedActionJournalSchema(sqlite: Database.Database) {
   const columns = sqlite.pragma("table_info('ryze_governed_action_journal')") as Array<{ name: string }>;
   if (!columns.some(column => column.name === "recoveryDecision")) sqlite.exec("ALTER TABLE ryze_governed_action_journal ADD COLUMN recoveryDecision TEXT");
   if (!columns.some(column => column.name === "recoveryAt")) sqlite.exec("ALTER TABLE ryze_governed_action_journal ADD COLUMN recoveryAt INTEGER");
+}
+
+export function ensureTaskLifecycleSchema(sqlite: Database.Database) {
+  const columns = sqlite.pragma("table_info('ryze_tasks')") as Array<{ name: string }>;
+  const additions: Array<[string, string]> = [
+    ["lifecycleState", "TEXT NOT NULL DEFAULT 'RECEIVED'"], ["acceptanceCriteria", "TEXT"],
+    ["executionEvidence", "TEXT"], ["nextAction", "TEXT"], ["stopReason", "TEXT"],
+    ["responseCompletedAt", "INTEGER"], ["actionCompletedAt", "INTEGER"], ["taskCompletedAt", "INTEGER"],
+  ];
+  for (const [name, definition] of additions) {
+    if (!columns.some(column => column.name === name)) sqlite.exec(`ALTER TABLE ryze_tasks ADD COLUMN \`${name}\` ${definition}`);
+  }
 }
 
 export function migrateRyzeDatabase(db: ReturnType<typeof drizzle>, sqlite: Database.Database, migrationsFolder: string) {
@@ -814,7 +827,7 @@ export async function clearOpenCodeSessionMappings(userId: number) {
 
 export async function createTask(userId: number, sessionId: string, prompt: string, action: string) {
   const db = await requireDb();
-  const task = { id: `task_${nanoid(14)}`, userId, sessionId, prompt: prompt.slice(0, 5000), action, status: "PENDING" as const, totalSteps: 1 };
+  const task = { id: `task_${nanoid(14)}`, userId, sessionId, prompt: prompt.slice(0, 5000), action, status: "PENDING" as const, lifecycleState: "RECEIVED" as const, acceptanceCriteria: "The owner objective must be verified from actual action or task evidence; a model response alone is only a response.", nextAction: "Understand the request and select an authorized execution method.", totalSteps: 1 };
   await db.insert(ryzeTasks).values(task);
   await db.update(ryzeSessions).set({ updatedAt: new Date() }).where(and(eq(ryzeSessions.id, sessionId), eq(ryzeSessions.userId, userId)));
   return task;

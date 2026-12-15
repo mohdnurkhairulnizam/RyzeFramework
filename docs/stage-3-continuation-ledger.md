@@ -109,6 +109,22 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
   tampered candidate / foreign chat / path traversal / missing path rejection; revision-store collision →
   `rolled_back` with pointer unchanged; replay and stale proposals rejected. Full suite 89 files / 433 tests pass.
 
+### Milestone D — durable task outcome semantics — 2026-12-15
+
+- Root cause confirmed in the live source: `runOpenCodeChat` treated any successful OpenCode text
+  response as owner-work completion and emitted a misleading success log, even when the model only
+  said “Let me check”. Capability inspection errors also silently fell back to model memory.
+- Added additive, idempotent task lifecycle persistence: lifecycle state, acceptance criteria,
+  execution evidence, next action, stop reason, and separate response/action/task completion times.
+  New tasks begin at `RECEIVED`; legacy `status` remains compatible.
+- Capability questions complete only after a fresh structured inspection is delivered. Inspection
+  failures become `BLOCKED`/`FAILED` with the actual error and a repair next action; model fallback is
+  prohibited. Generic model replies are recorded as `RESPONSE_COMPLETED` or `CONTINUING`, never as
+  `COMPLETED`, unless verified task evidence exists.
+- Evidence: TypeScript check passed; authenticated Telegram capability integration and procedure
+  tests passed (23 tests); lifecycle semantics regression tests added. Full-suite/build and the
+  required two-round tool-execution acceptance remain pending. Stage 3 remains incomplete.
+
 ## 5. Test evidence commands
 
 ```bash
