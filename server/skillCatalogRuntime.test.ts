@@ -56,7 +56,7 @@ describe("approved skill guidance at OpenCode runtime", () => {
     expect(sentPrompt).not.toContain("Prefer locally suitable plants.");
     expect(sentPrompt.length).toBeLessThanOrEqual(4800);
     expect(openCodeMocks.sendOpenCodePrompt.mock.calls[0]).toHaveLength(2);
-    expect(dbMocks.updateTask).toHaveBeenCalledWith(73, "task-73", expect.objectContaining({ status: "COMPLETED" }));
+    expect(dbMocks.updateTask).toHaveBeenCalledWith(73, "task-73", expect.objectContaining({ status: "IN_PROGRESS", lifecycleState: "RESPONSE_COMPLETED", responseCompletedAt: expect.any(Date) }));
   });
 
   it("does not add guidance when it is not relevant to the prompt", async () => {
