@@ -352,8 +352,8 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   entries.push(makeEntry({
     id: "governed.specialist_delegation", label: "Governed internal specialist delegation", category: "governed_execution",
     description: "Creates owner-bound specialist plans with isolated workspace paths and explicit permissions that are never inherited from a parent task.",
-    states: ["present_in_source", "installed", "registered", "needs_setup"],
-    detail: "WS6 planner is implemented and security-tested; specialist execution, result collection, and promotion wiring are not yet enabled in this build.",
+    states: ["present_in_source", "installed", "registered", "enabled", "needs_setup"],
+    detail: "WS6 can launch eligible build/repair specialists through the governed OpenCode process boundary with journal/evidence binding. Inspect-only specialists are fail-closed; durable multi-specialist persistence, restart reconciliation, Telegram continuation, correction/reassignment, and promotion wiring remain unavailable.",
   }));
   entries.push(makeEntry({
     id: "governed.external_consultation", label: "Adviser-only external consultation", category: "governed_execution",

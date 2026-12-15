@@ -193,6 +193,22 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
   and diff checks. WS7 remains incomplete pending a separately governed provider adapter and durable
   adviser loop.
 
+### WS6 third slice — governed OpenCode process composition — 2026-12-16
+
+- Added `server/governedSpecialistRuntime.ts`, connecting eligible (`build`/`repair`) specialist plans
+  to the existing `runGovernedOpenCodeProcess` boundary. The launch uses a dedicated workspace manifest,
+  fixed non-interactive OpenCode command, owner/task/delegation binding, journal action, cancellation,
+  output limits, sanitized evidence, and a bounded specialist summary. Inspect-only plans fail closed
+  before process launch.
+- Added an integration regression using the real runner composition and a controlled fake process boundary;
+  it verifies a launched specialist returns a journal/evidence-bound report and that a researcher plan
+  cannot launch through an executable workspace profile.
+- Capability inventory now distinguishes process execution support for eligible profiles from the still
+  unavailable durable multi-specialist workflow. The WS6 acceptance gate is **not passed**: two-role
+  production delegation, durable specialist assignment/state persistence, restart reconciliation,
+  correction/reassignment, Telegram continuation, and consolidation through the original owner task are
+  still required. No claim of complete WS6 is made.
+
 ### Milestone F — live-test tool round-trip and artifact correction — 2026-12-16
 
 - Root causes verified from the latest dashboard traces: OpenCode tool parts can carry nested
