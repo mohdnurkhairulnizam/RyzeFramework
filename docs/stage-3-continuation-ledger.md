@@ -51,7 +51,7 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
 | WS4 | Browser and desktop operation | Browser Bridge (public HTTPS retrieval), Milestone 2 approval path | Public page retrieval only; interactive control NOT implemented (honestly reported by inventory) |
 | WS5 | Authorized account and service management | Telegram accounts/sub-admins, FreeLLMAPI profiles, execution grants | Telegram + gateway profile management implemented; GitHub/Google/email integration NOT implemented (reported as needs_setup) |
 | WS6 | Internal multi-agent orchestration | OpenCode agents/subagents; governed workspaces | Two-role governed specialist workflow implemented and synthetic Telegram acceptance gate passed; live owner-side Windows run pending |
-| WS7 | External AI consultation | Not implemented | Immutable goal contract, consultant loop, provenance NOT implemented |
+| WS7 | External AI consultation | Not implemented | Immutable contract and bounded HTTPS provider adapter implemented; durable adviser loop, provenance persistence, and Telegram wiring remain pending |
 | — | Governed self-improvement (WP-11, WP-12) | Exact proposal (`governedSelfEvolution.ts`), master-code approval, promotion coordinator + revision store | Implemented + tested end to end (see §4, 2026-12-15 milestone C): Telegram `evolve` → isolated workspace → exact diff/proposal → owner approval → isolated candidate → explicit owner `promote` → verified active revision, with checkpoint/rollback, tamper/replay/stale rejection. Not yet exercised against a live Windows install |
 | — | Self-awareness | WP-6 + this takeover | Implemented (see §4) |
 
@@ -261,6 +261,21 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
   full validation passed Vitest 96 files / 455 tests, TypeScript, `build:local`, Python worker tests 23/23,
   and `git diff --check`. This is synthetic sandbox/provider-boundary evidence, not an owner-side Windows
   installation claim.
+
+### WS7 second slice — bounded actual provider consultation adapter — 2026-12-16
+
+- Added `server/governedExternalConsultationProvider.ts`, which performs an actual bounded HTTPS POST only
+  after the owner-bound immutable consultation contract allowlists the consultant. It enforces HTTPS,
+  origin allowlisting, no URL credentials/query/fragment, bounded timeout and response bytes, in-memory
+  bearer use, sanitized failure messages, and a fixed read-only request shape carrying the contract goal
+  digest and `L0_READ` permission.
+- Provider answers, limitations, and sources are passed through `validateConsultantResult`; owner/task/
+  consultant/goal-digest mismatch or malformed provenance fails closed. The adapter has no execute, approve,
+  promote, workspace, or external-side-effect authority.
+- Evidence: 2 provider-boundary files / 5 tests passed with synthetic fetch responses, including successful
+  contract-bound output and HTTPS/origin/timeout-shape/response-validation failures. This is an actual
+  network-call adapter seam, not yet a durable adviser loop or owner-facing Telegram consultation command;
+  WS7 remains incomplete.
 
 ## 5. Test evidence commands
 
