@@ -132,3 +132,16 @@ pnpm worker:test     # python worker tests
 2. Restart Ryze so `Start-Ryze.cmd` regenerates `opencode.json` with `ryze_inspect_capabilities`.
 3. Ask Telegram: "Are you aware what you can do? Is there any upgrade? Since last you online?"
 4. Restart Ryze, ask "What changed since your last session?" to verify change tracking.
+
+## 8. Final delivery state (2026-12-15)
+
+| Item | Value |
+|---|---|
+| Branch / remote head | `ryzegpt`, verified on origin |
+| Commits added in takeover | `b9b95f7` (runtime self-awareness), `a705d2b` (governed natural-language evolution) |
+| Windows installer run for `a705d2b` | GitHub Actions run 49530541061 — success |
+| Installer SHA-256 | `7883872A347F1AEAFB0828B91BF0815293D8F1458D99E1671C77289577E2B601` (10 188 397 bytes) |
+| Source package SHA-256 | `89C55DCCCC6325A42213036C2C303E9BCE70F7E1251623D7502BEB123862AF8F` (8 745 872 bytes), contains `ryze-source-revision.txt` = `a705d2b27f33825258520077ea5f3123bf324699` |
+| Automated evidence | vitest 89 files / 433 tests pass; `tsc --noEmit` pass; `build:local` pass; worker tests 23 pass |
+| Stage 3 disposition | **STAGE 3 INCOMPLETE** — WS4 interactive browser/desktop, WS5 account integrations, WS6 internal specialists and WS7 external AI consultation are not implemented; WS2 executable skill lifecycle is declarative only; live Windows acceptance is owner-only |
+| Next implementation work | WS6 governed internal specialist delegation (no permission inheritance); WS7 adviser-only external consultation with immutable goal contract and provenance; WS4 interactive browser session with owner approval; WS5 GitHub account via connector-scoped credential references; WS2 executable skill staging |
