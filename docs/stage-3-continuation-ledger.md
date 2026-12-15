@@ -167,6 +167,31 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
   workspace-bound evidence with a digest; it does not spawn processes or grant permissions itself.
 - Evidence: TypeScript check and focused capability/Telegram/planner suite passed (22 tests).
 
+### Milestone F — live-test tool round-trip and artifact correction — 2026-12-16
+
+- Root causes verified from the latest dashboard traces: OpenCode tool parts can carry nested
+  `state.status`/`state.output` and `callID`, but the adapter previously inspected only shallow fields;
+  dashboard self-assessment wording was not fully routed through deterministic capability inspection;
+  dashboard file-generation classification treated any Telegram mention as wholly blocked and discarded
+  the generated artifact identifier; generated-note paths did not verify storage read-back; and the
+  alternate FreeLLMAPI profile generator lagged behind the primary plugin/permission profile.
+- Corrections: bounded nested tool-call/result extraction now preserves call IDs, input/result keys,
+  statuses, and verified-result state; task completion correlates results to the originating call and
+  keeps unmatched or incomplete rounds resumable; capability routing covers runtime self-assessment and
+  tool-testing language; local dashboard Markdown/file creation is allowed without silently authorizing
+  Telegram delivery; generated files are read back and byte-verified, and dashboard responses return the
+  verified file ID with an explicit no-delivery note; `ryze_generate_note` performs the same verification;
+  and FreeLLMAPI-generated OpenCode config now has nine-tool parity and runtime-inspection instructions.
+- Integrated regressions cover nested completed tool state/call-ID correlation, owner Telegram capability
+  routing, runtime self-assessment wording, generated Markdown with Telegram mention, verified file IDs,
+  live-note read-back, bridge boundaries, and lifecycle completion. Focused validation: 8 files / 47 tests.
+- Full validation: Vitest 91 files / 441 tests, `npx tsc --noEmit -p .`, `npm run build:local`,
+  `npm run worker:test` (23/23), and `git diff --check` all pass. This remains synthetic/integration
+  evidence; it does not claim a real owner-side Windows two-round session or Telegram delivery from a
+  dashboard-originated request.
+- WS6 execution wiring remains gated: the bounded specialist evidence seam is present, but specialist
+  spawning, multi-round collection, and continuation orchestration are not yet enabled.
+
 ## 5. Test evidence commands
 
 ```bash

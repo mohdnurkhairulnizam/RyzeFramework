@@ -1,6 +1,11 @@
 export type DemoAction = "remember" | "recall" | "inspect_upload" | "generate_note" | "create_image" | "retry_demo" | "safe_analysis" | "blocked";
 export type DemoAttempt = { attempt: number; outcome: "success" | "recoverable"; message: string };
 
+function isBoundedFileGenerationRequest(normalized: string) {
+  return /\b(generate|create|write|make|save)\b/.test(normalized)
+    && /\b(markdown|\.md|note|briefing|summary|document|file)\b/.test(normalized);
+}
+
 const BLOCKED_PATTERNS = [
   /\b(shell|bash|powershell|cmd\.exe|sudo|terminal)\b/i,
   /\b(send email|telegram|whatsapp|post to|publish to)\b/i,
@@ -9,12 +14,15 @@ const BLOCKED_PATTERNS = [
 
 export function determineDemoAction(prompt: string): DemoAction {
   const normalized = prompt.trim().toLowerCase();
-  if (BLOCKED_PATTERNS.some((pattern) => pattern.test(normalized))) return "blocked";
+  const fileGeneration = isBoundedFileGenerationRequest(normalized);
+  // A dashboard request may create a local artifact, but mentioning Telegram
+  // must not silently authorize cross-channel delivery.
+  if (BLOCKED_PATTERNS.some((pattern) => pattern.test(normalized)) && !fileGeneration) return "blocked";
   if (/^(remember|memorize|keep in mind)\b/.test(normalized)) return "remember";
   if (/^(recall|search memory|what do you know)\b/.test(normalized)) return "recall";
   if (/\b(inspect|review|check)\b.*\b(upload|file|document)\b/.test(normalized)) return "inspect_upload";
   if (isImageGenerationRequest(normalized)) return "create_image";
-  if (/\b(generate|create|write)\b.*\b(note|briefing|summary|document)\b/.test(normalized)) return "generate_note";
+  if (fileGeneration || /\b(generate|create|write)\b.*\b(note|briefing|summary|document)\b/.test(normalized)) return "generate_note";
   if (/\bretry demo\b/.test(normalized)) return "retry_demo";
   return "safe_analysis";
 }

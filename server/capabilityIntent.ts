@@ -41,6 +41,7 @@ const RULES: Array<{ topic: CapabilityTopic; pattern: RegExp }> = [
   { topic: "general", pattern: /\b(what|apa)\b[^.?!]{0,20}\b(can|boleh)\b[^.?!]{0,20}\b(you|awak|ryze)\b[^.?!]{0,20}\b(do|buat|handle|lakukan)\b[^.?!]{0,20}[.?!]*$/i },
   { topic: "general", pattern: /^show me (what you can do|your capabilities|your tools|what you have)\b[.?!]*$/i },
   { topic: "general", pattern: /^(what can you do|what do you have|what are your capabilities)\b[.?!]*$/i },
+  { topic: "general", pattern: /\b(self[- ]?assess|assess yourself|runtime self[- ]?assessment|inspect your capabilities|inspect what you can do|test your tools)\b/i },
   { topic: "general", pattern: /\bare you aware (of )?(what|of your)\b/i },
   { topic: "general", pattern: /\b(know|tahu)\b[^.?!]{0,10}\b(what you can do|apa awak boleh)\b/i },
   { topic: "general", pattern: /\bwhat (are|r) (you|u) (able to|capable of)\b/i },

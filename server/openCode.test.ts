@@ -125,8 +125,8 @@ describe("OpenCode chat adapter", () => {
         return jsonResponse({ data: [{
           info: { id: "message-assistant", role: "assistant", time: { created: now, completed: now }, finish: "stop" },
           parts: [
-            { type: "tool-call", name: "ryze_get_weather", input: { city: "Kuala Lumpur", units: "metric" } },
-            { type: "tool-result", name: "ryze_get_weather", status: "completed", output: { temperature: 31, source: "open-meteo" } },
+            { type: "tool-call", name: "ryze_get_weather", callID: "call-weather-1", input: { city: "Kuala Lumpur", units: "metric" } },
+            { type: "tool", tool: "ryze_get_weather", callID: "call-weather-1", state: { status: "completed", output: { temperature: 31, source: "open-meteo" } } },
             { type: "text", text: "The weather is 31°C." },
           ],
         }], cursor: { previous: null, next: null } });
@@ -138,8 +138,8 @@ describe("OpenCode chat adapter", () => {
     await expect(sendOpenCodePromptDetailed("ses_1234567890", "weather evidence test")).resolves.toMatchObject({
       text: "The weather is 31°C.",
       toolEvidence: [
-        { kind: "call", name: "ryze_get_weather", verifiedResult: false, inputKeys: ["city", "units"] },
-        { kind: "result", name: "ryze_get_weather", status: "completed", verifiedResult: true, resultKeys: ["source", "temperature"] },
+        { kind: "call", callId: "call-weather-1", name: "ryze_get_weather", verifiedResult: false, inputKeys: ["city", "units"] },
+        { kind: "result", callId: "call-weather-1", name: "ryze_get_weather", status: "completed", verifiedResult: true, resultKeys: ["source", "temperature"] },
       ],
     });
   });

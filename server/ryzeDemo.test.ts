@@ -10,6 +10,7 @@ describe("safe Ryze → Nerd demo action routing", () => {
     expect(determineDemoAction("create a realistic cat image playing in the cat cafe with his friends")).toBe("create_image");
     expect(determineDemoAction("an image showing three cats playing in a cafe")).toBe("create_image");
     expect(determineDemoAction("create a briefing note")).toBe("generate_note");
+    expect(determineDemoAction("Create a Markdown file and send it through Telegram")).toBe("generate_note");
   });
 
   it("blocks shell, credential, and external-delivery instructions", () => {

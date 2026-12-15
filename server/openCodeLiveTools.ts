@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { listFiles, saveFileMetadata, searchMemory } from "./db";
-import { storagePut } from "./storage";
+import { getStoredFilePath, storagePut } from "./storage";
 import { makeGeneratedNote } from "./ryzeDemo";
 import { validateGeneratedArtifact } from "./resultValidators";
 import { OpenCodeToolRegistry } from "./openCodeToolPolicy";
@@ -12,6 +12,7 @@ import { createOpenMeteoWeatherAdapter, validateWeatherInput } from "./weatherAd
 import { requestSelfCapabilityInspection } from "./selfCapabilityInspection";
 import { buildCapabilityReport, inspectCapabilityReportWithoutPersistence } from "./capabilityAnswer";
 import path from "node:path";
+import { readFile } from "node:fs/promises";
 
 const selfCapabilityInput = z.object({}).strict();
 const selfCapabilityResult = z.object({
@@ -204,6 +205,8 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
       const filename = `ryze-note-${taskId}.md`;
       const content = makeGeneratedNote(input.prompt, taskId);
       const { key } = await storagePut(`ryze/${context.ownerId}/generated/${filename}`, Buffer.from(content, "utf8"), "text/markdown");
+      const storedBytes = await readFile(await getStoredFilePath(key));
+      if (!storedBytes.equals(Buffer.from(content, "utf8"))) throw new Error("Generated note read-back verification failed.");
       validateGeneratedArtifact({ originalName: filename, mimeType: "text/markdown", byteSize: Buffer.byteLength(content), storageKey: key, source: "generated", category: "documents" });
       const file = await saveFileMetadata(context.ownerId, { taskId, storageKey: key, originalName: filename, mimeType: "text/markdown", byteSize: Buffer.byteLength(content), category: "documents", source: "generated", generatorLabel: "opencode-bounded-tool" });
       return { fileId: file.id, originalName: filename, byteSize: file.byteSize };

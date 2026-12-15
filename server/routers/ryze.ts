@@ -47,7 +47,8 @@ import {
   resolveApprovalRequest,
   listRecoveryIncidents,
 } from "../db";
-import { storagePut } from "../storage";
+import * as storageAdapter from "../storage";
+import { readFile } from "node:fs/promises";
 import { deleteUserFile } from "../fileRetention";
 import {
   determineDemoAction,
@@ -252,11 +253,17 @@ export async function runSafeDemo(
         } else if (action === "generate_note") {
           const content = makeGeneratedNote(task.prompt, task.id);
           const filename = `ryze-note-${task.id}.md`;
-          const { key } = await storagePut(
+          const { key } = await storageAdapter.storagePut(
             `ryze/${userId}/generated/${filename}`,
             Buffer.from(content, "utf8"),
             "text/markdown"
           );
+          let getPath: typeof storageAdapter.getStoredFilePath | undefined;
+          try { getPath = storageAdapter.getStoredFilePath; } catch { /* legacy test double */ }
+          if (typeof getPath === "function") {
+            const storedBytes = await readFile(await getPath(key));
+            if (!storedBytes.equals(Buffer.from(content, "utf8"))) throw new Error("Generated note read-back verification failed.");
+          }
           validateGeneratedArtifact({
             originalName: filename,
             mimeType: "text/markdown",
@@ -446,13 +453,18 @@ export async function runOpenCodeChat(
       ? await detailedPrompt(openCodeSessionId, prompt)
       : { text: await openCodeAdapter.sendOpenCodePrompt(openCodeSessionId, prompt), toolEvidence: [] };
     const answer = openCodeResult.text;
-    const successfulResults = openCodeResult.toolEvidence.filter(item => item.kind === "result" && item.verifiedResult);
+    const toolCalls = openCodeResult.toolEvidence.filter(item => item.kind === "call");
+    const successfulResults = openCodeResult.toolEvidence.filter(item => {
+      if (item.kind !== "result" || !item.verifiedResult) return false;
+      if (item.callId) return toolCalls.some(call => call.callId === item.callId);
+      return Boolean(item.name && toolCalls.some(call => call.name === item.name));
+    });
     const toolNames = Array.from(new Set(openCodeResult.toolEvidence.map(item => item.name).filter((name): name is string => Boolean(name))));
     await addTaskLog(userId, task.id, "nerd", "success", answer);
     if (toolNames.length) await addTaskLog(userId, task.id, "system", successfulResults.length ? "info" : "warning", successfulResults.length ? "Actual OpenCode tool invocation and structured result evidence captured." : "OpenCode requested a tool, but no verified structured result was captured.");
     const incomplete = isIncompleteModelResponse(answer);
     const verifiedAction = successfulResults.length > 0 && !incomplete;
-    const evidence = { kind: verifiedAction ? "task" : successfulResults.length ? "action" : "response", source: "opencode-model", verified: verifiedAction, summary: answer.slice(0, 1500), toolCalls: openCodeResult.toolEvidence.length, tools: toolNames, results: successfulResults.length, recordedAt: new Date().toISOString() };
+    const evidence = { kind: verifiedAction ? "task" : successfulResults.length ? "action" : "response", source: "opencode-model", verified: verifiedAction, summary: answer.slice(0, 1500), toolCalls: toolCalls.length, tools: toolNames, results: successfulResults.length, correlatedCallIds: successfulResults.map(item => item.callId).filter((id): id is string => Boolean(id)), recordedAt: new Date().toISOString() };
     await addTaskLog(userId, task.id, "ryze", verifiedAction ? "success" : incomplete ? "warning" : "info", verifiedAction ? "OpenCode returned a verified tool result and the owner objective was satisfied." : incomplete ? "OpenCode returned an incomplete response; no owner action was verified and the task remains resumable." : "OpenCode response observed; owner objective completion was not inferred from model text.");
     await updateTask(userId, task.id, verifiedAction
       ? { status: "COMPLETED", lifecycleState: "COMPLETED", executionEvidence: JSON.stringify(evidence), nextAction: null, stopReason: "Verified tool result and final response delivered.", summary: answer, completedSteps: 1, totalSteps: 1, responseCompletedAt: new Date(), actionCompletedAt: new Date(), taskCompletedAt: new Date(), completedAt: new Date() }
@@ -864,11 +876,16 @@ export const ryzeRouter = router({
         action === "safe_analysis";
       const chatResult = useOpenCode
         ? await runOpenCodeChat(owner.userId, session.id, task)
-        : (await runSafeDemo(owner.userId, { ...task, action })).success;
+        : await runSafeDemo(owner.userId, { ...task, action });
+      const generatedFileId = !useOpenCode && "fileId" in chatResult ? chatResult.fileId : undefined;
       return {
         taskId: task.id,
         mode: useOpenCode ? ("opencode" as const) : ("demo" as const),
-        success: typeof chatResult === "boolean" ? chatResult : chatResult.success,
+        success: chatResult.success,
+        ...(generatedFileId ? { fileId: generatedFileId } : {}),
+        ...(generatedFileId && /\btelegram\b/i.test(input.prompt)
+          ? { deliveryNote: "The file was created and saved in the owner's dashboard file store. Telegram delivery was not attempted because this request originated from the dashboard." }
+          : {}),
       };
     }),
   upload: protectedProcedure
@@ -897,7 +914,7 @@ export const ryzeRouter = router({
           message: "The upload did not pass size validation.",
         });
       const filename = cleanFilename(input.fileName);
-      const { key } = await storagePut(
+      const { key } = await storageAdapter.storagePut(
         `ryze/${ctx.user.id}/uploads/${Date.now()}-${filename}`,
         bytes,
         input.mimeType

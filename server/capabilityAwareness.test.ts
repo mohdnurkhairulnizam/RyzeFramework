@@ -89,6 +89,7 @@ describe("capability question routing", () => {
       "Ada upgrade tak?",
       "Awak tahu tak apa awak boleh buat?",
       "What changed since you were last online?",
+      "Run a runtime self-assessment and inspect your capabilities.",
     ];
     for (const question of questions) {
       expect(detectCapabilityQuestion(question), question).toMatchObject({ isCapabilityQuestion: true });
