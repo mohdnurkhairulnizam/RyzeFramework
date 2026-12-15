@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { ENV } from "./_core/env";
-import { createWorkspaceManifest, type WorkspaceManifest, materializeWorkspace, cleanupWorkspace, sanitizeEvidence, digestEvidence } from "./governedOpenCodeWorkspace";
+import { createWorkspaceManifest, type WorkspaceManifest, type WorkspaceProfile, materializeWorkspace, cleanupWorkspace, sanitizeEvidence, digestEvidence } from "./governedOpenCodeWorkspace";
 import { finishJournalAction, journalPreAction, startJournalAction, type FailureCategory } from "./governedActionJournal";
 import { collectGovernedEvidence, type EvidenceArtifact, type EvidenceFile, type EvidenceReport } from "./governedEvidenceCollector";
 
@@ -101,6 +101,25 @@ function appendBounded(current: string, chunk: Buffer | string, maxBytes: number
   return { value: `${clipped}\n[OUTPUT_LIMIT]`, exceeded: true };
 }
 
+function structuredEvidenceFromOutput(stdout: string) {
+  for (const line of stdout.split(/\r?\n/).map(value => value.trim()).reverse()) {
+    if (!line.startsWith("{")) continue;
+    try {
+      const value = JSON.parse(line) as Record<string, unknown>;
+      if (!Array.isArray(value.changedFiles) && !Array.isArray(value.reports) && typeof value.exactDiff !== "string") continue;
+      return {
+        exactDiff: typeof value.exactDiff === "string" ? value.exactDiff : undefined,
+        changedFiles: Array.isArray(value.changedFiles) ? value.changedFiles : [],
+        reports: Array.isArray(value.reports) ? value.reports : [],
+        artifacts: Array.isArray(value.artifacts) ? value.artifacts : [],
+      };
+    } catch {
+      // Non-JSON progress lines remain bounded log evidence.
+    }
+  }
+  return undefined;
+}
+
 function killChild(child: ChildLike) {
   try { child.kill("SIGTERM"); } catch { /* process already exited */ }
   setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* process already exited */ } }, 250).unref();
@@ -152,16 +171,17 @@ export async function runGovernedOpenCodeProcess(input: GovernedOpenCodeRunInput
   const [exitCode, signal] = await new Promise<[number | null, NodeJS.Signals | null]>(resolve => child.once("close", (code, closedSignal) => resolve([code, closedSignal])));
   if (!status) finish(exitCode === 0 ? "succeeded" : "failed");
   input.signal?.removeEventListener("abort", abort);
+  const structuredEvidence = structuredEvidenceFromOutput(stdout);
   const resultEvidence = collectGovernedEvidence({
     jobId: input.jobId,
     proposalId: input.proposalId,
     ownerScope: input.ownerScope,
     baselineRevision: input.workspace.sourceSnapshot,
     workspaceRevision: input.workspace.sourceSnapshot,
-    exactDiff: input.evidence?.exactDiff,
-    changedFiles: input.evidence?.changedFiles ?? [],
-    reports: input.evidence?.reports,
-    artifacts: input.evidence?.artifacts,
+    exactDiff: input.evidence?.exactDiff ?? structuredEvidence?.exactDiff,
+    changedFiles: input.evidence?.changedFiles ?? structuredEvidence?.changedFiles ?? [],
+    reports: input.evidence?.reports ?? structuredEvidence?.reports,
+    artifacts: input.evidence?.artifacts ?? structuredEvidence?.artifacts,
     sanitizedLogs: [stdout, stderr].filter(Boolean),
     watchdogIncidentRefs: input.evidence?.watchdogIncidentRefs,
   });
@@ -174,6 +194,6 @@ export async function runGovernedOpenCodeProcess(input: GovernedOpenCodeRunInput
   return workspaceRetained ? { ...result, workspaceRetained: true } : result;
 }
 
-export function createGovernedWorkspaceForOpenCode(input: { workspaceId: string; jobId: string; proposalId: string; ownerScope: string; profile: "inspect" | "build" | "repair"; sourceSnapshot: string; allowedPaths: string[]; environmentNames?: string[] }) {
+export function createGovernedWorkspaceForOpenCode(input: { workspaceId: string; jobId: string; proposalId: string; ownerScope: string; profile: WorkspaceProfile; sourceSnapshot: string; allowedPaths: string[]; environmentNames?: string[] }) {
   return createWorkspaceManifest(input);
 }

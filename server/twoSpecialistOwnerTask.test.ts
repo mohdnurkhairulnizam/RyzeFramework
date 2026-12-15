@@ -1,0 +1,73 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+
+const dataRoot = mkdtempSync(`${os.tmpdir()}/ryze-two-specialist-`);
+vi.stubEnv("RYZE_DATA_DIR", dataRoot);
+vi.stubEnv("RYZE_LOCAL_OWNER_OPEN_ID", "two-specialist-owner");
+const db = await import("./db");
+const { runTwoSpecialistOwnerTask } = await import("./twoSpecialistOwnerTask");
+
+afterAll(async () => { await db.closeDb(); vi.unstubAllEnvs(); rmSync(dataRoot, { recursive: true, force: true }); });
+beforeAll(async () => { await db.getDb(); await db.ensureLocalOwner(); });
+
+describe("two-specialist parent task", () => {
+  it("runs separate read-only researcher and workspace-limited implementer under one parent", async () => {
+    const owner = await db.getUserByOpenId("two-specialist-owner");
+    const session = await db.createSession(owner!.id, "two-specialist test");
+    const parent = await db.createTask(owner!.id, session.id, "Run two specialists", "specialist_workflow");
+    const seen: Array<{ specialist: string; parentTaskId: string; workspaceId: string; round?: number }> = [];
+    const result = await runTwoSpecialistOwnerTask({
+      ownerId: owner!.id,
+      ownerScope: `owner:${owner!.id}`,
+      parentTaskId: parent.id,
+      channel: "telegram",
+      deliveryTarget: "telegram:700001",
+      workspaceResearchId: "workspace_research_test",
+      workspaceImplementerId: "workspace_implementer_test",
+      allowedPaths: ["src/parser.ts"],
+      sourceSnapshot: "synthetic-source",
+      researchGoal: "Inspect parser context safely",
+      implementationGoal: "Implement the bounded parser change",
+      run: async ({ plan, round }) => {
+        seen.push({ specialist: plan.specialist, parentTaskId: plan.parentTaskId, workspaceId: plan.workspaceId, round });
+        return { delegationId: plan.delegationId, ownerScope: plan.ownerScope, parentTaskId: plan.parentTaskId, workspaceId: plan.workspaceId, status: "completed", summary: `${plan.specialist} verified`, evidenceDigest: `${plan.specialist}-evidence` };
+      },
+    });
+    expect(result.status).toBe("completed");
+    expect(seen).toHaveLength(2);
+    expect(seen.map(item => item.specialist)).toEqual(["researcher", "implementer"]);
+    expect(new Set(seen.map(item => item.workspaceId)).size).toBe(2);
+    expect(seen.every(item => item.parentTaskId === parent.id)).toBe(true);
+    expect((await db.getSessionTaskHistory(owner!.id, session.id)).tasks.find(task => task.id === parent.id)?.lifecycleState).toBe("COMPLETED");
+  });
+
+  it("reassigns up to three rounds and stops repeated unchanged failures", async () => {
+    const owner = await db.getUserByOpenId("two-specialist-owner");
+    const session = await db.createSession(owner!.id, "correction test");
+    const parent = await db.createTask(owner!.id, session.id, "Run correction", "specialist_workflow");
+    const calls: string[] = [];
+    const result = await runTwoSpecialistOwnerTask({
+      ownerId: owner!.id,
+      ownerScope: `owner:${owner!.id}`,
+      parentTaskId: parent.id,
+      channel: "telegram",
+      deliveryTarget: "telegram:700001",
+      workspaceResearchId: "workspace_research_test_2",
+      workspaceImplementerId: "workspace_implementer_test_2",
+      allowedPaths: ["src/parser.ts"],
+      sourceSnapshot: "synthetic-source",
+      researchGoal: "Inspect parser context safely",
+      implementationGoal: "Implement the bounded parser change",
+      run: async ({ plan }) => {
+        calls.push(plan.goal);
+        if (plan.specialist === "researcher") return { summary: "research verified", evidence: { ok: true } };
+        throw new Error("same controlled evidence failure");
+      },
+    });
+    expect(result.status).toBe("blocked");
+    expect(calls).toHaveLength(3);
+    expect(new Set(calls).size).toBe(3);
+    expect((await db.getSessionTaskHistory(owner!.id, session.id)).tasks.find(task => task.id === parent.id)?.lifecycleState).toBe("BLOCKED");
+  });
+});

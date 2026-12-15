@@ -5,6 +5,7 @@ import { ENV } from "./_core/env";
 
 export const WORKSPACE_PROFILES = {
   inspect: { allowWrite: false, allowExecute: false, allowNetwork: false, maxSeconds: 30, maxBytes: 64 * 1024 },
+  research: { allowWrite: false, allowExecute: true, allowNetwork: false, maxSeconds: 60, maxBytes: 128 * 1024 },
   build: { allowWrite: true, allowExecute: true, allowNetwork: false, maxSeconds: 120, maxBytes: 256 * 1024 },
   repair: { allowWrite: true, allowExecute: true, allowNetwork: false, maxSeconds: 180, maxBytes: 256 * 1024 },
 } as const;
@@ -76,12 +77,22 @@ export function materializeWorkspace(manifest: WorkspaceManifest) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const manifestPath = path.join(root, "workspace-manifest.json");
   fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, root }, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  if (manifest.profile === "research" && process.platform !== "win32") {
+    fs.chmodSync(manifestPath, 0o444);
+    fs.chmodSync(root, 0o555);
+  }
   return { root, manifestPath };
 }
 
 export function cleanupWorkspace(workspaceId: string) {
   const root = workspaceRoot(workspaceId);
   if (root === path.parse(root).root || !root.includes(`${path.sep}governed-workspaces${path.sep}`)) throw new Error("Refusing unsafe workspace cleanup.");
+  if (fs.existsSync(root) && process.platform !== "win32") {
+    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+      if (entry.isFile()) fs.chmodSync(path.join(root, entry.name), 0o600);
+    }
+    fs.chmodSync(root, 0o700);
+  }
   fs.rmSync(root, { recursive: true, force: true });
 }
 

@@ -20,7 +20,7 @@ function digest(value: unknown) { return crypto.createHash("sha256").update(JSON
 
 export async function createSpecialistAssignment(input: {
   ownerId: number; parentTaskId: string; channel: "telegram" | "dashboard"; deliveryTarget: string;
-  plan: SpecialistDelegationPlan; sourceSnapshot: string; workspaceManifestHash: string; budgetRemaining: number;
+  plan: SpecialistDelegationPlan; sourceSnapshot: string; workspaceManifestHash: string; budgetRemaining: number; round?: number; nextAction?: string | null;
 }) {
   const db = await getDb();
   const assignmentId = id("assignment");
@@ -30,7 +30,7 @@ export async function createSpecialistAssignment(input: {
     deliveryTarget: input.deliveryTarget, delegationId: input.plan.delegationId, specialistRole: input.plan.specialist,
     executionIdentity, workspaceId: input.plan.workspaceId, workspaceManifestHash: input.workspaceManifestHash,
     sourceSnapshot: input.sourceSnapshot, executionProfile: input.plan.workspaceProfile,
-    permittedCapabilities: JSON.stringify(input.plan.permissions), round: 1, budgetRemaining: Math.max(0, Math.floor(input.budgetRemaining)),
+    permittedCapabilities: JSON.stringify(input.plan.permissions), round: Math.max(1, Math.floor(input.round ?? 1)), budgetRemaining: Math.max(0, Math.floor(input.budgetRemaining)), nextAction: input.nextAction ?? null,
     status: "PLANNED" as const, cancellationRequested: false, createdAt: new Date(), updatedAt: new Date(),
   };
   await db.insert(ryzeSpecialistAssignments).values(row);
@@ -61,6 +61,17 @@ export async function requestSpecialistAssignmentCancellation(ownerId: number, a
   const changed = await db.update(ryzeSpecialistAssignments).set({ cancellationRequested: true, updatedAt: new Date(), nextAction: "Stop before launch or propagate cancellation to the governed child process." }).where(and(eq(ryzeSpecialistAssignments.id, assignmentId), eq(ryzeSpecialistAssignments.ownerId, ownerId), eq(ryzeSpecialistAssignments.cancellationRequested, false), inArray(ryzeSpecialistAssignments.status, ["PLANNED", "QUEUED", "RUNNING", "REVIEWING"]))).returning();
   if (!changed.length) throw new Error("Specialist assignment cannot be cancelled from its current state.");
   return changed[0];
+}
+
+export async function requestParentSpecialistCancellation(ownerId: number, parentTaskId: string) {
+  const db = await getDb();
+  const changed = await db.update(ryzeSpecialistAssignments).set({ cancellationRequested: true, updatedAt: new Date(), nextAction: "Parent cancellation requested; stop before launch or propagate the governed process signal." }).where(and(
+    eq(ryzeSpecialistAssignments.ownerId, ownerId),
+    eq(ryzeSpecialistAssignments.parentTaskId, parentTaskId),
+    eq(ryzeSpecialistAssignments.cancellationRequested, false),
+    inArray(ryzeSpecialistAssignments.status, ["PLANNED", "QUEUED", "RUNNING", "REVIEWING"]),
+  )).returning();
+  return changed;
 }
 
 export async function reconcileSpecialistAssignments(ownerId: number) {

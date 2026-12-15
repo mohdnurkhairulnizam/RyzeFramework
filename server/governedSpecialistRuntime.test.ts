@@ -3,6 +3,8 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import fs from "node:fs";
+import crypto from "node:crypto";
 
 const dataRoot = mkdtempSync(path.join(os.tmpdir(), "ryze-specialist-runtime-"));
 vi.stubEnv("RYZE_DATA_DIR", dataRoot);
@@ -49,7 +51,10 @@ describe("governed specialist production composition", () => {
       overrides: { command: "fake-opencode", spawn: () => child as never },
     });
     await new Promise(resolve => setTimeout(resolve, 20));
-    child.stdout.emit("data", "specialist evidence");
+    const changed = "implemented parser change";
+    fs.mkdirSync(path.join(dataRoot, "governed-workspaces", "workspace_runtime", "src"), { recursive: true });
+    fs.writeFileSync(path.join(dataRoot, "governed-workspaces", "workspace_runtime", "src", "parser.ts"), changed);
+    child.stdout.emit("data", `${JSON.stringify({ changedFiles: [{ path: "src/parser.ts", change: "added", bytes: Buffer.byteLength(changed), digest: crypto.createHash("sha256").update(changed).digest("hex") }], reports: [{ kind: "test_report", name: "parser tests", status: "passed", command: "npm test -- parser", summary: "bounded parser tests passed", durationMs: 1 }], exactDiff: "+ implemented parser change" })}\n`);
     child.emit("close", 0, null);
     const report = await promise;
     expect(report).toMatchObject({ delegationId: "delegation_runtime", status: "completed", parentTaskId: parentTask.id });
@@ -69,5 +74,27 @@ describe("governed specialist production composition", () => {
       permissions: ["L0_READ"],
     });
     await expect(executeSpecialistThroughGovernedOpenCode({ plan, ownerScope: "owner:1", ownerId: 1, parentTaskId: "task_runtime_2", channel: "telegram", deliveryTarget: "telegram:private", workspaceId: "workspace_readonly", sourceSnapshot: "sha256:source" })).rejects.toThrow(/Inspect-only/);
+  });
+
+  it("launches a distinct research profile that cannot write its workspace", async () => {
+    const owner = await db.getUserByOpenId("specialist-runtime-owner");
+    const session = await db.createSession(owner!.id, "research test");
+    const parentTask = await db.createTask(owner!.id, session.id, "Run research specialist", "safe_analysis");
+    const plan = createSpecialistDelegationPlan({ delegationId: "delegation_research", ownerScope: "owner:1", parentTaskId: parentTask.id, specialist: "researcher", goal: "Inspect the bounded parser safely.", workspaceId: "workspace_research", workspaceProfile: "research", allowedPaths: ["src/parser.ts"], permissions: ["L0_READ"] });
+    const child = new FakeChild();
+    let mutationBlocked = false;
+    const promise = executeSpecialistThroughGovernedOpenCode({ plan, ownerScope: "owner:1", ownerId: 1, parentTaskId: parentTask.id, channel: "telegram", deliveryTarget: "telegram:private", workspaceId: "workspace_research", sourceSnapshot: "sha256:source", overrides: {
+      command: "fake-researcher",
+      spawn: (_command, _args, options) => {
+        try { fs.writeFileSync(path.join(options.cwd, "unauthorized.txt"), "blocked"); } catch { mutationBlocked = true; }
+        return child as never;
+      },
+    } });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    child.stdout.emit("data", "read-only research evidence");
+    child.emit("close", 0, null);
+    const report = await promise;
+    expect(report.status).toBe("completed");
+    expect(mutationBlocked).toBe(true);
   });
 });

@@ -37,4 +37,15 @@ describe("durable specialist assignments", () => {
     await assignments.requestSpecialistAssignmentCancellation(owner!.id, row.id);
     await expect(assignments.requestSpecialistAssignmentCancellation(owner!.id, row.id)).rejects.toThrow(/cannot be cancelled/);
   });
+
+  it("propagates a parent cancellation request to eligible child assignments", async () => {
+    const owner = await db.getUserByOpenId("specialist-assignment-owner");
+    const session = await db.createSession(owner!.id, "parent cancellation test");
+    const task = await db.createTask(owner!.id, session.id, "Cancel parent specialists", "safe_analysis");
+    const plan = delegation.createSpecialistDelegationPlan({ delegationId: "delegation_parent_cancel", ownerScope: `owner:${owner!.id}`, parentTaskId: task.id, specialist: "researcher", goal: "Inspect the bounded parser safely.", workspaceId: "workspace_parent_cancel", workspaceProfile: "research", allowedPaths: ["src/parser.ts"], permissions: ["L0_READ"] });
+    const row = await assignments.createSpecialistAssignment({ ownerId: owner!.id, parentTaskId: task.id, channel: "telegram", deliveryTarget: "telegram:private", plan, sourceSnapshot: "sha256:source", workspaceManifestHash: "sha256:manifest", budgetRemaining: 3 });
+    const changed = await assignments.requestParentSpecialistCancellation(owner!.id, task.id);
+    expect(changed.map(item => item.id)).toContain(row.id);
+    expect(changed[0]?.cancellationRequested).toBe(true);
+  });
 });

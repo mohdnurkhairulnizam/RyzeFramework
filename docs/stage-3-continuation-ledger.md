@@ -50,7 +50,7 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
 | WS3 | Adaptive problem solving and recovery | WP-7 bounded task-completion loop, `governedRetryCoordinator`, `decideBoundedRetry` | Implemented + tested for allowlisted methods |
 | WS4 | Browser and desktop operation | Browser Bridge (public HTTPS retrieval), Milestone 2 approval path | Public page retrieval only; interactive control NOT implemented (honestly reported by inventory) |
 | WS5 | Authorized account and service management | Telegram accounts/sub-admins, FreeLLMAPI profiles, execution grants | Telegram + gateway profile management implemented; GitHub/Google/email integration NOT implemented (reported as needs_setup) |
-| WS6 | Internal multi-agent orchestration | OpenCode agents/subagents; governed workspaces | Single governed agent; specialist delegation NOT implemented |
+| WS6 | Internal multi-agent orchestration | OpenCode agents/subagents; governed workspaces | Two-role governed specialist workflow implemented and synthetic Telegram acceptance gate passed; live owner-side Windows run pending |
 | WS7 | External AI consultation | Not implemented | Immutable goal contract, consultant loop, provenance NOT implemented |
 | — | Governed self-improvement (WP-11, WP-12) | Exact proposal (`governedSelfEvolution.ts`), master-code approval, promotion coordinator + revision store | Implemented + tested end to end (see §4, 2026-12-15 milestone C): Telegram `evolve` → isolated workspace → exact diff/proposal → owner approval → isolated candidate → explicit owner `promote` → verified active revision, with checkpoint/rollback, tamper/replay/stale rejection. Not yet exercised against a live Windows install |
 | — | Self-awareness | WP-6 + this takeover | Implemented (see §4) |
@@ -231,8 +231,36 @@ are consultants; Stage 2 memory remains canonical; no agent approves or promotes
   `npm run worker:test` (23/23), and `git diff --check` all pass. This remains synthetic/integration
   evidence; it does not claim a real owner-side Windows two-round session or Telegram delivery from a
   dashboard-originated request.
-- WS6 execution wiring remains gated: the bounded specialist evidence seam is present, but specialist
-  spawning, multi-round collection, and continuation orchestration are not yet enabled.
+- The preceding WS6 execution-wiring gate was intentionally superseded by the production orchestration
+  acceptance recorded below; the earlier slice remains historical evidence of the staged implementation.
+
+### WS6 production orchestration acceptance — 2026-12-16
+
+- `server/twoSpecialistOwnerTask.ts` now runs one owner/task-bound parent workflow with a genuinely
+  read-only `research` specialist followed by a separate workspace-limited `build` implementer. Each
+  governed process receives a distinct delegation and execution identity while retaining the same owner,
+  parent task, Telegram delivery binding, source snapshot, and allowlisted paths.
+- Durable `ryze_specialist_assignments` records persist both child assignments and validated lifecycle
+  transitions (`PLANNED` → `QUEUED` → `RUNNING` → `REVIEWING` → `ACCEPTED`/`BLOCKED`). Wake-loop
+  reconciliation marks uncertain running/reviewing work `INTERRUPTED`; parent cancellation requests fan
+  out to eligible children and governed abort signals are propagated where supplied.
+- Researchers use a non-networked, execution-bounded, filesystem read-only workspace; mutation attempts
+  are rejected by the materialized workspace permissions. Implementers are not accepted on exit code alone:
+  the governed runner extracts bounded structured evidence, and acceptance requires changed files inside the
+  delegated paths whose bytes/digests match the retained workspace plus at least one passed test report.
+- Implementer correction/reassignment is capped at three rounds, generates a new delegation/execution
+  identity, records the correction reason and round, and stops unchanged repeated failures rather than
+  blindly retrying.
+- Authenticated owner-private Telegram `/specialists run <goal> --path <relative file>` creates one parent
+  task, executes both children through the governed OpenCode boundary, consolidates the two verified reports,
+  and queues the final reply to the originating chat. Group, sub-admin, timer, and foreign-chat paths do not
+  enter this owner-only workflow.
+- Acceptance evidence: controlled fake OpenCode created a real changed file and passed-test report; the
+  authenticated worker HTTP path persisted two accepted assignments with distinct execution identities under
+  one parent and queued the consolidated same-chat delivery. Focused WS6 validation passed 6 files / 13 tests;
+  full validation passed Vitest 96 files / 455 tests, TypeScript, `build:local`, Python worker tests 23/23,
+  and `git diff --check`. This is synthetic sandbox/provider-boundary evidence, not an owner-side Windows
+  installation claim.
 
 ## 5. Test evidence commands
 
@@ -247,8 +275,10 @@ pnpm worker:test     # python worker tests
 ## 6. Known failures / accepted limitations
 
 - No Windows 10 client acceptance performed by the AI. Only owner-reported results are accepted as such.
-- Interactive browser/desktop control, external account integrations, multi-agent specialists, and
-  external AI consultation are not implemented; they are reported honestly as such.
+- Interactive browser/desktop control, external account integrations, and external AI consultation are not
+  implemented; they are reported honestly as such. WS6 specialist orchestration is implemented and accepted
+  against the synthetic governed boundary, but no owner-side Windows installation run has been performed by
+  the AI.
 - Timer/watchdog behaviour validated only by owner-reported disposable Windows runs.
 
 ## 7. Owner-side actions (collect at final delivery)

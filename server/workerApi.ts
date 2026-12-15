@@ -50,6 +50,7 @@ import { ownerAuthorization } from "./ownerAuthorization";
 import { GitHubBrowserExecutorAdapter } from "./githubBrowserExecutor";
 import { handleOwnerSkillCatalogTelegramCommand, isSkillCatalogTelegramCommand } from "./skillCatalogTelegram";
 import { handleGovernedTelegramCommand } from "./governedTelegramRuntime";
+import { runTwoSpecialistOwnerTask } from "./twoSpecialistOwnerTask";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ANALYSIS_BYTES = 64 * 1024;
@@ -200,6 +201,25 @@ export function requestsGeneratedSummaryFile(text: string) {
 export function requestsMemorySummary(text: string) {
   return /\b(memory|memories|experience memory|system memory)\b/i.test(text)
     && /\b(summar(?:y|ry|ies|ize|ise)|what\s+(?:do|does)\s+(?:i|ryze|you)\s+(?:have|know))\b/i.test(text);
+}
+
+function parseTwoSpecialistCommand(text: string) {
+  const match = text.trim().match(/^\/specialists(?:@\w+)?\s+run\s+(.+)$/i);
+  if (!match) return null;
+  const words = match[1]!.trim().split(/\s+/);
+  const paths: string[] = [];
+  const goalWords: string[] = [];
+  for (let index = 0; index < words.length; index += 1) {
+    if (words[index] === "--path") {
+      const next = words[index + 1];
+      if (!next || paths.length >= 3) throw new Error("Use /specialists run <goal> --path <relative file> (at most three paths).");
+      paths.push(next);
+      index += 1;
+    } else goalWords.push(words[index]!);
+  }
+  const goal = goalWords.join(" ").trim();
+  if (goal.length < 8 || goal.length > 1000 || !paths.length) throw new Error("Describe the bounded goal and name at least one relative file with --path.");
+  return { goal, paths };
 }
 
 type ExplicitTimerCommand =
@@ -700,6 +720,37 @@ export function registerWorkerRoutes(app: Express) {
       return void res.status(202).json({ accepted: false, ignored: true, replySent: false });
     }
     const replyInput = { ...input.data, isGroup, displayName: authorization.kind === "subadmin" ? authorization.displayName : undefined };
+    if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && /^\/specialists(?:@\w+)?\s+/i.test(input.data.text)) {
+      try {
+        const command = parseTwoSpecialistCommand(input.data.text);
+        if (!command) throw new Error("Use /specialists run <bounded goal> --path <relative file>.");
+        const session = await ensureSession(userId);
+        const task = await createTask(userId, session.id, input.data.text, "specialist_workflow");
+        await addTaskLog(userId, task.id, "system", "info", "Owner requested a two-specialist workflow; researcher and implementer delivery remain bound to this private Telegram chat.");
+        const outcome = await runTwoSpecialistOwnerTask({
+          ownerId: userId,
+          ownerScope: `owner:${userId}`,
+          parentTaskId: task.id,
+          channel: "telegram",
+          deliveryTarget: `telegram:${input.data.chatId}`,
+          workspaceResearchId: `workspace_research_${task.id}`,
+          workspaceImplementerId: `workspace_implementer_${task.id}`,
+          allowedPaths: command.paths,
+          sourceSnapshot: process.env.RYZE_SOURCE_REVISION ?? "telegram-owner-source",
+          researchGoal: `Inspect the bounded implementation context for: ${command.goal}`,
+          implementationGoal: command.goal,
+        });
+        const summary = outcome.status === "completed"
+          ? `The researcher and implementer completed under parent task ${task.id}. Consolidated evidence digest: ${outcome.consolidationDigest}.`
+          : `The specialist workflow is blocked under parent task ${task.id}; no unverified implementation was accepted. Evidence digest: ${outcome.consolidationDigest}.`;
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "specialist-workflow-result");
+        return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, specialistWorkflow: outcome.status });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "The specialist workflow was rejected safely.";
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, "specialist-workflow-rejected");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, specialistWorkflow: "rejected" });
+      }
+    }
     if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && /^\/governed-opencode(?:@\w+)?\s+/i.test(input.data.text)) {
       try {
         const governed = await handleGovernedTelegramCommand({ userId, workerId: input.data.workerId, chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId, text: input.data.text });
