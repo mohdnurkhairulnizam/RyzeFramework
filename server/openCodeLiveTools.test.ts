@@ -7,6 +7,7 @@ describe("live OpenCode Ryze tool registry", () => {
     expect(definitions.map(definition => definition.name)).toEqual([
       "ryze_inspect_capabilities",
       "ryze_read_memory",
+      "ryze_write_memory",
       "ryze_list_files",
       "ryze_generate_note",
       "ryze_search_public_api_catalog",
@@ -18,6 +19,7 @@ describe("live OpenCode Ryze tool registry", () => {
     expect(definitions.map(definition => definition.risk)).toEqual([
       "L0_READ",
       "L0_READ",
+      "L1_LOCAL_WRITE",
       "L0_READ",
       "L1_LOCAL_WRITE",
       "L0_READ",
@@ -32,6 +34,7 @@ describe("live OpenCode Ryze tool registry", () => {
     const registry = createOpenCodeLiveToolRegistry();
     const capability = registry.get("ryze_inspect_capabilities");
     const memory = registry.get("ryze_read_memory");
+    const memoryWrite = registry.get("ryze_write_memory");
     const note = registry.get("ryze_generate_note");
     const catalog = registry.get("ryze_search_public_api_catalog");
     const weather = registry.get("ryze_get_weather");
@@ -39,6 +42,7 @@ describe("live OpenCode Ryze tool registry", () => {
     const proposal = registry.get("ryze_prepare_catalog_adapter_proposal");
     const simulation = registry.get("ryze_simulate_controlled_script");
     expect(memory).toBeDefined();
+    expect(memoryWrite).toBeDefined();
     expect(capability).toBeDefined();
     expect(note).toBeDefined();
     expect(catalog).toBeDefined();
@@ -50,6 +54,7 @@ describe("live OpenCode Ryze tool registry", () => {
     expect(capability!.validateInput({})).toEqual({});
     expect(() => capability!.validateInput({ query: "not allowed" })).toThrow();
     expect(() => memory!.validateResult({ entries: [{ id: "mem_1", content: 42 }] })).toThrow();
+    expect(memoryWrite!.validateInput({ category: "personal", memoryType: "preference", content: "Use concise reports", tags: ["style"] })).toMatchObject({ content: "Use concise reports" });
     expect(note!.validateResult({ fileId: "file_12345678901234", originalName: "ryze-note-task.md", byteSize: 10 })).toEqual({
       fileId: "file_12345678901234",
       originalName: "ryze-note-task.md",

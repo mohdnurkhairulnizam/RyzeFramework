@@ -144,6 +144,47 @@ describe("OpenCode chat adapter", () => {
     });
   });
 
+  it("captures a tool result returned as a separate message entry", async () => {
+    vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        const now = Date.now();
+        return jsonResponse({ data: [
+          { type: "tool", time: { created: now }, tool: "ryze_read_memory", callID: "call-memory-1", state: { status: "completed", output: { entries: [] } } },
+          { type: "assistant", time: { created: now, completed: now }, finish: "stop", content: [{ type: "text", text: "Memory was checked." }] },
+        ] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(sendOpenCodePromptDetailed("ses_1234567890", "separate result test")).resolves.toMatchObject({
+      text: "Memory was checked.",
+      toolEvidence: [{ name: "ryze_read_memory", callId: "call-memory-1", kind: "result", verifiedResult: true }],
+    });
+    expect(String(fetchMock.mock.calls.find(([input]) => String(input).includes("/message?"))?.[0])).not.toContain("type=assistant");
+  });
+
+  it("does not mark a completed tool state without output as verified", async () => {
+    vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        const now = Date.now();
+        return jsonResponse({ data: [{ type: "assistant", time: { created: now, completed: now }, finish: "stop", content: [
+          { type: "tool", name: "ryze_read_memory", callID: "call-empty-1", state: { status: "completed" } },
+          { type: "text", text: "The tool returned no verifiable payload." },
+        ] }] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }));
+    await expect(sendOpenCodePromptDetailed("ses_1234567890", "empty result test")).resolves.toMatchObject({
+      toolEvidence: [{ kind: "result", verifiedResult: false }],
+    });
+  });
+
   it("recovers from a transient polling failure and accepts second-based timestamps", async () => {
     vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
     let polls = 0;

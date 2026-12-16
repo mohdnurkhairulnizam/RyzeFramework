@@ -80,6 +80,7 @@ describe("managed Windows OpenCode configuration", () => {
       expect(tools.map(tool => tool.name)).toEqual([
         "ryze_inspect_capabilities",
         "ryze_read_memory",
+        "ryze_write_memory",
         "ryze_list_files",
         "ryze_generate_note",
         "ryze_search_public_api_catalog",
@@ -129,7 +130,10 @@ describe("managed Windows OpenCode configuration", () => {
       })));
       let surfacedError = "";
       try {
-        await browserBridgeTool!.execute({ url: "https://example.com" });
+        await browserBridgeTool!.execute(
+          { url: "https://example.com" },
+          { sessionID: "synthetic-session-id" }
+        );
       } catch (error) {
         surfacedError = error instanceof Error ? error.message : String(error);
       }

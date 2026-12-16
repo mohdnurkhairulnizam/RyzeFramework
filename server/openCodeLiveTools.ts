@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { listFiles, saveFileMetadata, searchMemory } from "./db";
+import { createReviewedMemory } from "./memoryGovernance";
+import { activeMemoryProvider } from "./memoryProviderRuntime";
 import { getStoredFilePath, storagePut } from "./storage";
 import { makeGeneratedNote } from "./ryzeDemo";
 import { validateGeneratedArtifact } from "./resultValidators";
@@ -49,6 +51,18 @@ const selfCapabilityResult = z.object({
 
 const readMemoryInput = z.object({ query: z.string().trim().max(500) }).strict();
 const readMemoryResult = z.object({ entries: z.array(z.object({ id: z.string(), content: z.string().max(5000), kind: z.string().max(64), category: z.string().nullable(), memoryType: z.string().nullable() })).max(8) }).strict();
+const writeMemoryInput = z.object({
+  category: z.enum(["system", "experience", "personal"]),
+  memoryType: z.enum(["episodic", "semantic", "procedural", "preference", "project"]),
+  content: z.string().trim().min(1).max(5000),
+  tags: z.array(z.string().trim().min(1).max(80)).max(12).default([]),
+}).strict();
+const writeMemoryResult = z.object({
+  memoryId: z.string().min(1).max(100),
+  created: z.boolean(),
+  decision: z.enum(["new", "duplicate", "conflict"]),
+  storage: z.literal("canonical-stage2-sqlite"),
+}).strict();
 const listFilesResult = z.object({ files: z.array(z.object({ id: z.string(), originalName: z.string().max(120), mimeType: z.string().max(120), byteSize: z.number().int().nonnegative(), source: z.string().max(32) })).max(50) }).strict();
 const generateNoteInput = z.object({ prompt: z.string().trim().min(2).max(2000) }).strict();
 const generateNoteResult = z.object({ fileId: z.string().regex(/^file_[A-Za-z0-9_-]{14}$/), originalName: z.string().regex(/^ryze-note-[A-Za-z0-9_-]{1,80}\.md$/), byteSize: z.number().int().positive().max(5 * 1024 * 1024) }).strict();
@@ -176,6 +190,33 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     validateResult: value => readMemoryResult.parse(value),
     timeoutMs: 5_000,
     maxResultBytes: 40_000,
+  });
+  registry.register({
+    name: "ryze_write_memory",
+    description: "Save one owner-authorized non-secret memory record in canonical Stage 2 SQLite storage. Exact duplicates are returned without creating another record; conflicts remain subject to the normal owner review boundary.",
+    risk: "L1_LOCAL_WRITE",
+    inputSchema: { type: "object", properties: { category: { type: "string", enum: ["system", "experience", "personal"] }, memoryType: { type: "string", enum: ["episodic", "semantic", "procedural", "preference", "project"] }, content: { type: "string", minLength: 1, maxLength: 5000 }, tags: { type: "array", maxItems: 12, items: { type: "string", minLength: 1, maxLength: 80 } } }, required: ["category", "memoryType", "content"], additionalProperties: false },
+    validateInput: value => writeMemoryInput.parse(value),
+    execute: async (rawInput, context) => {
+      if (!context) throw new Error("Owner context is required.");
+      const input = writeMemoryInput.parse(rawInput);
+      const result = await createReviewedMemory({
+        ownerId: context.ownerId,
+        category: input.category,
+        memoryType: input.memoryType,
+        content: input.content,
+        tags: input.tags,
+        source: { sourceSystemId: "opencode", sourceRef: "owner-authorized-opencode-task" },
+        createdBy: "owner",
+        ownerConfirmed: true,
+      }, activeMemoryProvider);
+      const persisted = await activeMemoryProvider.retrieve(context.ownerId, result.entry.id);
+      if (!persisted) throw new Error("Memory write did not pass persistence read-back verification.");
+      return { memoryId: persisted.id, created: result.created, decision: result.review.decision, storage: "canonical-stage2-sqlite" as const };
+    },
+    validateResult: value => writeMemoryResult.parse(value),
+    timeoutMs: 10_000,
+    maxResultBytes: 10_000,
   });
   registry.register({
     name: "ryze_list_files",

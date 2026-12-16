@@ -453,3 +453,23 @@ Sources: [Microsoft AppContainer isolation](https://learn.microsoft.com/en-us/wi
 - The separately delivered first-time installer artifact is `RyzeFramework-Windows-x64-Phase0.exe`, SHA-256 `450F08AA106E092A85B3BE0955DB212C8609FEF3C24BA78037E32997957DC96C`, size 10,229,185 bytes. It is **not for upgrading the existing installation**.
 - Owner guide and evidence files were prepared: `LIVE-TEST-GUIDE.md`, `RyzeFramework-Windows-x64-UpdatePackage-d531f3a-SHA256.txt`, and `RyzeFramework-Windows-x64-UpdatePackage-d531f3a-file-listing.txt`.
 - The AI did not execute the updater on the HP laptop. Owner-only acceptance remains required: private backup, update, restart, revision check, Telegram connectivity, live smoke tests, log collection, and restore if needed. Stage 3 remains incomplete. The guide records the expected fail-closed outcomes for consultation without setup, researcher execution without a genuine Windows OS network boundary, executable skill activation without a sandbox, and incomplete interactive browser/account integrations.
+
+### Live-test failure investigation and targeted repair — 2026-12-16
+
+Owner-side logs, OpenCode logs, Telegram acknowledgements, execution records, and the owner SQLite database for the reported 15:52–15:56 Malaysia-time test window were not present in the sandbox. The exact per-message live reconstruction remains unavailable and is recorded as unknown rather than inferred from model text.
+
+Source diagnosis confirmed that `server/openCode.ts` polled `/message` with `type=assistant`. OpenCode can return tool calls and results as separate entries, so this filter could discard the structured result required by Ryze task verification. The adapter now polls a bounded unfiltered message list, normalizes standalone tool entries, retains call IDs, and only marks a result verified when a structured payload exists.
+
+The generated Windows plugin previously substituted `opencode-live` when `context.sessionID` was absent. The bridge requires a real owner-bound session mapping, so that fallback could fail with an unbound or unavailable session. The plugin now fails closed when OpenCode does not provide a valid session ID and validates that a completed bridge response contains a result value before handing it back.
+
+A governed `ryze_write_memory` tool is now registered in `server/openCodeLiveTools.ts`, exposed by `scripts/windows/ensure-opencode-config.mjs`, and included in the deny-all/explicit-allow permission profile. It uses `createReviewedMemory` and the active Stage 2 provider, returns duplicate/conflict decisions, reads the stored record back, and reports `canonical-stage2-sqlite`. It does not expose arbitrary database or filesystem mutation.
+
+Telegram text delivery now completes its bound task only after the worker acknowledgement passes destination and content-hash checks. Delivery failures retain sanitized task, chat, source-message, and reply-key correlation fields in the Telegram log. Existing duplicate and restart fail-closed behavior is preserved.
+
+Focused source and integration validation passed: OpenCode adapter, live registry, tool integration, capability parity, and generated Windows-plugin tests passed. The full Vitest suite passed 103 files / 478 tests, with 2 platform-specific Windows tests skipped. TypeScript, local build, Python worker tests (23 tests), and `git diff --check` passed. The owner-side Windows OpenCode plugin loading and real SQLite memory persistence through the live bridge remain owner acceptance requirements.
+
+Security status is unchanged. Arbitrary filesystem access, unrestricted shell/Node execution, researcher network execution without a genuine Windows OS boundary, executable skill activation without independently verified containment, and interactive browser/desktop/account control remain blocked or unimplemented.
+
+FreeLLMAPI/OpenCode errors remain sanitized and fail the task or leave it resumable. No gateway key, provider response body, or owner credential is included in logs or this ledger. The sandbox has no owner-side error trace from which to identify the exact provider status, model, quota, or timeout event.
+
+Current source revision is the post-repair working tree on `ryzegpt`; commit, remote CI workflow results, and any replacement Windows package must be recorded after the changes are committed and pushed. The AI has not executed the updater or claimed live Windows acceptance.

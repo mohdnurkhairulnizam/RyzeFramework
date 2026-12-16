@@ -522,6 +522,7 @@ export function registerWorkerRoutes(app: Express) {
       if (!payload.chatId || input.data.chatId !== payload.chatId || !payload.contentHash || input.data.contentHash !== payload.contentHash || !input.data.messageId) return void jsonError(res, 409, "SEND_VALIDATION_FAILED", "Telegram did not confirm the expected recipient and content.");
       if (payload.replyKey && await hasTelegramReplyBeenSent(userId, payload.replyKey)) return void jsonError(res, 409, "DUPLICATE_REPLY", "This Telegram reply was already recorded as sent.");
       await addTelegramLog(userId, { direction: "outgoing", chatId: payload.chatId, messagePreview: input.data.message ?? "Authorized same-chat reply sent.", status: `sent:${payload.replyKey ?? commandId}` });
+      if (payload.taskId) await updateTask(userId, payload.taskId, { status: "COMPLETED", summary: "Reply delivered to the originating private chat.", completedSteps: 1, completedAt: new Date() });
       if (payload.timerId && payload.timerTaskId && payload.timerIdempotencyKey && input.data.messageId && input.data.contentHash) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 1500);
@@ -553,9 +554,9 @@ export function registerWorkerRoutes(app: Express) {
     }
 
     if ((command.command === "send_message" || command.command === "send_file") && input.data.status === "failed") {
-      const payload = command.payload ? JSON.parse(command.payload) as { taskId?: string; originalName?: string; fileId?: string } : {};
+      const payload = command.payload ? JSON.parse(command.payload) as { taskId?: string; originalName?: string; fileId?: string; chatId?: string; sourceMessageId?: string; replyKey?: string } : {};
       const detail = command.command === "send_file" ? "Telegram file delivery failed." : "Authorized Telegram reply failed.";
-      await addTelegramLog(userId, { direction: "system", messagePreview: `${detail} ${input.data.message || "Worker reported a failure."}`, status: "send-failed" });
+      await addTelegramLog(userId, { direction: "system", chatId: payload.chatId, messagePreview: `${detail} ${input.data.message || "Worker reported a failure."}`.slice(0, 500), status: `send-failed:${payload.taskId ?? "unbound"}:${payload.sourceMessageId ?? "unknown"}:${payload.replyKey ?? commandId}` });
       if (payload.taskId) await updateTask(userId, payload.taskId, { status: "FAILED", summary: detail, completedAt: new Date() });
     }
 

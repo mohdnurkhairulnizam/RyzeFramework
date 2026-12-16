@@ -152,6 +152,10 @@ function containsToolPart(message: OpenCodeMessage) {
   return content.some((part) => typeof part.type === "string" && /^(tool|tool[-_]call|tool[-_]use|tool[-_]result)$/i.test(part.type));
 }
 
+function isToolMessage(message: OpenCodeMessage) {
+  return typeof message.type === "string" && /^(tool|tool[-_]call|tool[-_]use|tool[-_]result)$/i.test(message.type);
+}
+
 function boundedKeys(value: unknown): string[] {
   if (!value || typeof value !== "object" || Array.isArray(value)) return [];
   return Object.keys(value as Record<string, unknown>).sort().slice(0, 40);
@@ -160,7 +164,8 @@ function boundedKeys(value: unknown): string[] {
 function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[] {
   const evidence: OpenCodeToolEvidence[] = [];
   for (const message of messages) {
-    for (const rawPart of message.content ?? message.parts ?? []) {
+    const parts = message.content ?? message.parts ?? (isToolMessage(message) ? [message as unknown as Record<string, unknown>] : []);
+    for (const rawPart of parts) {
       const part = rawPart as Record<string, unknown>;
       const type = typeof part.type === "string" ? part.type.toLowerCase() : "";
       if (!/^(tool|tool[-_]call|tool[-_]use|tool[-_]result)$/.test(type)) continue;
@@ -171,6 +176,7 @@ function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[
       const payload = part.output ?? part.result ?? part.value ?? state?.output ?? state?.result;
       const input = part.input ?? part.arguments ?? state?.input;
       const isResult = type === "tool-result" || type === "tool_result" || /result/.test(type) || Boolean(part.output || part.result || part.value || state?.output || state?.result || status === "completed" || status === "error" || status === "failed");
+      const hasStructuredPayload = payload !== undefined && payload !== null;
       evidence.push({
         callId: callId?.slice(0, 120) ?? null,
         name: name?.slice(0, 80) ?? null,
@@ -178,7 +184,7 @@ function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[
         status: status?.slice(0, 40) ?? null,
         inputKeys: boundedKeys(input),
         resultKeys: boundedKeys(payload),
-        verifiedResult: isResult && status !== "error" && status !== "failed" && status !== "rejected",
+        verifiedResult: isResult && hasStructuredPayload && status !== "error" && status !== "failed" && status !== "rejected",
       });
     }
   }
@@ -217,7 +223,9 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
     await new Promise((resolve) => setTimeout(resolve, 900));
     let result: OpenCodeApiResponse;
     try {
-      result = await openCodeRequest(`/api/session/${encodedId}/message?limit=20&order=desc&type=assistant`, {}, 8_000) as OpenCodeApiResponse;
+      // Tool calls/results may be returned as separate entries. Filtering to
+      // assistant messages here discards the evidence needed for verification.
+      result = await openCodeRequest(`/api/session/${encodedId}/message?limit=40&order=desc`, {}, 8_000) as OpenCodeApiResponse;
       transientPollFailures = 0;
     } catch (error) {
       if (!(error instanceof OpenCodeError) || !error.retryable || transientPollFailures >= 4) throw error;
@@ -232,6 +240,11 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
       typeof message.time?.created === "number" &&
       message.time.created >= startedAt - 2_000
     );
+    const recentMessages = messages.filter((message) =>
+      (typeof message.time?.created === "number" && message.time.created >= startedAt - 2_000)
+      || containsToolPart(message)
+      || isToolMessage(message)
+    );
     const latest = candidates.find((message) => message.error || message.outcome === "failed" || message.finish || typeof message.time?.completed === "number") ?? candidates[0];
     if (!latest) continue;
     if (latest.error || latest.finish === "error" || latest.outcome === "failed") {
@@ -239,7 +252,7 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
     }
     if (typeof latest.time?.completed === "number" || latest.finish) {
       const answer = extractText(latest);
-      if (answer) return { text: answer.slice(0, 10_000), toolEvidence: collectToolEvidence(candidates) };
+      if (answer) return { text: answer.slice(0, 10_000), toolEvidence: collectToolEvidence(recentMessages) };
       // A bounded Ryze tool call is an intermediate assistant message. OpenCode
       // may mark it complete before the model receives the tool result and emits
       // the user-visible answer. Keep polling instead of reporting a false
@@ -255,7 +268,7 @@ export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
   return (await sendOpenCodePromptDetailed(sessionId, prompt)).text;
 }
 
-// The chat adapter remains text-only. This explicit export is the integration seam for
-// future bounded tool-call handling; the facade itself only permits synthetic execution.
+// Structured evidence is returned for the authenticated live bridge to verify;
+// authorization and execution remain in the bridge and live registry.
 export { executeSyntheticOpenCodeToolRequest } from "./openCodeToolIntegration";
 export type { OpenCodeToolRequest } from "./openCodeToolIntegration";
