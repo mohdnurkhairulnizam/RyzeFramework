@@ -172,7 +172,7 @@ function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[
       const state = part.state && typeof part.state === "object" && !Array.isArray(part.state) ? part.state as Record<string, unknown> : undefined;
       const name = typeof part.name === "string" ? part.name : typeof part.tool === "string" ? part.tool : typeof state?.tool === "string" ? state.tool : null;
       const status = typeof part.status === "string" ? part.status : typeof state?.status === "string" ? state.status : null;
-      const callId = typeof part.callID === "string" ? part.callID : typeof part.callId === "string" ? part.callId : typeof state?.callID === "string" ? state.callID : null;
+      const callId = typeof part.callID === "string" ? part.callID : typeof part.callId === "string" ? part.callId : typeof part.id === "string" && type !== "tool-result" && type !== "tool_result" ? part.id : typeof state?.callID === "string" ? state.callID : typeof state?.callId === "string" ? state.callId : null;
       const payload = part.output ?? part.result ?? part.value ?? state?.output ?? state?.result;
       const input = part.input ?? part.arguments ?? state?.input;
       const isResult = type === "tool-result" || type === "tool_result" || /result/.test(type) || Boolean(part.output || part.result || part.value || state?.output || state?.result || status === "completed" || status === "error" || status === "failed");

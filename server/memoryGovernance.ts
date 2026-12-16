@@ -1,3 +1,4 @@
+import { assertNonSecretContent } from "./nonSecretContent";
 import { sqliteMemoryProvider } from "./sqliteMemoryProvider";
 import type { MemoryEntry, MemoryProvider, MemoryCategory, MemoryType, MemorySensitivity, StoreMemoryInput } from "./memoryProvider";
 
@@ -92,6 +93,7 @@ export async function reviewMemory(input: StoreMemoryInput, provider: MemoryProv
 }
 
 export async function createReviewedMemory(input: StoreMemoryInput & { ownerConfirmed: boolean; expectedReview?: MemoryReviewSnapshot }, provider: MemoryProvider = sqliteMemoryProvider) {
+  assertNonSecretContent(input.content, ...(input.tags ?? []));
   const review = await reviewMemory(input, provider);
   if (input.expectedReview && JSON.stringify(toMemoryReviewSnapshot(review)) !== JSON.stringify(input.expectedReview)) {
     const error = new Error("Memory changed after review. Review the updated duplicate or conflict results before saving.");

@@ -1,3 +1,4 @@
+import { assertNonSecretContent } from "./nonSecretContent";
 import { z } from "zod";
 import { listFiles, saveFileMetadata, searchMemory } from "./db";
 import { createReviewedMemory } from "./memoryGovernance";
@@ -200,6 +201,7 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     execute: async (rawInput, context) => {
       if (!context) throw new Error("Owner context is required.");
       const input = writeMemoryInput.parse(rawInput);
+      assertNonSecretContent(input.content, ...(input.tags ?? []));
       const result = await createReviewedMemory({
         ownerId: context.ownerId,
         category: input.category,
