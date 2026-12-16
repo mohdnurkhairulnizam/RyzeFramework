@@ -18,12 +18,12 @@ function digest(value: string) {
  * diagnostic report, quotation, or document is not correction intent.
  */
 const EXPLICIT_CORRECTION_LEADS = [
-  /^\s*(?:no[,.]?\s+)?(?:my|the|your|that|this|previous)\s+(?:answer|response|diagnosis|analysis|plan|result)\s+(?:was|is)\s+(?:wrong|incorrect|not right)\b/i,
+  /^\s*(?:no[,.]?\s+)?(?:(?:my|the|your|that|this)\s+(?:previous\s+)?|previous\s+)(?:answer|response|diagnosis|analysis|plan|result)\s+(?:was|is)\s+(?:wrong|incorrect|not right)\b/i,
   /^\s*(?:you|ryze)\s+(?:misunderstood|got it wrong|made a mistake|are wrong)\b/i,
   /^\s*no[,.]?\s+(?:i\s+(?:was|meant|asked)|what\s+i\s+meant|the\s+request\s+was)\b/i,
   /^\s*(?:you|ryze)\s+(?:answered|responded to)\s+(?:a\s+)?different\s+(?:question|request)\b/i,
   /^\s*that\s+(?:does not|doesn't) answer what i asked\b/i,
-  /^\s*correction\s*:\s*(?:(?:your|the previous|that|this)\s+(?:answer|response|diagnosis|analysis|plan|result)\b|(?:you|ryze)\b)/i,
+  /^\s*correction\s*:\s*(?:(?:(?:your|the|that|this)\s+(?:previous\s+)?)(?:answer|response|diagnosis|analysis|plan|result)\b|(?:you|ryze)\b)/i,
   /^\s*(?:this is|i have)\s+(?:a\s+)?correction\s+(?:to|for)\s+(?:your|the previous)\s+(?:answer|response|diagnosis|analysis|plan|result)\b/i,
   /^\s*i\s+(?:want|need)\s+to correct\s+(?:your|the previous)\s+(?:answer|response|diagnosis|analysis|plan|result)\b/i,
   /^\s*please correct\s+(?:your|the previous)\s+(?:answer|response|diagnosis|analysis|plan|result)\b/i,
