@@ -6,16 +6,16 @@ import { getAccountOperation } from "./governedAccountOperationCatalog";
 import { assertAccountTestSeam, type AccountFetch } from "./governedAccountHttp";
 import { GitHubAccountAdapter } from "./governedGitHubAccountAdapter";
 import { GoogleAccountAdapter } from "./governedGoogleAccountAdapter";
-import { SmtpAccountAdapter } from "./governedSmtpAccountAdapter";
+import { SmtpAccountAdapter, type AccountSmtpTransportFactory } from "./governedSmtpAccountAdapter";
 
 export class AccountAdapterRegistry {
   readonly github: GitHubAccountAdapter; readonly google: GoogleAccountAdapter; readonly smtp: SmtpAccountAdapter;
-  constructor(readonly vault: AccountCredentialVault, readonly sqlite: Database.Database, config: { fetchImpl?: AccountFetch; testBaseUrl?: string; smtpTlsOptions?: ConnectionOptions } = {}) {
-    assertAccountTestSeam(Boolean(config.fetchImpl || config.testBaseUrl || config.smtpTlsOptions));
+  constructor(readonly vault: AccountCredentialVault, readonly sqlite: Database.Database, config: { fetchImpl?: AccountFetch; testBaseUrl?: string; smtpTlsOptions?: ConnectionOptions; smtpTestPort?: number; smtpTransportFactory?: AccountSmtpTransportFactory } = {}) {
+    assertAccountTestSeam(Boolean(config.fetchImpl || config.testBaseUrl || config.smtpTlsOptions || config.smtpTestPort || config.smtpTransportFactory));
     if (config.testBaseUrl && !config.fetchImpl) throw new AccountServiceError("test_seam_denied");
     this.github = new GitHubAccountAdapter(vault, { fetchImpl: config.fetchImpl, testBaseUrl: config.testBaseUrl });
     this.google = new GoogleAccountAdapter(vault, sqlite, { fetchImpl: config.fetchImpl, testBaseUrl: config.testBaseUrl });
-    this.smtp = new SmtpAccountAdapter(vault, sqlite, config.smtpTlsOptions);
+    this.smtp = new SmtpAccountAdapter(vault, sqlite, config.smtpTlsOptions, config.smtpTestPort, config.smtpTransportFactory);
   }
   selectAccount(ownerId: number, provider: AccountProvider, accountId?: string): AccountCredentialMetadata {
     accountProviderSchema.parse(provider);

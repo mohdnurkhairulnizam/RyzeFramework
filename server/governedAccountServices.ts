@@ -4,17 +4,20 @@ import { z } from "zod";
 import { AccountCredentialVault, ensureCredentialVaultSchema, importCredentialFromLocalFile, type AccountTokenKind } from "./governedCredentialVault";
 import { AccountActionStore, ensureAccountActionsSchema, type VerifyAccountApproval } from "./governedAccountActions";
 import { AccountAdapterRegistry } from "./governedAccountAdapters";
+import type { AccountSmtpTransportFactory } from "./governedSmtpAccountAdapter";
 import type { AccountFetch } from "./governedAccountHttp";
 import { ACCOUNT_PROVIDERS, accountProviderSchema, type AccountProvider } from "./governedAccountTypes";
 import type { OpenCodeToolDefinition, OpenCodeToolRegistry } from "./openCodeToolPolicy";
 import type { CapabilityEntry } from "./capabilityInventory";
+import { AccountOAuthManager, describeOAuthCapabilities, loadOAuthClientRegistrationsFromEnv, type OAuthClientRegistration } from "./governedAccountOAuth";
 
-export type AccountServices = { sqlite: Database.Database; dataRoot: string; vault: AccountCredentialVault; adapters: AccountAdapterRegistry; actions: AccountActionStore };
-export function createAccountServices(input: { sqlite: Database.Database; dataRoot?: string; verifyApproval: VerifyAccountApproval; fetchImpl?: AccountFetch; testBaseUrl?: string; smtpTlsOptions?: ConnectionOptions }): AccountServices {
+export type AccountServices = { sqlite: Database.Database; dataRoot: string; vault: AccountCredentialVault; adapters: AccountAdapterRegistry; actions: AccountActionStore; oauth: AccountOAuthManager };
+export function createAccountServices(input: { sqlite: Database.Database; dataRoot?: string; verifyApproval: VerifyAccountApproval; fetchImpl?: AccountFetch; testBaseUrl?: string; smtpTlsOptions?: ConnectionOptions; smtpTestPort?: number; smtpTransportFactory?: AccountSmtpTransportFactory; oauthRegistrations?: Partial<Record<"github" | "google", OAuthClientRegistration>> }): AccountServices {
   ensureCredentialVaultSchema(input.sqlite); ensureAccountActionsSchema(input.sqlite);
   const vault = new AccountCredentialVault(input.sqlite, input.dataRoot);
   const adapters = new AccountAdapterRegistry(vault, input.sqlite, input);
-  return { sqlite: input.sqlite, dataRoot: vault.dataRoot, vault, adapters, actions: new AccountActionStore(input.sqlite, vault, adapters, input.verifyApproval) };
+  const oauth = new AccountOAuthManager(vault, input.sqlite, { registrations: input.oauthRegistrations ?? loadOAuthClientRegistrationsFromEnv(), fetchImpl: input.fetchImpl, testBaseUrl: input.testBaseUrl });
+  return { sqlite: input.sqlite, dataRoot: vault.dataRoot, vault, adapters, oauth, actions: new AccountActionStore(input.sqlite, vault, adapters, input.verifyApproval) };
 }
 let defaultServicesPromise: Promise<AccountServices> | undefined;
 export function defaultAccountServices(): Promise<AccountServices> {
@@ -59,7 +62,10 @@ export function createAccountTools(services?: AccountServices): OpenCodeToolDefi
     inputSchema: { type: "object", properties: { provider: { type: "string", enum: [...ACCOUNT_PROVIDERS] }, verify: { type: "boolean" } }, additionalProperties: false },
     validateInput: value => statusInput.parse(value),
     execute: async (rawInput, context) => { if (!context) throw new Error("Owner context is required."); const input = statusInput.parse(rawInput); const runtime = await resolve();
-      for (const provider of input.provider ? [input.provider] : [...ACCOUNT_PROVIDERS]) if (input.verify && runtime.vault.list(context.ownerId, provider).some(account => account.hasCredential && account.status !== "revoked")) await runtime.adapters.verifyAccount(context.ownerId, provider).catch(() => {});
+      for (const provider of input.provider ? [input.provider] : [...ACCOUNT_PROVIDERS]) {
+        if (input.verify && runtime.vault.list(context.ownerId, provider).some(account => account.hasCredential && account.status !== "revoked")) await runtime.adapters.verifyAccount(context.ownerId, provider).catch(() => {});
+        runtime.vault.recordAudit({ ownerId: context.ownerId, provider, action: "account_status", outcome: "succeeded" });
+      }
       return { providers: (input.provider ? [input.provider] : [...ACCOUNT_PROVIDERS]).map(provider => accountStatus(runtime, context.ownerId, provider)) };
     }, validateResult: value => statusResult.parse(value),
   });
@@ -97,10 +103,11 @@ export function createAccountTools(services?: AccountServices): OpenCodeToolDefi
   });
   return tools;
 }
-export function registerAccountTools(registry: OpenCodeToolRegistry, services?: AccountServices): void { for (const tool of createAccountTools(services)) registry.register(tool); }
+export function registerGovernedAccountTools(registry: OpenCodeToolRegistry, services?: AccountServices): void { for (const tool of createAccountTools(services)) registry.register(tool); }
+export const registerAccountTools = registerGovernedAccountTools;
 
-export async function describeAccountCapabilities(ownerId?: number, services?: AccountServices): Promise<CapabilityEntry[]> {
-  const entries: CapabilityEntry[] = [{ id: "accounts.vault", label: "Encrypted authorized-account vault", category: "accounts", description: "AES-256-GCM credential vault with owner scope, protected installation key, rotation, revocation and append-only secret-free audit.", states: ["present_in_source", "installed", "registered", "tested", "configured"], disposition: "available_now", requiresOwnerAction: false, detail: "Synthetic Linux tests cover encryption, rotation, revocation, local-file checks and no plaintext in SQLite file bytes. Windows key ACL is best effort, not an owner-side OS acceptance claim." }];
+export async function describeGovernedAccountCapabilities(ownerId?: number, services?: AccountServices): Promise<CapabilityEntry[]> {
+  const entries: CapabilityEntry[] = [{ id: "accounts.vault", label: "Encrypted authorized-account vault", category: "accounts", description: "AES-256-GCM credential vault with owner scope, protected installation key, rotation, revocation and append-only secret-free audit.", states: ["present_in_source", "installed", "tested", "needs_setup"], disposition: "available_after_setup", requiresOwnerAction: true, detail: "Synthetic Linux tests cover encryption, rotation, revocation, local-file checks and no plaintext in SQLite file bytes. Windows key ACL is best effort, not an owner-side OS acceptance claim." }];
   for (const provider of ACCOUNT_PROVIDERS) {
     const label = provider === "smtp" ? "Authorized SMTP email" : `${provider === "github" ? "GitHub" : "Google"} official API account`;
     if (ownerId === undefined) { entries.push({ id: `accounts.${provider}`, label, category: "accounts", description: "Least-privilege official-API account adapter with bounded reads and explicitly prepared/approved writes.", states: ["present_in_source", "installed", "registered", "needs_setup"], disposition: "available_after_setup", requiresOwnerAction: true, detail: "Owner must connect and verify an authorized account locally. Adapter/test presence alone does not enable account access." }); continue; }
@@ -109,5 +116,6 @@ export async function describeAccountCapabilities(ownerId?: number, services?: A
       entries.push({ id: `accounts.${provider}`, label, category: "accounts", description: "Owner-bound official API reads and digest-bound explicitly approved writes; credentials never enter tool results or chat.", states: ["present_in_source", "installed", "registered", "tested", ...(ready.length ? ["configured", "authorized", "connected"] as CapabilityEntry["states"] : ["needs_setup"] as CapabilityEntry["states"]), ...(accounts.some(account => account.status === "needs_reauth" || account.status === "expired") ? ["degraded"] as CapabilityEntry["states"] : [])], disposition: ready.length ? "available_now" : "available_after_setup", requiresOwnerAction: !ready.length, detail: ready.length ? `${ready.length} credential(s) present and verified at the recorded provider identity/auth check; no live health refresh is implied. ${provider === "github" ? "Fine-grained granted repository permissions cannot be enumerated officially; fine-grained writes remain disabled." : provider === "smtp" ? "Owner-configured public SMTP TLS endpoint and exact recipient allowlist are required." : "Refresh token is encrypted; access tokens remain in memory only."}` : "No currently present and verified credential for this owner; configure a protected local credential file and identity verification." });
     } catch { entries.push({ id: `accounts.${provider}`, label, category: "accounts", description: "Owner-bound official API account adapter.", states: ["registered", "needs_setup", "degraded"], disposition: "available_after_setup", requiresOwnerAction: true, detail: "Account inventory/vault initialization failed safely; no credential details are exposed." }); }
   }
-  return entries;
+  return [...entries, ...describeOAuthCapabilities(), { id: "accounts.revocation.provider", label: "Official provider grant revocation", category: "accounts", description: "Owner-local revocation uses GitHub's application-token endpoint or Google's official revoke endpoint, then wipes the local vault.", states: ["present_in_source", "installed", "tested", "needs_setup"], disposition: "available_after_setup", requiresOwnerAction: true, detail: "OAuth accounts need their registered client credentials; GitHub PATs must be revoked in GitHub settings. Network failures never preserve the local secret: the vault is wiped and the outcome is audited without token values." }];
 }
+export const describeAccountCapabilities = describeGovernedAccountCapabilities;

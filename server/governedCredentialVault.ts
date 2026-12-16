@@ -103,8 +103,20 @@ export class AccountCredentialVault {
     ensureCredentialVaultSchema(sqlite);
     this.keyDirectory = path.join(path.resolve(dataRoot), "keys");
   }
+  private configuredKey(): Buffer | undefined {
+    const value = process.env.RYZE_ACCOUNT_VAULT_KEY;
+    if (!value) return;
+    if (Buffer.byteLength(value, "utf8") === 32) return Buffer.from(value, "utf8");
+    if (value.length === 44 && /^[A-Za-z0-9+/]{43}=$/.test(value)) {
+      const decoded = Buffer.from(value, "base64");
+      if (decoded.length === 32 && decoded.toString("base64") === value) return decoded;
+    }
+    throw new AccountServiceError("unsafe_key_permissions", "The local account vault key must contain exactly 32 bytes, as UTF-8 or canonical base64.");
+  }
   private async getKey(version: number): Promise<Buffer> {
     if (!Number.isInteger(version) || version < 1 || version > 1_000_000) throw new AccountServiceError("key_missing");
+    const configured = version === 1 ? this.configuredKey() : undefined;
+    if (configured) return configured;
     const keyFile = version === 1 ? path.join(this.keyDirectory, "account-vault.key") : path.join(this.keyDirectory, `account-vault.key.v${version}`);
     const cached = activeKeys.get(keyFile)?.get(version);
     if (cached) return Buffer.from(cached);
@@ -115,6 +127,7 @@ export class AccountCredentialVault {
     } catch (error) { throw error instanceof AccountServiceError ? error : new AccountServiceError("key_missing"); }
   }
   private async ensureKey(): Promise<Buffer> {
+    const configured = this.configuredKey(); if (configured) return configured;
     await secureDirectory(path.resolve(this.dataRoot)); await secureDirectory(this.keyDirectory);
     const file = path.join(this.keyDirectory, "account-vault.key");
     try {
@@ -136,6 +149,14 @@ export class AccountCredentialVault {
   private encrypt(secret: string, key: Buffer) { const iv = randomBytes(12); const cipher = createCipheriv("aes-256-gcm", key, iv); const ciphertext = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]); return { ciphertext, iv, authTag: cipher.getAuthTag() }; }
   private audit(ownerId: number, provider: string, accountId: string, action: string, outcome: string, reasonClass: string | null = null, actionId: string | null = null) {
     this.sqlite.prepare("INSERT INTO ryze_account_audit_log (id,ownerId,provider,accountId,action,actionId,outcome,reasonClass,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?)").run(`audit_${randomBytes(16).toString("hex")}`, ownerId, provider, mask(accountId), action, actionId, outcome, reasonClass, Date.now(), Date.now());
+  }
+  recordAudit(input: { ownerId: number; provider: AccountProvider | "vault"; accountId?: string; action: string; outcome: "pending" | "succeeded" | "failed"; reasonClass?: string; actionId?: string | null }): void {
+    accountOwnerSchema.parse(input.ownerId);
+    if (input.provider !== "vault") accountProviderSchema.parse(input.provider);
+    if (input.accountId) accountIdSchema.parse(input.accountId);
+    if (!/^[a-z][a-z0-9_]{0,79}$/.test(input.action)) throw new AccountServiceError("invalid_audit_action");
+    if (!["pending", "succeeded", "failed"].includes(input.outcome)) throw new AccountServiceError("invalid_audit_outcome");
+    this.audit(input.ownerId, input.provider, input.accountId ?? "***account", input.action, input.outcome, (input.reasonClass ?? "").replace(/[^a-z0-9_]/g, "").slice(0, 100) || null, input.actionId ?? null);
   }
   async put(input: PutCredentialInput): Promise<AccountCredentialMetadata> {
     accountOwnerSchema.parse(input.ownerId); accountProviderSchema.parse(input.provider); accountIdSchema.parse(input.accountId);
@@ -213,6 +234,7 @@ export class AccountCredentialVault {
     this.audit(input.ownerId, input.provider, input.accountId, "credential_status", input.status === "needs_reauth" ? "failed" : "succeeded", input.status);
   }
   async rotateKey(ownerId: number): Promise<{ rotated: number; keyVersion: number }> {
+    if (this.configuredKey()) throw new AccountServiceError("env_key_rotation_unsupported", "Rotate the environment-provided vault key through the owner-local secret manager; this API does not copy it into plaintext key files.");
     accountOwnerSchema.parse(ownerId); const lockKey = path.resolve(this.dataRoot);
     const previous = rotationLocks.get(lockKey) ?? Promise.resolve();
     const task = previous.catch(() => {}).then(async () => {
@@ -227,7 +249,7 @@ export class AccountCredentialVault {
       await writeNewProtected(staged, key); await rename(staged, nextFile); await secureFile(nextFile);
       let cache = activeKeys.get(nextFile); if (!cache) { cache = new Map(); activeKeys.set(nextFile, cache); } cache.set(nextVersion, Buffer.from(key));
       const oldActive = await readFile(activeFile);
-      const oldFile = path.join(this.keyDirectory, "account-vault.key.v1");
+      const oldFile = path.join(this.keyDirectory, `account-vault.key.v${nextVersion - 1}`);
       await writeProtectedReplacement(oldFile, oldActive); await secureFile(oldFile);
       const replacement = `${activeFile}.${randomBytes(8).toString("hex")}.new`;
       await writeNewProtected(replacement, key);

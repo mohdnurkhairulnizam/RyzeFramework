@@ -6,7 +6,8 @@ export function assertAccountTestSeam(injected: boolean): void {
 }
 export function accountHttpsUrl(baseUrl: string, allowedOrigins: readonly string[], relativePath: string): URL {
   const base = new URL(baseUrl);
-  if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash || !allowedOrigins.includes(base.origin) || !relativePath.startsWith("/") || relativePath.includes("//") || relativePath.includes("\\") || /[\u0000\r\n]/.test(relativePath)) throw new AccountServiceError("origin_denied", "The provider origin is not allowlisted.");
+  const testLoopback = process.env.VITEST === "true" && base.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(base.hostname);
+  if ((!testLoopback && base.protocol !== "https:") || base.username || base.password || base.search || base.hash || !allowedOrigins.includes(base.origin) || !relativePath.startsWith("/") || relativePath.includes("//") || relativePath.includes("\\") || /[\u0000\r\n]/.test(relativePath)) throw new AccountServiceError("origin_denied", "The provider origin is not allowlisted.");
   const url = new URL(relativePath.slice(1), `${base.origin}/`);
   if (url.origin !== base.origin || url.username || url.password || url.hash) throw new AccountServiceError("origin_denied", "The provider URL escaped its allowlisted origin.");
   return url;
@@ -34,10 +35,13 @@ export async function accountJsonRequest<T>(input: {
   url: URL; method?: "GET" | "POST" | "PATCH"; token?: string; tokenScheme?: "Bearer" | "token";
   body?: URLSearchParams | Record<string, unknown>; signal?: AbortSignal; fetchImpl?: AccountFetch;
   timeoutMs?: number; maxResponseBytes?: number; provider: string; allowAnonymous?: boolean;
+  basicAuth?: string;
 }): Promise<{ value: T; headers: Headers }> {
   assertAccountTestSeam(Boolean(input.fetchImpl));
-  if (input.url.protocol !== "https:" || input.url.username || input.url.password || input.url.hash) throw new AccountServiceError("origin_denied");
-  if (!input.token && !input.allowAnonymous) throw new AccountServiceError("credential_unavailable");
+  const testLoopback = process.env.VITEST === "true" && input.url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(input.url.hostname);
+  if ((!testLoopback && input.url.protocol !== "https:") || input.url.username || input.url.password || input.url.hash) throw new AccountServiceError("origin_denied");
+  if (input.token && input.basicAuth) throw new AccountServiceError("credential_unavailable");
+  if (!input.token && !input.basicAuth && !input.allowAnonymous) throw new AccountServiceError("credential_unavailable");
   const timeout = Math.min(Math.max(input.timeoutMs ?? 8_000, 250), 15_000);
   const maxBytes = Math.min(Math.max(input.maxResponseBytes ?? 128 * 1024, 1024), 512 * 1024);
   const controller = new AbortController(); let timedOut = false;
@@ -45,6 +49,7 @@ export async function accountJsonRequest<T>(input: {
   const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal;
   const headers: Record<string, string> = { Accept: "application/json", "User-Agent": "Ryze-Governed-Accounts/1" };
   if (input.token) headers.Authorization = `${input.tokenScheme ?? "Bearer"} ${input.token}`;
+  if (input.basicAuth) headers.Authorization = `Basic ${Buffer.from(input.basicAuth, "utf8").toString("base64")}`;
   let body: string | undefined;
   if (input.body instanceof URLSearchParams) { headers["Content-Type"] = "application/x-www-form-urlencoded"; body = input.body.toString(); }
   else if (input.body) { headers["Content-Type"] = "application/json"; body = JSON.stringify(input.body); }

@@ -10,6 +10,7 @@ const repository = z.string().regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,10
 const pagination = { page: z.number().int().min(1).max(100).default(1), perPage: z.number().int().min(1).max(100).default(20) };
 const number = z.number().int().min(1).max(1_000_000_000);
 const repositoryRead = z.object({ owner: repository, ...pagination }).strict();
+const repositoryList = z.object({ visibility: z.enum(["public", "private", "all"]).default("public"), ...pagination }).strict();
 const itemRead = z.object({ owner: repository, number, maxChars: z.number().int().min(200).max(16_000).default(8_000) }).strict();
 const issueCreate = z.object({ owner: repository, title: z.string().trim().min(1).max(200).refine(value => !/[\u0000-\u001f\u007f]/.test(value)), body: z.string().max(16_000).default(""), labels: z.array(z.string().regex(/^[A-Za-z0-9_. -]{1,64}$/)).max(10).default([]) }).strict();
 const issueComment = z.object({ owner: repository, number, body: z.string().trim().min(1).max(16_000).refine(value => !/[\u0000\r\u0008\u000b\u000c\u001a\u007f]/.test(value)) }).strict();
@@ -25,13 +26,13 @@ function define(provider: AccountProvider, name: string, readOnly: boolean, requ
 }
 export const ACCOUNT_OPERATION_CATALOG: Record<AccountProvider, AccountOperationDefinition[]> = {
   github: [
-    define("github", "repository.list", true, [], repositoryRead.extend({ visibility: z.enum(["public", "private", "all"]).default("public") })),
+    define("github", "repository.list", true, [], repositoryList),
     define("github", "repository.issue.list", true, [], repositoryRead),
     define("github", "repository.pull.list", true, [], repositoryRead),
     define("github", "repository.issue.get", true, [], itemRead),
     define("github", "repository.pull.get", true, [], itemRead),
     define("github", "repository.file.get", true, [], z.object({ owner: repository, path: z.string().trim().min(1).max(500).refine(value => !value.startsWith("/") && !value.split("/").includes("..") && !/[\u0000\r\n\\?#]/.test(value)), ref: z.string().regex(/^[A-Za-z0-9_./-]{1,200}$/).default("HEAD") }).strict()),
-    define("github", "repository.issue.search", true, [], z.object({ query: z.string().trim().min(2).max(160), ...pagination }).strict()),
+    define("github", "repository.issue.search", true, [], z.object({ owner: repository.optional(), query: z.string().trim().min(2).max(160), ...pagination }).strict()),
     define("github", "notification.list", true, ["notifications"], z.object({ all: z.boolean().default(false), ...pagination }).strict()),
     define("github", "repository.issue.create", false, ["repo"], issueCreate),
     define("github", "repository.issue.comment.create", false, ["repo"], issueComment),

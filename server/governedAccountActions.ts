@@ -55,6 +55,10 @@ export class AccountActionStore {
   }
   prepare(input: { ownerId: number; provider: AccountProvider; accountId?: string; operation: string; parameters: Record<string, unknown>; ttlMs?: number }): PreparedAccountAction {
     accountOwnerSchema.parse(input.ownerId); accountProviderSchema.parse(input.provider);
+    try { return this.prepareValidated(input); }
+    catch (error) { this.vault.recordAudit({ ownerId: input.ownerId, provider: input.provider, action: "action_prepare", outcome: "failed", reasonClass: accountErrorClass(error) }); throw error; }
+  }
+  private prepareValidated(input: { ownerId: number; provider: AccountProvider; accountId?: string; operation: string; parameters: Record<string, unknown>; ttlMs?: number }): PreparedAccountAction {
     const definition = getAccountOperation(input.provider, input.operation);
     const parameters = parseAccountOperationParameters(input.provider, input.operation, input.parameters);
     if (containsAccountSecret(parameters)) throw new AccountServiceError("secret_in_parameters", "Prepared action parameters cannot contain credentials.");
@@ -97,15 +101,16 @@ export class AccountActionStore {
   async execute(input: { actionId: string; ownerId: number; approvalId: string }): Promise<PreparedAccountAction> {
     accountActionIdSchema.parse(input.actionId); accountOwnerSchema.parse(input.ownerId); accountApprovalIdSchema.parse(input.approvalId);
     const action = this.get(input.ownerId, input.actionId);
-    if (action.readOnly || !action.requiresApproval) throw new AccountServiceError("approval_not_applicable", "Use executeReadOnly for read-only operations.");
+    const reject = (reasonClass: string, code: string, message: string): never => { this.audit(input.ownerId, action.provider, action.accountId, "action_execute_rejected", "failed", input.actionId, reasonClass); throw new AccountServiceError(code, message); };
+    if (action.readOnly || !action.requiresApproval) reject("approval_not_applicable", "approval_not_applicable", "Use executeReadOnly for read-only operations.");
     if (action.expiresAt <= Date.now()) { this.expire({ ownerId: input.ownerId, actionId: action.actionId, action, reasonClass: "approval_expired" }); throw new AccountServiceError("action_expired"); }
-    if (action.status !== "PREPARED" && action.status !== "APPROVED") throw new AccountServiceError("action_not_executable", "Prepared action is not awaiting execution or was already consumed.");
+    if (action.status !== "PREPARED" && action.status !== "APPROVED") reject("already_consumed_or_cancelled", "action_not_executable", "Prepared action is not awaiting execution or was already consumed.");
     // The injected verifier must bind the actual durable owner approval to this action and digest.
     // It is invoked BEFORE consuming the action, and called again for replay attempts; it must not approve its own action.
-    let approved: boolean;
+    let approved = false;
     try { approved = await this.verifyApproval({ ownerId: input.ownerId, actionId: action.actionId, digest: action.digest, approvalId: input.approvalId }); }
-    catch { throw new AccountServiceError("approval_verification_failed", "Owner approval could not be verified; nothing was executed."); }
-    if (!approved) throw new AccountServiceError("approval_denied", "Owner approval is invalid, revoked, expired or not bound to this action digest.");
+    catch { reject("approval_verification_failed", "approval_verification_failed", "Owner approval could not be verified; nothing was executed."); }
+    if (!approved) reject("approval_denied", "approval_denied", "Owner approval is invalid, revoked, expired or not bound to this action digest.");
     const now = Date.now();
     const claimed = this.sqlite.transaction(() => {
       const current = this.get(input.ownerId, input.actionId);
@@ -116,7 +121,7 @@ export class AccountActionStore {
       this.audit(input.ownerId, current.provider, current.accountId, "action_execute_claim", "succeeded", input.actionId);
       return true;
     })();
-    if (!claimed) throw new AccountServiceError("action_not_executable", "Prepared action was already consumed, cancelled or expired; no duplicate external call was made.");
+    if (!claimed) reject("already_consumed_or_expired", "action_not_executable", "Prepared action was already consumed, cancelled or expired; no duplicate external call was made.");
     return this.dispatch(action);
   }
   private async dispatch(action: PreparedAccountAction): Promise<PreparedAccountAction> {
@@ -127,15 +132,15 @@ export class AccountActionStore {
       const serialized = JSON.stringify(result); const digest = accountDigest(result);
       if (Buffer.byteLength(serialized, "utf8") > 64 * 1024) throw new AccountServiceError("result_too_large");
       this.sqlite.transaction(() => {
-        this.sqlite.prepare("UPDATE ryze_account_prepared_actions SET status='EXECUTED',resultJson=?,resultDigest=?,executedAt=?,updatedAt=? WHERE ownerId=? AND actionId=? AND status='EXECUTING'").run(serialized, digest, Date.now(), Date.now(), action.ownerId, action.actionId);
-        this.audit(action.ownerId, action.provider, action.accountId, "action_execute", "succeeded", action.actionId, digest);
+        const changed = this.sqlite.prepare("UPDATE ryze_account_prepared_actions SET status='EXECUTED',resultJson=?,resultDigest=?,executedAt=?,updatedAt=? WHERE ownerId=? AND actionId=? AND status='EXECUTING'").run(serialized, digest, Date.now(), Date.now(), action.ownerId, action.actionId).changes;
+        if (changed) this.audit(action.ownerId, action.provider, action.accountId, "action_execute", "succeeded", action.actionId, digest);
       })();
     } catch (error) {
       const reason = accountErrorClass(error);
       const uncertain = reason === "timeout" || reason === "smtp_network_failed" || reason === "smtp_disconnected" || reason === "network_failed";
       this.sqlite.transaction(() => {
-        this.sqlite.prepare("UPDATE ryze_account_prepared_actions SET status='FAILED',errorClass=?,executedAt=?,updatedAt=? WHERE ownerId=? AND actionId=? AND status='EXECUTING'").run(uncertain ? "uncertain_external_effect" : reason.slice(0, 100), Date.now(), Date.now(), action.ownerId, action.actionId);
-        this.audit(action.ownerId, action.provider, action.accountId, "action_execute", "failed", action.actionId, uncertain ? "uncertain_external_effect" : reason);
+        const changed = this.sqlite.prepare("UPDATE ryze_account_prepared_actions SET status='FAILED',errorClass=?,executedAt=?,updatedAt=? WHERE ownerId=? AND actionId=? AND status='EXECUTING'").run(uncertain ? "uncertain_external_effect" : reason.slice(0, 100), Date.now(), Date.now(), action.ownerId, action.actionId).changes;
+        if (changed) this.audit(action.ownerId, action.provider, action.accountId, "action_execute", "failed", action.actionId, uncertain ? "uncertain_external_effect" : reason);
       })();
     }
     return this.get(action.ownerId, action.actionId);
@@ -158,7 +163,7 @@ export class AccountActionStore {
   cancel(input: { ownerId: number; actionId: string }): PreparedAccountAction {
     accountOwnerSchema.parse(input.ownerId); accountActionIdSchema.parse(input.actionId); const action = this.get(input.ownerId, input.actionId);
     const changed = this.sqlite.transaction(() => { const result = this.sqlite.prepare("UPDATE ryze_account_prepared_actions SET status='CANCELLED',errorClass='owner_cancelled',updatedAt=? WHERE ownerId=? AND actionId=? AND status IN ('PREPARED','APPROVED')").run(Date.now(), input.ownerId, input.actionId); if (result.changes) this.audit(input.ownerId, action.provider, action.accountId, "action_cancel", "succeeded", input.actionId); return result.changes; })();
-    if (!changed && action.status !== "CANCELLED") throw new AccountServiceError("action_not_cancellable");
+    if (!changed && action.status !== "CANCELLED") { this.audit(input.ownerId, action.provider, action.accountId, "action_cancel", "failed", input.actionId, "action_not_cancellable"); throw new AccountServiceError("action_not_cancellable"); }
     return this.get(input.ownerId, input.actionId);
   }
   reconcile(ownerId: number): { interrupted: string[]; expired: string[] } {
