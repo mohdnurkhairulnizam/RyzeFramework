@@ -2,7 +2,7 @@ import express from "express";
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -127,6 +127,7 @@ describe("Telegram file transfer boundary", () => {
   });
 
   it("creates the exact requested temporary text file through OpenCode and queues that task-bound artifact", async () => {
+    let createdLocalPath = "";
     vi.mocked(ryzeRouter.runOpenCodeChat).mockImplementationOnce(async (userId, _sessionId, task, _fileContext, options) => {
       const tool = createOpenCodeLiveToolRegistry().get("ryze_create_text_file");
       expect(tool).toBeDefined();
@@ -144,7 +145,9 @@ describe("Telegram file transfer boundary", () => {
         runtime: "enabled",
         maximumRisk: "L2_CONTROLLED_EXECUTION",
       });
-      expect(tool!.validateResult(value)).toMatchObject({ originalName: "ryze-live-test-002.txt", verified: true });
+      const validated = tool!.validateResult(value) as { localPath: string };
+      createdLocalPath = validated.localPath;
+      expect(validated).toMatchObject({ originalName: "ryze-live-test-002.txt", verified: true });
       return { success: true, summary: "The requested text file was created and verified." };
     });
 
@@ -180,6 +183,10 @@ describe("Telegram file transfer boundary", () => {
     expect(send).toBeTruthy();
     expect(send!.payload).toContain("ryze-live-test-002.txt");
     expect(send!.payload).not.toContain("safe-note.txt");
+
+    await storage.storageDelete(generated!.storageKey);
+    await db.deleteFileMetadataForUser(generated!.id, ownerId);
+    if (createdLocalPath) await rm(path.dirname(createdLocalPath), { recursive: true, force: true });
   });
 
   it("routes Telegram descriptive image requests to the governed proposal path instead of OpenCode", async () => {
