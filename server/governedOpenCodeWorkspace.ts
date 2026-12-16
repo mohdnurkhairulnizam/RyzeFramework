@@ -127,6 +127,16 @@ export function applyResearchSecurityBoundary(root: string) {
   try {
     execFileSync("icacls.exe", [resolved, "/inheritance:r", "/T", "/C"], { stdio: ["ignore", "pipe", "pipe"] });
     execFileSync("icacls.exe", [resolved, "/grant:r", `${userSid}:(OI)(CI)(RX)`, "/deny", `${userSid}:(OI)(CI)(W,D)`, "/T", "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+    const grantExistingFiles = (current: string) => {
+      for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+        const child = path.join(current, entry.name);
+        if (entry.isDirectory()) grantExistingFiles(child);
+        else if (entry.isFile()) {
+          execFileSync("icacls.exe", [child, "/grant:r", `${userSid}:(R)`, "/deny", `${userSid}:(W,D)`, "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+        }
+      }
+    };
+    grantExistingFiles(resolved);
     for (const protectedName of [".env"]) {
       const protectedPath = path.join(resolved, protectedName);
       if (fs.existsSync(protectedPath)) {
