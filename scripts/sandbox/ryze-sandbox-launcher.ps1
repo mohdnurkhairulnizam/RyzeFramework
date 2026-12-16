@@ -339,12 +339,12 @@ try {
   Fail ('Sandbox ACL grants failed: ' + $_.Exception.Message)
 }
 
-$env = @{}
+$envDict = New-Object 'System.Collections.Generic.Dictionary[string,string]'
 if ($request.env -and $request.env.PSObject) {
-  foreach ($prop in $request.env.PSObject.Properties) { $env[[string]$prop.Name] = [string]$prop.Value }
+  foreach ($prop in $request.env.PSObject.Properties) { $envDict[[string]$prop.Name] = [string]$prop.Value }
 }
-if (-not $env.ContainsKey('PATH')) { $env['PATH'] = "$env:SystemRoot\system32;$env:SystemRoot" }
-if (-not $env.ContainsKey('SystemRoot')) { $env['SystemRoot'] = $env:SystemRoot }
+if (-not $envDict.ContainsKey('PATH')) { $envDict['PATH'] = "$env:SystemRoot\system32;$env:SystemRoot" }
+if (-not $envDict.ContainsKey('SystemRoot')) { $envDict['SystemRoot'] = $env:SystemRoot }
 
 $maxProcesses = 0
 if ($request.maxProcesses) { $maxProcesses = [uint32]$request.maxProcesses }
@@ -354,7 +354,7 @@ try {
     $command,
     [string[]]@($request.args | ForEach-Object { [string]$_ }),
     [System.IO.Path]::GetFullPath([string]$request.cwd),
-    $env,
+    $envDict,
     $timeoutMs,
     [System.IO.Path]::GetFullPath([string]$request.stdoutFile),
     [System.IO.Path]::GetFullPath([string]$request.stderrFile),
