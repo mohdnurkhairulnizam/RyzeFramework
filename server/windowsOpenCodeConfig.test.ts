@@ -3,7 +3,6 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -15,7 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 describe("managed Windows OpenCode configuration", () => {
   it("surfaces the fixed Browser Bridge tool and keeps it behind the named permission", async () => {
     const tempRoot = mkdtempSync(
-      path.join(os.tmpdir(), "ryze-opencode-config-")
+      path.join(process.cwd(), "ryze-opencode-config-")
     );
     const installDir = path.join(tempRoot, "install");
     const localAppData = path.join(tempRoot, "local-app-data");
@@ -58,7 +57,7 @@ describe("managed Windows OpenCode configuration", () => {
         "index.mjs"
       );
       const pluginModule = await import(
-        `${pathToFileURL(realpathSync(pluginPath)).href}?test=${Date.now()}`
+        `${pathToFileURL(pluginPath).href}?test=${Date.now()}`
       );
       const tools: Array<{
         name: string;
