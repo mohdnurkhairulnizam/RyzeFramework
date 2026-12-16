@@ -1,15 +1,15 @@
-# RyzeFramework Windows owner live-test guide — `8fbe4ed3bedb13a723c8a1d98117f2e58129e2d6`
+# RyzeFramework Windows owner live-test guide — `5ade3f1b87d0b0fb033a24379b9a6ee01d80b03b`
 
 This package is a source update for an existing RyzeFramework Windows x64 installation. It is not a first-time installer. Do not run it on the HP laptop until a private backup is complete. The AI did not execute the updater on the owner device and has not performed the live Windows/Telegram acceptance below.
 
 ## Package identity
 
-- Application revision: `8fbe4ed3bedb13a723c8a1d98117f2e58129e2d6` (`ryzegpt`)
-- Package: `RyzeFramework-Windows-x64-UpdatePackage-8fbe4ed.zip`
-- SHA-256: `051ab1d85ed69f76059669f063906211e903ac284b16e5e10ab57d220bb27c14`
-- Size: 9,137,050 bytes; contents: 669 files; root updater: `Update-Ryze.cmd`
+- Application revision: `5ade3f1b87d0b0fb033a24379b9a6ee01d80b03b` (`ryzegpt`)
+- Package: `RyzeFramework-Windows-x64-UpdatePackage-5ade3f1.zip`
+- SHA-256: `276243819e3f59cb105698c76a4d39e2fac7ea5bf2e93076bd6836d35dc87e05`
+- Size: 9,149,245 bytes; contents: 672 files; root updater: `Update-Ryze.cmd`
 - Package audit: passed (integrity, required files, forbidden content, Windows names, ASCII/CRLF PowerShell, critical restore manifest hashes, revision marker). No `.env`, SQLite database, WAL/SHM, logs, `data/`, dependency tree, or nested ZIP is included.
-- Hosted Windows CI for this exact revision: installer workflow `49858748578` (success); specialist-security workflow `49858748620` (see the ledger for the final result). These are repository-runner results, not owner-laptop acceptance.
+- Hosted Windows CI for this exact revision: installer workflow `49861491980` (success); specialist-security workflow `49861492045` (success, including the TASK 002 bounded temp-text-file and Telegram delivery regressions and the Python worker tests on windows-2022). These are repository-runner results, not owner-laptop acceptance.
 
 ## What changed for TASK 002
 
@@ -24,7 +24,7 @@ This package is a source update for an existing RyzeFramework Windows x64 instal
 
 1. Stop Ryze, OpenCode, the Telegram worker, timers, and watchdog. Privately back up the full installation and data directory (`.env`, SQLite database plus `-wal`/`-shm`, generated OpenCode config, logs, revision marker). Never delete the only backup.
 2. Verify the ZIP SHA-256 above, extract it to a temporary directory, and run `Update-Ryze.cmd` from the extracted root as the current Windows user.
-3. Confirm `ryze-source-revision.txt` contains exactly `8fbe4ed3bedb13a723c8a1d98117f2e58129e2d6`.
+3. Confirm `ryze-source-revision.txt` contains exactly `5ade3f1b87d0b0fb033a24379b9a6ee01d80b03b`.
 4. Restart Ryze, OpenCode, and the Telegram worker. If an earlier failed attempt already left `%TEMP%\Ryze-Test-002\ryze-live-test-002.txt` with different content, Ryze will refuse to overwrite it (correct, fail-closed). Delete that folder manually before the test.
 5. In the owner private Telegram chat, send the exact TASK 002 prompt (the one used in the live tests). Expected:
    - The task is a new standalone task with action `create_temp_text_file`.
