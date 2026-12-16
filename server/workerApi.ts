@@ -30,6 +30,7 @@ import {
   isTelegramAuthorizationCode,
   listWorkerCommands,
   listTelegramConversationLogs,
+  listFiles,
   queueWorkerCommand,
   resumeOwnerContinuation,
   saveFileMetadata,
@@ -211,6 +212,12 @@ export function requestsGeneratedSummaryFile(text: string) {
   const file = /\b(file|document|attachment)\b/i.test(text);
   const deliveryOrCreation = /\b(send|return|deliver|make|new|separate|create|write|generate|save)\b/i.test(text);
   return summary && file && deliveryOrCreation;
+}
+
+export function requestsNewTextFile(text: string) {
+  const asksToCreate = /\b(?:create|make|generate|write|produce|save)\b/i.test(text);
+  const namesTextFile = /\btext\s+file\b|\.(?:txt|md|csv|json)\b/i.test(text);
+  return asksToCreate && namesTextFile && !requestsGeneratedSummaryFile(text);
 }
 
 export function requestsMemorySummary(text: string) {
@@ -1152,16 +1159,53 @@ export function registerWorkerRoutes(app: Express) {
           ? "Return only a concise Markdown summary of the supplied document. Do not discuss file creation, attachment tools, chat capabilities, or how to save the result. Do not include a code fence or preamble; provide only the summary content."
           : task.prompt;
         const summaryTask = { ...task, prompt: subadmin ? subadminPrompt(subadmin, summaryPrompt) : summaryPrompt };
-        result = await runOpenCodeChat(userId, session.id, summaryTask, fileContext ?? conversationContext, { allowCapabilityAnswer: !subadmin });
+        result = await runOpenCodeChat(userId, session.id, summaryTask, fileContext ?? conversationContext, {
+          allowCapabilityAnswer: !subadmin,
+          telegramOrigin: { chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId },
+        });
       }
     } else if (ENV.localMode && Boolean(ENV.freeLlmApiKey)) {
-      result = await runOpenCodeChat(userId, session.id, { ...task, prompt: subadmin ? subadminPrompt(subadmin, task.prompt) : task.prompt }, undefined, { allowCapabilityAnswer: !subadmin });
+      result = await runOpenCodeChat(userId, session.id, { ...task, prompt: subadmin ? subadminPrompt(subadmin, task.prompt) : task.prompt }, undefined, {
+        allowCapabilityAnswer: !subadmin,
+        telegramOrigin: { chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId },
+      });
     } else if (subadmin) {
       result = { summary: "The local model service is not configured, so I could not answer without invoking owner-only sandbox features.", success: false };
       await updateTask(userId, task.id, { status: "FAILED", summary: result.summary, completedAt: new Date() });
     } else {
       const telegramOrigin = { chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId };
       result = await runSafeDemo(userId, { ...task, action, telegramOrigin });
+    }
+
+    if (requestsNewTextFile(input.data.text) && result.success) {
+      const artifacts = (await listFiles(userId)).filter(file =>
+        file.taskId === task.id &&
+        file.source === "generated" &&
+        file.telegramChatId === input.data.chatId &&
+        file.telegramSenderId === input.data.senderId &&
+        file.generatorLabel === "opencode-local-text-file-v1"
+      );
+      if (artifacts.length !== 1) {
+        const message = artifacts.length === 0
+          ? "I could not verify a newly created text file for this task. No existing upload was substituted."
+          : "More than one generated file was associated with this task, so I stopped rather than send an ambiguous attachment.";
+        await updateTask(userId, task.id, { status: "FAILED", summary: message, completedAt: new Date() });
+        await addTaskLog(userId, task.id, "system", "error", message);
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, task.id, "new-text-file-not-verified");
+        return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false, artifactVerified: false });
+      }
+      const artifact = artifacts[0]!;
+      const delivery = await queueTelegramFile(userId, replyInput, artifact.id, task.id, `Created and verified: ${artifact.originalName}`);
+      if (delivery !== "queued" && delivery !== "existing") {
+        const message = "The text file was created, but Telegram delivery could not be queued. The task is not marked complete.";
+        await updateTask(userId, task.id, { status: "FAILED", summary: message, completedAt: new Date() });
+        await addTaskLog(userId, task.id, "system", "error", message);
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, task.id, "new-text-file-delivery-failed");
+        return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false, artifactVerified: true });
+      }
+      await addTaskLog(userId, task.id, "system", "success", `Task-bound generated artifact ${artifact.originalName} (${artifact.byteSize} bytes) passed read-back verification and was queued for the originating private chat.`);
+      const queued = await queueTextReply(userId, replyInput, `Ryze: Created and verified ${artifact.originalName}; sending the exact generated artifact as an attachment.`, task.id, "new-text-file-created");
+      return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: delivery === "queued", artifactVerified: true });
     }
 
     const summarySource = fileContext ?? conversationContext;
