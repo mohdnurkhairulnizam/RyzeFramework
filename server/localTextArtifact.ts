@@ -39,6 +39,10 @@ export async function createLocalTextArtifact(input: {
   if (!bytes.length || bytes.length > MAX_TEXT_FILE_BYTES) {
     throw new Error("Text file content exceeds the 64 KiB limit.");
   }
+  if (/\\.json$/i.test(input.fileName)) {
+    try { JSON.parse(input.content); }
+    catch { throw new Error("JSON output must contain valid JSON."); }
+  }
 
   const tempRoot = await realpath(input.tempRoot ?? os.tmpdir());
   const outputDirectory = path.resolve(tempRoot, directoryName);
