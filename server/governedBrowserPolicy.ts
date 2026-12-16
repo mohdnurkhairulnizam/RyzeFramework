@@ -42,7 +42,7 @@ export function parseBrowserAllowedOrigins(value: string | undefined): string[] 
   });
 }
 export function isBrowserLoopbackHost(hostname: string): boolean { return ["127.0.0.1", "::1", "[::1]", "localhost"].includes(hostname.toLowerCase()); }
-export type BrowserUrlPolicy = { allowLoopbackForTests?: boolean; allowedOrigins?: readonly string[] };
+export type BrowserUrlPolicy = { allowLoopbackForTests?: boolean; allowedOrigins?: readonly string[]; requireAllowlist?: boolean };
 export function validateBrowserUrl(raw: string, policy: BrowserUrlPolicy = {}): URL {
   if (typeof raw !== "string" || !raw.trim() || raw !== raw.trim() || /[\r\n\0]/.test(raw) || raw.length > 2048) throw new Error("Browser URL is empty or too long.");
   let url: URL;
@@ -59,6 +59,8 @@ export function validateBrowserUrl(raw: string, policy: BrowserUrlPolicy = {}): 
     if (url.port && url.port !== "443") throw new Error("External HTTPS navigation may not use a custom port.");
   }
   const environmentOrigins = process.env.RYZE_BROWSER_ALLOWED_ORIGINS ? parseBrowserAllowedOrigins(process.env.RYZE_BROWSER_ALLOWED_ORIGINS) : undefined;
+  const allowlists = [policy.allowedOrigins, environmentOrigins].filter((origins): origins is readonly string[] => Boolean(origins?.length));
+  if (policy.requireAllowlist !== false && allowlists.length === 0) throw new Error("An owner-authorized browser origin allowlist is required.");
   for (const origins of [policy.allowedOrigins, environmentOrigins]) {
     if (origins && !origins.includes(url.origin)) throw new Error("Browser destination is not in the owner-authorized origin allowlist.");
   }
@@ -72,6 +74,23 @@ export async function assertPublicBrowserDestination(raw: string, policy: Browse
   catch { throw new Error("Browser destination DNS resolution failed; navigation denied."); }
   if (!addresses.length || addresses.length > 32 || addresses.some(item => !isPublicBrowserAddress(item.address))) throw new Error("Browser destination resolves to a private or invalid address; navigation denied.");
   return url;
+}
+/** Free text cannot prove who supplied it. Reject recognizable credential syntax;
+ * owner-private credentials must be entered directly in the visible browser. */
+export function containsBrowserCredentialText(text: string): boolean {
+  return /\b(?:password|passwd|passphrase|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|token|auth|signature|secret|authorization)\s*[:=]\s*[^\s,;]+/i.test(text)
+    || /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/i.test(text)
+    || /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/.test(text);
+}
+/** URLs are stored/returned only in display-safe form; never place raw secrets in memory records. */
+export function sanitizeBrowserUrlForDisplay(raw: string): string {
+  const url = new URL(raw);
+  url.username = "";
+  url.password = "";
+  for (const key of Array.from(url.searchParams.keys())) {
+    if (/^(?:password|passwd|passphrase|api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|auth|authorization|signature)$/i.test(key)) url.searchParams.delete(key);
+  }
+  return url.toString().slice(0,2048);
 }
 export function assertBrowserSafePath(target: string, root: string): string {
   const base = path.resolve(root);

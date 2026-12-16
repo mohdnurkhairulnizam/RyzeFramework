@@ -2,7 +2,7 @@ import { z } from "zod";
 import type Database from "better-sqlite3";
 import { OpenCodeToolRegistry } from "./openCodeToolPolicy";
 import { ensureBrowserSchema, SQLiteBrowserSessionStore } from "./governedBrowserStore";
-import { BROWSER_ACTION_ACTIONS, type BrowserActionKind } from "./governedBrowserPolicy";
+import { BROWSER_ACTION_ACTIONS, containsBrowserCredentialText, type BrowserActionKind } from "./governedBrowserPolicy";
 import { BROWSER_TOOL_NAMES, browserToolRisk, getGovernedBrowserRuntime, type BrowserToolName, type BrowserToolContext } from "./governedBrowserRuntime";
 import type { CapabilityEntry, CapabilityState } from "./capabilityInventory";
 export { ensureBrowserSchema as ensureGovernedBrowserSchema } from "./governedBrowserStore";
@@ -11,10 +11,12 @@ const id = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 const sessionId = z.string().regex(/^[A-Za-z0-9_-]{8,100}$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const selector = z.string().min(1).max(240).regex(/^[^\0\r\n]+$/);
-const actionInput = z.object({ sessionId, kind: z.enum(BROWSER_ACTION_ACTIONS), payload: z.record(z.string(), z.unknown()) }).strict();
-const actionFields: Record<BrowserActionKind, z.ZodType> = {
-  click: z.object({ selector }).strict(), submit_form: z.object({ selector }).strict(), press_key: z.object({ key: z.string().max(40) }).strict(), upload_file: z.object({ selector, fileId:z.string().regex(/^file_[A-Za-z0-9_-]{14}$/) }).strict(), download_url: z.object({ url:z.string().max(2048) }).strict(),
-};
+function browserActionSchemas(validateUrl: (value:string)=>unknown): Record<BrowserActionKind, z.ZodType> {
+  const validUrl = (value:string) => { try { validateUrl(value); return true; } catch { return false; } };
+  return {
+    click: z.object({ selector }).strict(), submit_form: z.object({ selector }).strict(), press_key: z.object({ key: z.string().max(40) }).strict(), upload_file: z.object({ selector, fileId:z.string().regex(/^file_[A-Za-z0-9_-]{14}$/) }).strict(), download_url: z.object({ url:z.string().max(2048).refine(validUrl,{message:"Browser destination failed URL policy."}) }).strict(),
+  };
+}
 const download = z.object({ downloadId:z.string().max(200),suggestedFilename:z.string().max(120),url:z.string().max(2048),state:z.enum(["inProgress","completed","canceled","rejected"]),path:z.string().max(2000).nullable(),size:z.number().int().nonnegative(),sha256:z.string().max(64).nullable(),fileId:z.string().nullable(),reason:z.string().max(500).nullable() }).strict();
 const session = z.object({ sessionId,taskId:z.string().max(100),state:z.enum(["CREATED","RUNNING","CLOSED","INTERRUPTED","FAILED"]),url:z.string().max(2048),pid:z.number().int().positive().nullable(),lastActivityAt:z.number(),status:z.string().max(500) }).strict();
 const toolResult = z.object({
@@ -30,13 +32,17 @@ function ctx(context: Parameters<Parameters<OpenCodeToolRegistry["register"]>[0]
 /** All sensitive execution tools accept only a previously prepared, exact action digest. */
 export function registerGovernedBrowserTools(registry: OpenCodeToolRegistry): void {
   const runtime = getGovernedBrowserRuntime();
+  const validateUrl = (value:string) => runtime.validateNavigationInput(value);
+  const validUrl = (value:string) => { try { validateUrl(value); return true; } catch { return false; } };
+  const actionFields = browserActionSchemas(validateUrl);
+  const actionInput = z.object({sessionId,kind:z.enum(BROWSER_ACTION_ACTIONS),payload:z.record(z.string(),z.unknown())}).strict().superRefine((value,ctx)=>{const checked=actionFields[value.kind].safeParse(value.payload);if(!checked.success)ctx.addIssue({code:z.ZodIssueCode.custom,message:"Browser action payload fields are invalid or not allowed."});});
   const definitions: Record<BrowserToolName, { schema: z.ZodType; description: string; execute:(input:any,c: BrowserToolContext)=>Promise<unknown>; timeoutMs:number }> = {
-    ryze_browser_status: { schema:z.object({}).strict(),description:"Inspect actual owner-scoped browser executable and session runtime state; never reads browser credentials or page contents.",execute:async(_input,c)=>{const result=await runtime.status(c.ownerId);recordGovernedBrowserEvidence({initialized:true,executableFound:result.executableFound});return result;},timeoutMs:10000 },
-    ryze_browser_open_session: { schema:z.object({taskId:id,visible:z.boolean().default(false)}).strict(),description:"Launch a dedicated Edge/Chrome profile for this exact owner/task; default headless, fixed safe arguments, loopback CDP and bounded downloads. One active session per owner.",execute:async(input,c)=>{const result=await runtime.openSession({ownerId:c.ownerId,taskId:input.taskId,chatId:c.origin.chatId,senderId:c.origin.senderId,visible:input.visible});recordGovernedBrowserEvidence({initialized:true,executableFound:true,realSessionTested:true});return result;},timeoutMs:30000 },
-    ryze_browser_navigate: { schema:z.object({sessionId,url:z.string().max(2048)}).strict(),description:"Navigate the selected page using public HTTPS only. Private/loopback/metadata destinations are denied except the guarded local test seam. Navigation starting an unexpected download is blocked.",execute:async(input,c)=>runtime.navigate(c,input.sessionId,input.url),timeoutMs:25000 },
+    ryze_browser_status: { schema:z.object({}).strict(),description:"Inspect owner-scoped browser executable and session runtime state; never reads browser credentials or page contents.",execute:async(_input,c)=>{const result=await runtime.status(c.ownerId);recordGovernedBrowserEvidence({initialized:true,executableFound:result.executableFound});return result;},timeoutMs:10000 },
+    ryze_browser_open_session: { schema:z.object({taskId:id,visible:z.boolean().default(false)}).strict(),description:"Launch an owner/task Edge/Chrome profile; owner must verify robots/ToS permission. Owner types credentials/MFA in a visible browser; CAPTCHA/MFA is never bypassed.",execute:async(input,c)=>{const result=await runtime.openSession({ownerId:c.ownerId,taskId:input.taskId,chatId:c.origin.chatId,senderId:c.origin.senderId,visible:input.visible});recordGovernedBrowserEvidence({initialized:true,executableFound:true,realSessionTested:true});return result;},timeoutMs:30000 },
+    ryze_browser_navigate: { schema:z.object({sessionId,url:z.string().max(2048).refine(validUrl,{message:"Browser destination failed URL policy."})}).strict(),description:"Navigate only an owner-allowlisted public HTTPS URL (about:blank allowed); no userinfo, other schemes, private/metadata destinations or unapproved downloads. Respect robots/ToS.",execute:async(input,c)=>runtime.navigate(c,input.sessionId,input.url),timeoutMs:25000 },
     ryze_browser_tabs: { schema:z.object({sessionId,action:z.enum(["list","select","close"]),targetId:z.string().max(100).optional() }).strict().superRefine((value,ctx)=>{if(value.action!=="list"&&!value.targetId)ctx.addIssue({code:z.ZodIssueCode.custom,message:"A targetId is required."});}),description:"List, select, or close a Chromium tab/window target; closing the final page creates a safe blank page first.",execute:async(input,c)=>runtime.tabs(c,input.sessionId,{action:input.action,targetId:input.targetId}),timeoutMs:10000 },
     ryze_browser_click: { schema:z.object({sessionId,selector,approvalDigest:digest}).strict(),description:"L2 approval-gated DOM click. Prepare the exact selector/current page/target with ryze_browser_prepare_action first; form submits, arbitrary side effects and popups require exact owner-confirmed digest.",execute:async(input,c)=>runtime.click(c,input.sessionId,input.selector,input.approvalDigest),timeoutMs:25000 },
-    ryze_browser_type: { schema:z.object({sessionId,selector,text:z.string().max(4000),clear:z.boolean().default(false)}).strict().refine(value=>!/[\r\n\0]/.test(value.text),{message:"Use press_key for Enter; typed text must be one line."}),description:"Type bounded single-line text into an editable text/textarea/contenteditable field and emit DOM input/change events. Password fields and file inputs are denied.",execute:async(input,c)=>runtime.type(c,input.sessionId,input.selector,input.text,input.clear),timeoutMs:10000 },
+    ryze_browser_type: { schema:z.object({sessionId,selector,text:z.string().max(4000),clear:z.boolean().default(false)}).strict().refine(value=>!/[\r\n\0]/.test(value.text)&&!containsBrowserCredentialText(value.text),{message:"Use one-line non-credential text; owner enters credentials directly in the visible browser."}),description:"Type bounded single-line non-credential text into an editable field. No password/token fields or recognizable credential syntax; owner must enter credentials and MFA directly in the visible browser.",execute:async(input,c)=>runtime.type(c,input.sessionId,input.selector,input.text,input.clear),timeoutMs:10000 },
     ryze_browser_press_key: { schema:z.object({sessionId,key:z.enum(["Enter","Tab","Escape","Backspace","ArrowDown","ArrowUp","PageDown","PageUp","Space"]),approvalDigest:digest}).strict(),description:"L2 approval-gated allowlisted key, including Enter that could submit a form. Prepare exact current page/target/key before execution.",execute:async(input,c)=>runtime.pressKey(c,input.sessionId,input.key,input.approvalDigest),timeoutMs:25000 },
     ryze_browser_scroll: { schema:z.object({sessionId,dx:z.number().int().min(-5000).max(5000).default(0),dy:z.number().int().min(-5000).max(5000).default(500)}).strict(),description:"Scroll the selected DOM viewport by bounded CSS-pixel deltas.",execute:async(input,c)=>runtime.scroll(c,input.sessionId,input.dx,input.dy),timeoutMs:10000 },
     ryze_browser_read_page: { schema:z.object({sessionId,maxChars:z.number().int().min(100).max(12000).default(8000)}).strict(),description:"Read bounded visible page text, title and URL; secret-like strings are redacted. No raw HTML, scripts, cookies, storage or credentials are returned.",execute:async(input,c)=>runtime.readPage(c,input.sessionId,input.maxChars),timeoutMs:15000 },
@@ -54,7 +60,7 @@ export function registerGovernedBrowserTools(registry: OpenCodeToolRegistry): vo
   }
   browserEvidence.toolsRegistered=BROWSER_TOOL_NAMES.length;
 }
-export function describeGovernedBrowserCapabilities(): CapabilityEntry[] {
+export async function describeGovernedBrowserCapabilities(): Promise<CapabilityEntry[]> {
   const runtime=getGovernedBrowserRuntime();let sessions: ReturnType<SQLiteBrowserSessionStore["list"]>=[];try{sessions=runtime.store?.list ? runtime.store.list(1).filter(row=>true):[];}catch{/* no owner-independent DB access; status tool refreshes actual owner evidence */} // Do not infer DB availability from a probe failure.
   const states:CapabilityState[]=["present_in_source","installed","registered"];
   if(browserEvidence.executableFound)states.push("configured");

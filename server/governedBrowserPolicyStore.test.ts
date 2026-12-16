@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
-import { assertPublicBrowserDestination, browserActionDigest, classifyBrowserAction, isPublicBrowserAddress, parseBrowserAllowedOrigins, validateBrowserUrl, assertBrowserSafePath } from "./governedBrowserPolicy";
+import { assertPublicBrowserDestination, containsBrowserCredentialText, sanitizeBrowserUrlForDisplay, browserActionDigest, classifyBrowserAction, isPublicBrowserAddress, parseBrowserAllowedOrigins, validateBrowserUrl, assertBrowserSafePath } from "./governedBrowserPolicy";
 import { ensureBrowserSchema, SQLiteBrowserSessionStore } from "./governedBrowserStore";
 import { browserExecutableCandidates, browserLaunchArguments, createBrowserProfileLayout, reconcileBrowserOrphans } from "./governedBrowserLauncher";
 import { describeGovernedBrowserCapabilities } from "./governedBrowserTools";
@@ -8,8 +8,8 @@ const guard = process.env.RYZE_ALLOW_LOOPBACK_BROWSER_FOR_TESTS;
 afterEach(() => { if(guard===undefined)delete process.env.RYZE_ALLOW_LOOPBACK_BROWSER_FOR_TESTS;else process.env.RYZE_ALLOW_LOOPBACK_BROWSER_FOR_TESTS=guard;delete process.env.RYZE_BROWSER_ALLOWED_ORIGINS; });
 describe("governed browser URL policy", () => {
   it("accepts public HTTPS and rejects non-HTTPS external URLs, credentials and custom external ports", () => {
-    expect(validateBrowserUrl("https://example.com/path").origin).toBe("https://example.com");
-    for(const url of ["http://example.com","ftp://example.com","https://user:secret@example.com","https://example.com:8443","https://example.com\n"]) expect(()=>validateBrowserUrl(url)).toThrow();
+    expect(validateBrowserUrl("https://example.com/path",{allowedOrigins:["https://example.com"]}).origin).toBe("https://example.com");
+    for(const url of ["http://example.com","ftp://example.com","https://user:secret@example.com","https://example.com:8443","https://example.com\n"]) expect(()=>validateBrowserUrl(url,{allowedOrigins:["https://example.com"]})).toThrow();
   });
   it("denies private/loopback/link-local/metadata, mapped and IPv6 reserved destinations", () => {
     for(const address of ["127.0.0.1","10.1.2.3","172.20.1.2","192.168.1.1","169.254.169.254","100.64.0.1","198.18.0.1","203.0.113.5","224.0.0.1","0.0.0.0","::1","fc00::1","fe80::1","2001:db8::1","2002:c000:0201::1","::ffff:127.0.0.1"]) {
@@ -20,16 +20,17 @@ describe("governed browser URL policy", () => {
     expect(isPublicBrowserAddress("2606:4700:4700::1111")).toBe(true);
   });
   it("requires an actual guarded test seam for HTTP loopback", () => {
+    const policy={allowedOrigins:["https://localhost","http://127.0.0.1:34567"]};
     delete process.env.RYZE_ALLOW_LOOPBACK_BROWSER_FOR_TESTS;
-    expect(()=>validateBrowserUrl("http://127.0.0.1:34567/")).toThrow();
-    expect(()=>validateBrowserUrl("https://localhost/")).toThrow();
+    expect(()=>validateBrowserUrl("http://127.0.0.1:34567/",policy)).toThrow();
+    expect(()=>validateBrowserUrl("https://localhost/",policy)).toThrow();
     process.env.RYZE_ALLOW_LOOPBACK_BROWSER_FOR_TESTS="true";
-    expect(validateBrowserUrl("http://127.0.0.1:34567/").port).toBe("34567");
-    expect(()=>validateBrowserUrl("http://[::ffff:127.0.0.1]/")).toThrow();
-    expect(()=>validateBrowserUrl("http://localhost.example.com/")).toThrow();
+    expect(validateBrowserUrl("http://127.0.0.1:34567/",policy).port).toBe("34567");
+    expect(()=>validateBrowserUrl("http://[::ffff:127.0.0.1]/",policy)).toThrow();
+    expect(()=>validateBrowserUrl("http://localhost.example.com/",policy)).toThrow();
   });
   it("rejects DNS rebinding/private answers and mixed public/private answers", async () => {
-    const policy = {allowLoopbackForTests:false};
+    const policy = {allowLoopbackForTests:false,allowedOrigins:["https://example.com"]};
     await expect(assertPublicBrowserDestination("https://example.com",policy,async()=>[{address:"8.8.8.8",family:4}])).resolves.toBeInstanceOf(URL);
     await expect(assertPublicBrowserDestination("https://example.com",policy,async()=>[{address:"127.0.0.1",family:4}])).rejects.toThrow(/private/);
     await expect(assertPublicBrowserDestination("https://example.com",policy,async()=>[{address:"8.8.8.8",family:4},{address:"10.0.0.1",family:4}])).rejects.toThrow(/private/);
@@ -40,6 +41,10 @@ describe("governed browser URL policy", () => {
     expect(()=>parseBrowserAllowedOrigins("https://example.com/path")).toThrow();
     process.env.RYZE_BROWSER_ALLOWED_ORIGINS="https://example.com";
     expect(()=>validateBrowserUrl("https://other.com")).toThrow(/allowlist/);
+  });
+  it("rejects recognizable credentials in free text", () => { for(const text of ["password=owner-secret","api_key: secret-token","Bearer abcdefghijklmnop","sk-12345678901234567890"])expect(containsBrowserCredentialText(text)).toBe(true);expect(containsBrowserCredentialText("Alice")).toBe(false);expect(containsBrowserCredentialText("The password policy is documented")).toBe(false); });
+  it("removes userinfo and recognized credential query fields from display records", () => {
+    expect(sanitizeBrowserUrlForDisplay("https://owner:secret@example.com/path?token=private&ok=1&api_key=private#view")).toBe("https://example.com/path?ok=1#view");
   });
   it("keeps approved paths inside Ryze roots", () => {
     expect(()=>assertBrowserSafePath("/root/other/file","/root/profile")).toThrow(/escaped/);
@@ -101,5 +106,5 @@ describe("browser launcher fixed profile boundary and evidence", () => {
     let stopped=0;const adapter={verifyOrphan:async(input:any)=>({pid:input.pid,profileDir:input.profileDir,processIdentity:input.processIdentity,process:{},executable:""}),stop:async()=>{stopped++;return true;},launch:async()=>{throw new Error("unused");}};
     expect(await reconcileBrowserOrphans({records:[{pid:10,profileDir:"/x",processIdentity:null}],adapter})).toEqual({killed:0,skipped:1});expect(await reconcileBrowserOrphans({records:[{pid:10,profileDir:"/x",processIdentity:"verified"}],adapter})).toEqual({killed:1,skipped:0});expect(stopped).toBe(1);
   });
-  it("inventory never claims tested CDP or desktop automation without runtime evidence", () => {const entries=describeGovernedBrowserCapabilities();const browser=entries.find(entry=>entry.id==="browser.interactive_cdp_control")!;expect(browser.states).not.toContain("tested");expect(browser.disposition).toBe("unknown");expect(entries.find(entry=>entry.id==="browser.desktop_os_automation")!.disposition).toBe("unavailable");});
+  it("inventory never claims tested CDP or desktop automation without runtime evidence", async () => {const entries=await describeGovernedBrowserCapabilities();const browser=entries.find(entry=>entry.id==="browser.interactive_cdp_control")!;expect(browser.states).not.toContain("tested");expect(browser.disposition).toBe("unknown");expect(entries.find(entry=>entry.id==="browser.desktop_os_automation")!.disposition).toBe("unavailable");});
 });

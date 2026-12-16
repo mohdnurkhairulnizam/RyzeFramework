@@ -42,4 +42,3 @@ describe("real Node WebSocket CDP client against fake endpoint", () => {
     expect(messageHandler).toBeTypeOf("function");messageHandler!({data:"x".repeat(BROWSER_CDP_MAX_FRAME_BYTES+1)});expect(closed).toBe(true);await rejects(()=>client.send("Browser.getVersion"),/not connected/);
   });
 });
-});

@@ -15,6 +15,7 @@ export function defaultBrowserWebSocketFactory(url: string): BrowserWebSocket { 
 export class GovernedCDPClient {
   private readonly pending = new Map<number, PendingCall>();
   private readonly listeners = new Map<string, Set<(event: BrowserCDPEvent) => void>>();
+  private readonly pendingMethods = new Map<number, string>();
   private socket: BrowserWebSocket | undefined;
   private sequence = 0;
   private closed = false;
@@ -44,7 +45,9 @@ export class GovernedCDPClient {
             const call = this.pending.get(frame.id);
             if (!call) return;
             this.pending.delete(frame.id); clearTimeout(call.timer);
-            if (frame.error) call.reject(new Error(`CDP method failed (${frame.error.code ?? "unknown"}).`));
+            const method = this.pendingMethods.get(frame.id) ?? "unknown";
+            this.pendingMethods.delete(frame.id);
+            if (frame.error) call.reject(new Error(`CDP method ${method} failed (${frame.error.code ?? "unknown"}).`));
             else call.resolve(frame.result ?? {});
           } else if (frame.method) {
             if (frame.method.length > 100 || canonicalSize(frame.params ?? {}) > 1024 * 1024) throw new Error("CDP event exceeded bounds.");
@@ -61,6 +64,7 @@ export class GovernedCDPClient {
     this.closed = true;
     for (const call of Array.from(this.pending.values())) { clearTimeout(call.timer); call.reject(error); }
     this.pending.clear();
+    this.pendingMethods.clear();
     for (const set of Array.from(this.listeners.values())) set.clear();
     this.listeners.clear();
   }
@@ -72,10 +76,11 @@ export class GovernedCDPClient {
     const id = ++this.sequence;
     if (id > 1_000_000) throw new Error("CDP call budget exhausted.");
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("CDP method timed out.")); }, this.callTimeoutMs);
+      const timer = setTimeout(() => { this.pending.delete(id); this.pendingMethods.delete(id); reject(new Error(`CDP method ${method} timed out.`)); }, this.callTimeoutMs);
       this.pending.set(id, { resolve, reject, timer });
+      this.pendingMethods.set(id, method);
       try { this.socket!.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })); }
-      catch { clearTimeout(timer); this.pending.delete(id); reject(new Error("CDP send failed.")); }
+      catch { clearTimeout(timer); this.pending.delete(id); this.pendingMethods.delete(id); reject(new Error("CDP send failed.")); }
     });
   }
   on(method: string, listener: (event: BrowserCDPEvent) => void): () => void {
