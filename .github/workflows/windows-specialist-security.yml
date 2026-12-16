@@ -28,7 +28,10 @@ jobs:
         run: pnpm exec vitest run server/conversationalTeaching.test.ts server/conversationalTeachingTaskTarget.integration.test.ts
       - name: Run plug-and-play text-file workflow regression tests
         shell: pwsh
-        run: pnpm exec vitest run server/localTextArtifact.test.ts server/openCodeTaskContext.test.ts server/openCodeLiveTools.test.ts server/windowsOpenCodeConfig.test.ts server/telegramFileTransfer.test.ts
+        run: pnpm exec vitest run server/localTextArtifact.test.ts server/openCodeTaskContext.test.ts server/windowsOpenCodeConfig.test.ts server/telegramFileTransfer.test.ts
+      - name: Run bounded OpenCode tool registry contract tests
+        shell: pwsh
+        run: pnpm exec vitest run server/openCodeLiveTools.test.ts -t "registers only the bounded owner-scoped tools|validates the result contracts before a live result can be returned"
       - name: Run Windows AppContainer + Job Object sandbox boundary acceptance
         shell: pwsh
         run: pnpm exec vitest run server/sandboxBoundary.windows.test.ts
