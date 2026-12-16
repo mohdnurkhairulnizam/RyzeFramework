@@ -197,7 +197,12 @@ function requestsFileContent(text: string) {
 }
 
 function requestsLatestFile(text: string) {
-  return /\b(send|return|resend|deliver)\b.{0,40}\b(?:(?:me|my|the|that|this|last|latest|please)\s+)*(?:file|document)\b/i.test(text)
+  // A request to create/generate/write a new file must reach OpenCode. Only
+  // explicit retrieval language may use the latest-upload shortcut.
+  if (/\b(?:create|make|generate|write|produce|build|save|export)\b/i.test(text)
+    || /\b(?:new|another|separate|fresh|generated)\b.{0,30}\b(?:file|document|attachment)\b/i.test(text)
+    || /\b(?:file|document|attachment)\b.{0,30}\b(?:create|make|generate|write|produce|build)\b/i.test(text)) return false;
+  return /\b(?:send|return|resend|deliver)\b.{0,40}\b(?:(?:me|my|the|that|this|last|latest|please)\s+)*(?:file|document)\b/i.test(text)
     || /\b(?:file|document)\b.{0,30}\b(back|again|to me)\b/i.test(text);
 }
 
