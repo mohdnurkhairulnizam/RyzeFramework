@@ -28,7 +28,8 @@ vi.mock("./routers/ryze", async (importOriginal) => {
 
 const db = await import("./db");
 const selfModification = await import("./selfModification");
-const { registerWorkerRoutes, buildGeneratedSummaryArtifact, buildGeneratedPdfArtifact, requestsGeneratedSummaryFile, requestsMemorySummary, requestsArtifactConversion, parseExplicitTimerCommand } = await import("./workerApi");
+const { registerWorkerRoutes, buildGeneratedSummaryArtifact, buildGeneratedPdfArtifact, requestsGeneratedSummaryFile, requestsNewTextFile, requestsMemorySummary, requestsArtifactConversion, parseExplicitTimerCommand } = await import("./workerApi");
+const { createOpenCodeLiveToolRegistry } = await import("./openCodeLiveTools");
 const ryzeRouter = await import("./routers/ryze");
 const storage = await import("./storage");
 
@@ -123,6 +124,62 @@ describe("Telegram file transfer boundary", () => {
     expect(parseExplicitTimerCommand("/timer at 5:30pm | Follow up")).toEqual({ action: "schedule", when: { at: "5:30pm" }, prompt: "Follow up" });
     expect(parseExplicitTimerCommand("/timer list")).toEqual({ action: "list" });
     expect(parseExplicitTimerCommand("send me a random message in 10 seconds")).toBeNull();
+  });
+
+  it("creates the exact requested temporary text file through OpenCode and queues that task-bound artifact", async () => {
+    vi.mocked(ryzeRouter.runOpenCodeChat).mockImplementationOnce(async (userId, _sessionId, task, _fileContext, options) => {
+      const tool = createOpenCodeLiveToolRegistry().get("ryze_create_text_file");
+      expect(tool).toBeDefined();
+      const input = tool!.validateInput({
+        directoryName: "Ryze-Test-002",
+        fileName: "ryze-live-test-002.txt",
+        content: "RYZE LIVE SMOKE TEST 002\\nRevision: 20d3279\\nTask: Standalone task execution\\nFile creation: SUCCESS\\nTelegram delivery: PENDING",
+      });
+      const value = await tool!.execute(input, {
+        ownerId: userId,
+        origin: { kind: "telegram", ownerId: userId, ...options!.telegramOrigin },
+        taskId: task.id,
+        requestedBy: "model",
+        ownerConfirmed: false,
+        runtime: "enabled",
+        maximumRisk: "L2_CONTROLLED_EXECUTION",
+      });
+      expect(tool!.validateResult(value)).toMatchObject({ originalName: "ryze-live-test-002.txt", verified: true });
+      return { success: true, summary: "The requested text file was created and verified." };
+    });
+
+    const prompt = "Create a new text file named ryze-live-test-002.txt in %TEMP%\\Ryze-Test-002 and send me the file as a Telegram attachment.";
+    expect(requestsNewTextFile(prompt)).toBe(true);
+    expect(requestsGeneratedSummaryFile(prompt)).toBe(false);
+    expect(requestsLatestFile(prompt)).toBe(false);
+
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: prompt, messageId: "9090", isPrivate: true,
+      }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, fileQueued: true, artifactVerified: true });
+    const task = (await db.getDashboard(ownerId)).tasks.find(item => item.prompt === prompt);
+    expect(task).toBeTruthy();
+    const generated = (await db.listFiles(ownerId)).find(file => file.taskId === task!.id && file.generatorLabel === "opencode-local-text-file-v1");
+    expect(generated).toMatchObject({
+      originalName: "ryze-live-test-002.txt",
+      mimeType: "text/plain",
+      source: "generated",
+      telegramChatId: "12345",
+      telegramSenderId: "12345",
+    });
+    const actualBytes = await readFile(await storage.getStoredFilePath(generated!.storageKey));
+    expect(actualBytes.toString("utf8")).toBe("RYZE LIVE SMOKE TEST 002\\nRevision: 20d3279\\nTask: Standalone task execution\\nFile creation: SUCCESS\\nTelegram delivery: PENDING");
+    const commands = await db.listWorkerCommands(ownerId, "primary", 0);
+    const send = commands.find(command => command.command === "send_file" && command.payload?.includes(generated!.id));
+    expect(send).toBeTruthy();
+    expect(send!.payload).toContain("ryze-live-test-002.txt");
+    expect(send!.payload).not.toContain("safe-note.txt");
   });
 
   it("routes Telegram descriptive image requests to the governed proposal path instead of OpenCode", async () => {
