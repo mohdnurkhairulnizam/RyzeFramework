@@ -279,8 +279,8 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   if (failedSkills.length) entries.push(makeEntry({ id: "skills.failed_validation", label: "Skills that failed validation", category: "skill", description: "Skill revisions whose validation did not pass.", states: ["registered", "unavailable"], detail: `${failedSkills.length} skill revision(s) failed validation and cannot be loaded.` }));
   entries.push(makeEntry({
     id: "skills.executable_evolution", label: "Executable skill installation by Ryze", category: "skill",
-    description: "Ryze can register and stage skill revisions; executable third-party skill code is not yet installed automatically.",
-    states: ["present_in_source", "registered", "pending_approval"], detail: "Executable skill activation remains owner-approved and limited to declarative guidance in this build.",
+    description: "Ryze can register declarative skill revisions and describe a fail-closed executable staging contract; executable third-party code is not installed or activated automatically.",
+    states: ["present_in_source", "registered", "unavailable"], detail: "Executable staging requires an independently verified AppContainer, broker, or equivalent descendant-enforced OS sandbox. No such production boundary is provisioned; declarative L0_READ guidance remains the only activatable skill mode.",
   }));
 
   // Adapters
