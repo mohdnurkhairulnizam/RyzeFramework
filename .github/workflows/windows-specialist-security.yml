@@ -26,6 +26,12 @@ jobs:
       - name: Run owner-correction intent and task-target regression tests
         shell: pwsh
         run: pnpm exec vitest run server/conversationalTeaching.test.ts server/conversationalTeachingTaskTarget.integration.test.ts
+      - name: Run TASK 002 bounded temp-text-file and Telegram delivery regression tests
+        shell: pwsh
+        run: pnpm exec vitest run server/tempTextFileSmokeTest.test.ts server/telegramFileTransfer.test.ts server/ryzeDemo.test.ts
+      - name: Run Python worker tests
+        shell: pwsh
+        run: python3 -m unittest discover -s worker -p "test_*.py"
       - name: Run Windows AppContainer + Job Object sandbox boundary acceptance
         shell: pwsh
         run: pnpm exec vitest run server/sandboxBoundary.windows.test.ts
