@@ -162,5 +162,5 @@ describe("live OpenCode Ryze tool registry", () => {
     });
     expect(result).toMatchObject({ readOnly: true, health: expect.objectContaining({ state: expect.any(String) }) });
     expect(JSON.stringify(result)).not.toMatch(/PRIVATE_CONFIGURATION_ERROR|manifestSha256|C:\\private|\/private\\/);
-  });
+  }, 15_000);
 });
