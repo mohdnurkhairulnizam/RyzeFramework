@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,13 +13,14 @@ describe("bounded local text artifact writer", () => {
   it("creates the exact requested file under a direct temporary directory and verifies its bytes", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "ryze-text-artifact-"));
     roots.push(root);
+    const canonicalRoot = await realpath(root);
     const result = await createLocalTextArtifact({
       tempRoot: root,
       directoryName: "Ryze-Test-002",
       fileName: "ryze-live-test-002.txt",
       content: "RYZE LIVE SMOKE TEST 002\nRevision: 20d3279\n",
     });
-    expect(result.absolutePath).toBe(path.join(root, "Ryze-Test-002", "ryze-live-test-002.txt"));
+    expect(result.absolutePath).toBe(path.join(canonicalRoot, "Ryze-Test-002", "ryze-live-test-002.txt"));
     expect(await readFile(result.absolutePath, "utf8")).toBe("RYZE LIVE SMOKE TEST 002\nRevision: 20d3279\n");
     expect(result.bytes.toString("utf8")).toBe("RYZE LIVE SMOKE TEST 002\nRevision: 20d3279\n");
     expect(result.sha256).toMatch(/^[a-f0-9]{64}$/);
