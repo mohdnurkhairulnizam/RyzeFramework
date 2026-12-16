@@ -194,6 +194,11 @@ function replyKeyFor(workerId: string, chatId: string, messageId: string, purpos
 }
 
 function requestsFileContent(text: string) {
+  // "Create a text file" describes an output, not an uploaded input file.
+  // Only load a source document when the owner explicitly refers to one.
+  const namesNewOutput = requestsNewTextFile(text);
+  const referencesSource = /\b(?:this|that|attached|uploaded|provided|source|existing)\s+(?:text\s+)?file\b/i.test(text);
+  if (namesNewOutput && !referencesSource) return false;
   return /\b(file|document|attachment|attached|content)\b/i.test(text);
 }
 
