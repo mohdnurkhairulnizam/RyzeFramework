@@ -1,3 +1,4 @@
+import { describeGovernedBrowserCapabilities } from "./governedBrowserTools";
 import { desc, eq } from "drizzle-orm";
 import { getDb, getSelfModificationApprovalCodeHash, getTelegramControl, getWorkerForUser, listActiveSkillGuidance, listSkillRegistryRevisions } from "./db";
 import { ryzeSelfModificationProposals } from "../drizzle/schema";
@@ -304,7 +305,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   entries.push(makeEntry({
     id: "browser.interactive_control", label: "Interactive browser and desktop control", category: "browser_desktop",
     description: "Clicking, typing, forms, uploads, downloads, and desktop applications under owner approval.",
-    states: ["present_in_source", "unavailable"], detail: "Not implemented in this build; Browser Bridge only retrieves public pages.",
+    states: ["present_in_source", "needs_setup"], detail: "Interactive browser control is governed Chromium CDP control and needs RYZE_BROWSER_ALLOWED_ORIGINS plus a verified local Chromium; its live state is runtime-probed below as browser.interactive_cdp_control. Desktop OS automation is not implemented.",
   }));
 
   // Communication
@@ -387,7 +388,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   entries.push(makeEntry({ id: "accounts.other_services", label: "Google, email, calendar, and other connected accounts", category: "accounts", description: "Owner-authorized cloud account management.", states: ["needs_setup"], detail: "Not integrated in this build.", requiresOwnerAction: true }));
 
   // Stage 3 governed-execution contributions (runtime-probed, not claims).
-  for (const contribution of [describeExecutableSkillCapabilities, async () => { const boundary = await inspectSandboxBoundary(); return [{ id: "governed.os_sandbox", label: "Verified OS sandbox boundary", category: "governed_execution" as const, description: "Runtime-probed OS containment (Linux network namespace + Landlock; Windows AppContainer + Job Object) used for acquired code and research operations.", states: (boundary.status === "enforced" ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"]) as CapabilityState[], requiresOwnerAction: boundary.status !== "enforced", detail: `status=${boundary.status}; provider=${boundary.provider}; mechanism=${boundary.mechanism}; launcherDigest=${boundary.evidence?.launcherDigest ?? "none"}; probedAt=${boundary.evidence?.probedAt ?? "none"}` }]; }]) {
+  for (const contribution of [describeExecutableSkillCapabilities, describeGovernedBrowserCapabilities, async () => { const boundary = await inspectSandboxBoundary(); return [{ id: "governed.os_sandbox", label: "Verified OS sandbox boundary", category: "governed_execution" as const, description: "Runtime-probed OS containment (Linux network namespace + Landlock; Windows AppContainer + Job Object) used for acquired code and research operations.", states: (boundary.status === "enforced" ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"]) as CapabilityState[], requiresOwnerAction: boundary.status !== "enforced", detail: `status=${boundary.status}; provider=${boundary.provider}; mechanism=${boundary.mechanism}; launcherDigest=${boundary.evidence?.launcherDigest ?? "none"}; probedAt=${boundary.evidence?.probedAt ?? "none"}` }]; }]) {
     try {
       const existing = new Set(entries.map(entry => entry.id));
       for (const entry of await contribution()) if (!existing.has(entry.id)) entries.push(makeEntry({ ...entry, detail: `${entry.detail} Runtime-probed ${new Date().toISOString()}.` }));

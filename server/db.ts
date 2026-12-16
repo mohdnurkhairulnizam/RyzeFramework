@@ -7,6 +7,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { ensureResearchRunSchema } from "./governedResearchRuns";
 import { ensureExecutableSkillsSchema } from "./governedExecutableSkillStore";
+import { ensureGovernedBrowserSchema } from "./governedBrowserTools";
 import { nanoid } from "nanoid";
 import {
   ryzeFiles,
@@ -72,6 +73,7 @@ export async function getDb() {
     ensureExternalConsultationSchema(_sqlite);
     ensureResearchRunSchema(_sqlite);
     ensureExecutableSkillsSchema(_sqlite);
+    ensureGovernedBrowserSchema(_sqlite);
   }
   return _db;
 }

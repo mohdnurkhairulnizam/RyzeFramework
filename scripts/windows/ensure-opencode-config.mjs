@@ -175,6 +175,464 @@ export default {
         options: { codemode: false },
         execute: (input, context) => callRyze("ryze_skill_run_executable", input, context),
       });
+      editor.add({
+        name: "ryze_browser_status",
+        description: "Inspect owner-scoped browser executable and session runtime state; never reads browser credentials or page contents.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_status", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_open_session",
+        description: "Launch an owner/task Edge/Chrome profile; owner must verify robots/ToS permission. Owner types credentials/MFA in a visible browser; CAPTCHA/MFA is never bypassed.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,100}$"
+            },
+            "visible": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "taskId"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_open_session", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_navigate",
+        description: "Navigate only an owner-allowlisted public HTTPS URL (about:blank allowed); no userinfo, other schemes, private/metadata destinations or unapproved downloads. Respect robots/ToS.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "url": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          "required": [
+            "sessionId",
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_navigate", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_tabs",
+        description: "List, select, or close a Chromium tab/window target; closing the final page creates a safe blank page first.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "list",
+                "select",
+                "close"
+              ]
+            },
+            "targetId": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "required": [
+            "sessionId",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_tabs", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_click",
+        description: "L2 approval-gated DOM click. Prepare the exact selector/current page/target with ryze_browser_prepare_action first; form submits, arbitrary side effects and popups require exact owner-confirmed digest.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "selector": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240,
+              "pattern": "^[^\\0\\r\\n]+$"
+            },
+            "approvalDigest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "sessionId",
+            "selector",
+            "approvalDigest"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_click", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_type",
+        description: "Type bounded single-line non-credential text into an editable field. No password/token fields or recognizable credential syntax; owner must enter credentials and MFA directly in the visible browser.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "selector": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240,
+              "pattern": "^[^\\0\\r\\n]+$"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 4000
+            },
+            "clear": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "sessionId",
+            "selector",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_type", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_press_key",
+        description: "L2 approval-gated allowlisted key, including Enter that could submit a form. Prepare exact current page/target/key before execution.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "key": {
+              "type": "string",
+              "enum": [
+                "Enter",
+                "Tab",
+                "Escape",
+                "Backspace",
+                "ArrowDown",
+                "ArrowUp",
+                "PageDown",
+                "PageUp",
+                "Space"
+              ]
+            },
+            "approvalDigest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "sessionId",
+            "key",
+            "approvalDigest"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_press_key", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_scroll",
+        description: "Scroll the selected DOM viewport by bounded CSS-pixel deltas.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "dx": {
+              "default": 0,
+              "type": "integer",
+              "minimum": -5000,
+              "maximum": 5000
+            },
+            "dy": {
+              "default": 500,
+              "type": "integer",
+              "minimum": -5000,
+              "maximum": 5000
+            }
+          },
+          "required": [
+            "sessionId"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_scroll", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_read_page",
+        description: "Read bounded visible page text, title and URL; secret-like strings are redacted. No raw HTML, scripts, cookies, storage or credentials are returned.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "maxChars": {
+              "default": 8000,
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 12000
+            }
+          },
+          "required": [
+            "sessionId"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_read_page", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_screenshot",
+        description: "Save one bounded PNG viewport screenshot as an owner-scoped Ryze file record and return its fileId; reuse the existing screenshot for this session.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            }
+          },
+          "required": [
+            "sessionId"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_screenshot", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_download_status",
+        description: "Read bounded current-session download status/path/size/SHA-256 and saved fileId; no unsupported, oversized, unapproved, executable or binary downloads are retained.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            }
+          },
+          "required": [
+            "sessionId"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_download_status", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_upload_file",
+        description: "L2 approval-gated upload from an existing owner Ryze file ID only, using DOM.setFileInputFiles; prepare exact selector/file/current page/target first.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "selector": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240,
+              "pattern": "^[^\\0\\r\\n]+$"
+            },
+            "fileId": {
+              "type": "string",
+              "pattern": "^file_[A-Za-z0-9_-]{14}$"
+            },
+            "approvalDigest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "sessionId",
+            "selector",
+            "fileId",
+            "approvalDigest"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_upload_file", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_close_session",
+        description: "Cancel queued browser work and close the owned browser process and all pages; verified PID/profile identity prevents killing unrelated processes.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            }
+          },
+          "required": [
+            "sessionId"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_close_session", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_prepare_action",
+        description: "Prepare a deterministic L0 audit digest only; no click/key/upload/download/network side effect. Call the exact L2 execution tool again with approvalDigest and its existing owner-dashboard bridge approval. Telegram cannot approve browser actions. Reuse of the same digest never repeats a completed action.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "click",
+                "press_key",
+                "submit_form",
+                "upload_file",
+                "download_url"
+              ]
+            },
+            "payload": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "sessionId",
+            "kind",
+            "payload"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_prepare_action", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_submit_form",
+        description: "L2 explicit POST-form submission by form selector after exact owner-approved prepared action digest. No CAPTCHA/MFA/anti-bot bypass.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "selector": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240,
+              "pattern": "^[^\\0\\r\\n]+$"
+            },
+            "approvalDigest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "sessionId",
+            "selector",
+            "approvalDigest"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_submit_form", input, context),
+      });
+      editor.add({
+        name: "ryze_browser_download_url",
+        description: "L2 explicitly approved public HTTPS safe-file download navigation. Prepare the exact URL first; only allowAndName downloads into the dedicated Ryze directory and only supported bounded file types are retained.",
+        input: {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,100}$"
+            },
+            "url": {
+              "type": "string",
+              "maxLength": 2048
+            },
+            "approvalDigest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "sessionId",
+            "url",
+            "approvalDigest"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_browser_download_url", input, context),
+      });
     });
   },
 };
@@ -201,6 +659,22 @@ const toolPermissions = [
   { action: "ryze_skill_activate_executable", resource: "*", effect: "allow" },
   { action: "ryze_skill_rollback_executable", resource: "*", effect: "allow" },
   { action: "ryze_skill_run_executable", resource: "*", effect: "allow" },
+  { action: "ryze_browser_status", resource: "*", effect: "allow" },
+  { action: "ryze_browser_open_session", resource: "*", effect: "allow" },
+  { action: "ryze_browser_navigate", resource: "*", effect: "allow" },
+  { action: "ryze_browser_tabs", resource: "*", effect: "allow" },
+  { action: "ryze_browser_click", resource: "*", effect: "allow" },
+  { action: "ryze_browser_type", resource: "*", effect: "allow" },
+  { action: "ryze_browser_press_key", resource: "*", effect: "allow" },
+  { action: "ryze_browser_scroll", resource: "*", effect: "allow" },
+  { action: "ryze_browser_read_page", resource: "*", effect: "allow" },
+  { action: "ryze_browser_screenshot", resource: "*", effect: "allow" },
+  { action: "ryze_browser_download_status", resource: "*", effect: "allow" },
+  { action: "ryze_browser_upload_file", resource: "*", effect: "allow" },
+  { action: "ryze_browser_close_session", resource: "*", effect: "allow" },
+  { action: "ryze_browser_prepare_action", resource: "*", effect: "allow" },
+  { action: "ryze_browser_submit_form", resource: "*", effect: "allow" },
+  { action: "ryze_browser_download_url", resource: "*", effect: "allow" },
 ];
 const selectedModel = gatewayConfigured
   ? { name: "FreeLLMAPI (automatic selection; configured in FreeLLMAPI)", modelID: "auto" }
@@ -222,7 +696,7 @@ const config = {
   } : {},
   agents: {
     "ryze-agent": {
-      description: "Owner-scoped Ryze agent with ten bounded tools, including canonical memory write, one approved weather provider adapter, the fixed owner-approved Browser Bridge capability, governed catalog-adapter proposal preparation, and an owner-approved controlled-script simulation; infer the required workflow from ordinary user requests and keep provider execution governed.",
+      description: "Owner-scoped Ryze agent with governed bounded tools, including canonical memory write, one approved weather provider adapter, the fixed owner-approved Browser Bridge capability, governed catalog-adapter proposal preparation, and an owner-approved controlled-script simulation; infer the required workflow from ordinary user requests and keep provider execution governed.",
       mode: "primary",
       ...(selectedModel ? { model: "freellmapi/selected" } : {}),
       system: "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.",

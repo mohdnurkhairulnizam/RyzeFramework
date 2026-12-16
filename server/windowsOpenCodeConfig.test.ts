@@ -93,6 +93,22 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_skill_activate_executable",
         "ryze_skill_rollback_executable",
         "ryze_skill_run_executable",
+        "ryze_browser_status",
+        "ryze_browser_open_session",
+        "ryze_browser_navigate",
+        "ryze_browser_tabs",
+        "ryze_browser_click",
+        "ryze_browser_type",
+        "ryze_browser_press_key",
+        "ryze_browser_scroll",
+        "ryze_browser_read_page",
+        "ryze_browser_screenshot",
+        "ryze_browser_download_status",
+        "ryze_browser_upload_file",
+        "ryze_browser_close_session",
+        "ryze_browser_prepare_action",
+        "ryze_browser_submit_form",
+        "ryze_browser_download_url",
       ]);
       expect(
         tools.find(tool => tool.name === "ryze_browser_bridge_browse")

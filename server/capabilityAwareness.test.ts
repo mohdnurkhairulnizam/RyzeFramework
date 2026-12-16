@@ -150,7 +150,7 @@ describe("capability inventory", () => {
     expect(byId.get("tool.ryze_list_files")!.states).toContain("unavailable");
     expect(byId.get("tool.ryze_list_files")!.disposition).toBe("unavailable");
     expect(byId.get("tool.ryze_browser_bridge_browse")!.disposition).toBe("available_after_setup");
-    expect(byId.get("browser.interactive_control")!.disposition).toBe("unavailable");
+    expect(byId.get("browser.interactive_control")!.disposition).toBe("available_after_setup");
     expect(byId.get("accounts.github")!.disposition).toBe("available_after_setup");
     expect(byId.get("skill.brief-writer")).toMatchObject({ disposition: "available_now" });
     expect(byId.get("opencode.native_workspace_tools")!.disposition).toBe("available_after_setup");
