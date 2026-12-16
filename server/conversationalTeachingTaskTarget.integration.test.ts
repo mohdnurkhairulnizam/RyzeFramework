@@ -27,7 +27,7 @@ afterAll(async () => {
 describe("owner correction task targeting", () => {
   it("does not use a previous owner-correction proposal as the next correction's source task", async () => {
     const original = await db.createTask(ownerId, sessionId, "Original owner request", "safe_analysis");
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await new Promise(resolve => setTimeout(resolve, 1100));
     await db.createTask(ownerId, sessionId, "Proposed correction lesson", "owner_correction");
 
     const latest = await db.getLatestTaskForSession(ownerId, sessionId);
