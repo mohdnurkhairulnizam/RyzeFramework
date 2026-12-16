@@ -63,3 +63,17 @@ jobs:
           "NODE EXIT: $LASTEXITCODE OUTPUT: $output"
           Get-Content "$d\out.txt" -ErrorAction SilentlyContinue
           Get-Content "$d\err.txt" -ErrorAction SilentlyContinue
+      - name: Node AppContainer flag variants
+        shell: pwsh
+        run: |
+          $node = (Get-Command node).Source
+          foreach ($v in @(@('--jitless'), @('--no-write-protect-code-memory'), @('--no-expose-wasm'), @('--single-threaded'))) {
+            $tag = ($v -join '').TrimStart('-').Replace('-','')
+            $d = Join-Path $env:RUNNER_TEMP "nf-$tag"; New-Item -ItemType Directory -Force $d | Out-Null
+            $req = @{ command = $node; args = @($v) + @('-e',"console.log('node-ok')"); cwd = $d; env = $null; readOnlyPaths = @((Split-Path $node)); writablePaths = @($d); timeoutMs = 20000; stdoutFile = "$d\out.txt"; stderrFile = "$d\err.txt"; appContainerName = 'ryze.sandbox.research.v1' }
+            $req | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 "$d\req.json"
+            $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/sandbox/ryze-sandbox-launcher.ps1 -RequestFile "$d\req.json" 2>&1 | Out-String
+            "FLAG $tag EXIT: $LASTEXITCODE OUTPUT: $output"
+            $raw = Get-Content "$d\err.txt" -Raw -ErrorAction SilentlyContinue; if ($raw) { "STDERR-BYTES: " + [System.Text.Encoding]::UTF8.GetBytes($raw[0..([Math]::Min(60,$raw.Length-1))]) -join ',' }
+            Get-Content "$d\out.txt" -ErrorAction SilentlyContinue
+          }
