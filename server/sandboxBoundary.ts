@@ -250,7 +250,7 @@ export async function probeSandboxProvider(provider: VerifiedSandboxProvider): P
       exitCode: result.exitCode,
       checks,
       passed: passed && networkDenied && descendantWriteDenied,
-      diagnostics: `status=${result.status}; exit=${result.exitCode ?? "none"}; stdout=${result.stdout.slice(0, 300)}; stderr=${result.stderr.slice(0, 400)}`,
+      diagnostics: `status=${result.status}; exit=${result.exitCode ?? "none"}; stdout=${result.stdout.slice(0, 300)}; stderr=${result.stderr.slice(0, 1500)}`,
     };
   } finally {
     await new Promise(resolve => server.close(resolve));
