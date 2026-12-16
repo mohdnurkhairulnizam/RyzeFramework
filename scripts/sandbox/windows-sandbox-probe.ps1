@@ -52,14 +52,22 @@ try { [void][System.IO.File]::ReadAllText($env:RYZE_PROBE_GRANTED); $out.readGra
 try { [System.IO.File]::WriteAllText($env:RYZE_PROBE_WRITABLE, "x"); $out.writeWritable = "allowed" } catch { $out.writeWritable = "denied" }
 
 function Invoke-Child([string]$childMode) {
+  # Start-Process is a module cmdlet that is not loadable inside the AppContainer; use .NET directly.
   try {
     $self = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-    $process = Start-Process -FilePath $self -ArgumentList @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath, "-Mode", $childMode) -WindowStyle Hidden -PassThru
-    if (-not $process.WaitForExit(8000)) { try { $process.Kill() } catch { }; return "unknown" }
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $self
+    $info.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Mode $childMode"
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::Start($info)
+    if (-not $process.WaitForExit(8000)) { try { $process.Kill() } catch { }; return "unknown-timeout" }
     if ($process.ExitCode -eq 7) { return "allowed" }
     if ($process.ExitCode -eq 9) { return "denied" }
-    return "unknown"
-  } catch { return "unknown" }
+    return "unknown-exit$($process.ExitCode)"
+  } catch { return "unknown-error" }
 }
 
 $out.descendantTcp = Invoke-Child "child-tcp"
