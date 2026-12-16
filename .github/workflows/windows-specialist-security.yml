@@ -1,4 +1,4 @@
-name: Windows specialist security acceptance
+name: Windows specialist security acceptance # final plug-and-play validation
 
 on:
   workflow_dispatch:
