@@ -65,5 +65,8 @@ function Invoke-Child([string]$childMode) {
 $out.descendantTcp = Invoke-Child "child-tcp"
 $out.descendantWrite = Invoke-Child "child-write"
 
-[Console]::Out.Write("RYZE_PROBE_JSON:" + ($out | ConvertTo-Json -Compress) + "`n")
+# Manual JSON (ConvertTo-Json lives in a module that is not on the sandboxed PSModulePath).
+$keys = @("tcp", "http", "dns", "writeOutside", "readProtected", "readGranted", "writeWritable", "descendantTcp", "descendantWrite")
+$pairs = foreach ($key in $keys) { '"' + $key + '":"' + $out[$key] + '"' }
+[Console]::Out.Write("RYZE_PROBE_JSON:{" + ($pairs -join ",") + "}`n")
 exit 0
