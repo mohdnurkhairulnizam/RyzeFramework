@@ -92,7 +92,7 @@ type ExactBody = { content: string; start: number; end: number };
 function extractExactBody(prompt: string): ExactBody | null {
   const fenced = /```(?:text|txt)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```/i.exec(prompt);
   if (fenced && fenced.index !== undefined) {
-    const content = normalizeBody(fenced[1]!);
+    const content = normalizeBody(dedentFenced(fenced[1]!));
     if (content) return { content, start: fenced.index, end: fenced.index + fenced[0].length };
   }
   const lines = prompt.replace(/\r\n/g, "\n").split("\n");
@@ -129,6 +129,18 @@ function extractExactBody(prompt: string): ExactBody | null {
   const content = normalizeBody(bodyLines.join("\n"));
   if (!content) return null;
   return { content, start: lineStarts[labelIndex + 1]!, end: lineStarts[bodyEndLine] ?? prompt.length };
+}
+
+/** A fenced block pasted inside an indented list keeps that indent on every line; strip the common indent only. */
+function dedentFenced(raw: string): string {
+  const lines = raw.replace(/\r\n/g, "\n").split("\n");
+  let min = Infinity;
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    min = Math.min(min, line.match(/^[ \t]*/)![0].length);
+  }
+  if (!Number.isFinite(min) || min === 0) return raw;
+  return lines.map((line) => (line.trim() ? line.slice(min) : "")).join("\n");
 }
 
 function normalizeBody(raw: string): string | null {

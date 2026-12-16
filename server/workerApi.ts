@@ -1112,7 +1112,11 @@ export function registerWorkerRoutes(app: Express) {
     const conversionSource = wantsArtifactConversion
       ? await getLatestGeneratedTelegramFile(userId, input.data.chatId, input.data.senderId)
       : null;
-    const action = fileContext || wantsGeneratedSummaryFile ? "safe_analysis" : determineDemoAction(input.data.text);
+    // A parsed bounded temp-text-file contract always wins over generic file/summary context (defense in depth:
+    // it must never fall through to safe_analysis, latest-file, or note generation).
+    const action = tempTextFileRequest
+      ? "create_temp_text_file"
+      : fileContext || wantsGeneratedSummaryFile ? "safe_analysis" : determineDemoAction(input.data.text);
     if (action === "create_temp_text_file") {
       // A redelivered Telegram message never creates a second task, file, or send_file command.
       const already = await getTelegramFileByOrigin(userId, input.data.chatId, input.data.messageId);

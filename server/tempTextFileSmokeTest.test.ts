@@ -71,6 +71,61 @@ const EXACT_PROMPT = [
   "Do not modify existing tasks, existing files, system configuration, or persistent memory as part of this test.",
 ].join("\r\n");
 
+/** The prompt the owner actually pasted in Telegram on 2026-12-17 (fenced ```text block indented inside the list). */
+const FENCED_PROMPT = [
+  "# RYZE LIVE SMOKE TEST — TASK 002",
+  "",
+  "Task type: Standalone execution test  ",
+  "Priority: Normal",
+  "",
+  "Ryze, perform the following task using your available authorised tools.",
+  "",
+  "## Objective",
+  "",
+  "Create a new text file in the Windows temporary directory and return that file to me as a Telegram attachment in this conversation.",
+  "",
+  "## Required actions",
+  "",
+  "1. Create a new directory:",
+  "   %TEMP%\\Ryze-Test-002",
+  "2. Inside that directory, create a new text file named:",
+  "   ryze-live-test-002.txt",
+  "3. The file must contain exactly the following text:",
+  "   ```text",
+  "   RYZE LIVE SMOKE TEST 002",
+  "   Revision: 20d3279",
+  "   Task: Standalone task execution",
+  "   File creation: SUCCESS",
+  "   Telegram delivery: PENDING",
+  "   ```",
+  "4. Verify that the file exists at the requested location and that its contents match the text above exactly.",
+  "5. Send the actual ryze-live-test-002.txt file as a Telegram document attachment in this conversation. Do not send a different file, a renamed existing file, or merely reproduce its contents in a Telegram message.",
+  "6. After attempting delivery, report the result accurately.",
+  "",
+  "## Acceptance criteria",
+  "",
+  "The task is successful only when:",
+  "",
+  "- The task is registered and handled as a new standalone task.",
+  "- The requested directory and file are created.",
+  "- The file's contents are verified.",
+  "- The exact generated file is successfully delivered as a Telegram attachment.",
+  "- The reported completion status reflects the verified execution and delivery results.",
+  "",
+  "Report these separately:",
+  "",
+  "- Task classification",
+  "- Task ID",
+  "- File creation and verification",
+  "- Telegram attachment delivery",
+  "- Any failed operation or unavailable capability",
+  "",
+  "Do not claim success for an operation that you could not verify. Do not mark the task complete merely because a Telegram response was sent.",
+  "",
+  "Do not modify existing tasks, existing files, system configuration, or persistent memory as part of this test.",
+].join("\r\n");
+const EXPECTED_FENCED_SHA = "2429dea12612fa88519bdbdf7fc135902f543abf03e2c067849ede2e024e57fa";
+
 const EXPECTED_CONTENT = "RYZE LIVE SMOKE TEST 002\nRevision: 20d3279\nTask: Standalone task execution\nFile creation: SUCCESS\nTelegram delivery: PENDING\n";
 const EXPECTED_SHA = crypto.createHash("sha256").update(Buffer.from(EXPECTED_CONTENT, "utf8")).digest("hex");
 
@@ -96,6 +151,15 @@ describe("bounded temp-text-file contract parsing", () => {
     expect(determineDemoAction(EXACT_PROMPT)).not.toBe("generate_note");
     expect(determineDemoAction(EXACT_PROMPT)).not.toBe("safe_analysis");
     expect(determineDemoAction(EXACT_PROMPT)).not.toBe("blocked");
+  });
+
+  it("parses the owner's actual fenced, indented Telegram prompt (CRLF and LF) as exactly 125 bytes", () => {
+    expect(parseTempTextFileRequest(FENCED_PROMPT)?.content).toBe(EXPECTED_CONTENT);
+    const lf = parseTempTextFileRequest(FENCED_PROMPT.replace(/\r\n/g, "\n"))!;
+    expect(lf).toMatchObject({ directory: "Ryze-Test-002", filename: "ryze-live-test-002.txt" });
+    expect(Buffer.byteLength(lf.content, "utf8")).toBe(125);
+    expect(lf.contentSha256).toBe(EXPECTED_FENCED_SHA);
+    expect(determineDemoAction(FENCED_PROMPT)).toBe("create_temp_text_file");
   });
 
   it("accepts the combined path form and a fenced text body", () => {
@@ -288,6 +352,25 @@ describe("TASK 002 exact prompt through the authenticated owner Telegram path", 
     const sqlite = await db.getSqliteDatabase();
     expect((sqlite.prepare("SELECT COUNT(*) AS c FROM ryze_memory WHERE userId = ? AND sourceRef = ?").get(ownerId, body.taskId) as { c: number }).c).toBe(0);
     expect((sqlite.prepare("SELECT COUNT(*) AS c FROM ryze_skills WHERE userId = ?").get(ownerId) as { c: number }).c).toBe(0);
+  });
+
+  it("handles the owner's actual fenced Telegram prompt end-to-end: no fixture, no safe_analysis, exact 125-byte file queued", async () => {
+    openCodeSpy.mockClear();
+    const response = await inbound(FENCED_PROMPT, "31101");
+    expect(response.status).toBe(202);
+    const body = await response.json() as { taskId: string; fileQueued: boolean };
+    expect(body.fileQueued).toBe(true);
+    expect(openCodeSpy).not.toHaveBeenCalled();
+    const task = await db.getTask(ownerId, body.taskId);
+    expect(task).toMatchObject({ action: "create_temp_text_file", status: "IN_PROGRESS", lifecycleState: "CONTINUING" });
+    const evidence = JSON.parse(task!.executionEvidence!) as Record<string, Record<string, unknown>>;
+    expect(evidence.fileCreation).toMatchObject({ filename: "ryze-live-test-002.txt", byteSize: 125, sha256: EXPECTED_FENCED_SHA });
+    expect(await readFile(path.join(tempRoot, "Ryze-Test-002", "ryze-live-test-002.txt"), "utf8")).toBe(EXPECTED_CONTENT);
+    const commands = (await sendFileCommands()).filter((command) => JSON.parse(command.payload ?? "{}").taskId === body.taskId);
+    expect(commands).toHaveLength(1);
+    const payload = JSON.parse(commands[0]!.payload!) as Record<string, unknown>;
+    expect(payload).toMatchObject({ originalName: "ryze-live-test-002.txt", byteSize: 125, contentHash: EXPECTED_FENCED_SHA });
+    expect(String(payload.caption)).not.toMatch(/Here is the file you requested/);
   });
 
   it("never selects an earlier uploaded fixture file and downloads exactly the generated bytes", async () => {
