@@ -1,4 +1,4 @@
-name: Windows specialist security acceptance
+name: Windows specialist security acceptance # text file retry validation
 
 on:
   workflow_dispatch:
