@@ -48,6 +48,9 @@ export async function runSandboxedResearchOperation(request: ResearchOp, options
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) return { ok: false, error: "research-root-missing" };
   const provider = await getVerifiedSandboxProvider();
   if (!provider) return { ok: false, error: "sandbox-unavailable" };
+  // The helper is a Node.js program; Node.js (V8) aborts inside Windows AppContainers (verified on the hosted
+  // windows-2022 runner: exit 134 in InitializeOncePerProcess). Fail closed until a non-Node helper exists.
+  if (process.platform === "win32") return { ok: false, error: "sandbox-runtime-unsupported" };
   const tmpBase = sandboxTmpRoot();
   fs.mkdirSync(tmpBase, { recursive: true, mode: 0o700 });
   const tmp = fs.mkdtempSync(path.join(tmpBase, "research-"));
