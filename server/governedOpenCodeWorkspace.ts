@@ -56,7 +56,8 @@ function invokeIcacls(target: string, args: string[], diagnostics: WindowsAclDia
     ...(result.error ? { error: sanitizeEvidence(result.error.message, 1024) } : {}),
   };
   diagnostics.push(entry);
-  if (result.error || result.status !== 0) {
+  const partialFailure = /failed processing\s+[1-9]\d*\s+files?/i.test(entry.stdout);
+  if (result.error || result.status !== 0 || partialFailure || entry.stderr.trim()) {
     throw new Error(`icacls failed during ${phase}.`);
   }
   return entry.stdout;
@@ -159,12 +160,12 @@ export function applyResearchSecurityBoundary(root: string) {
   const diagnostics: WindowsAclDiagnostic[] = [];
   try {
     captureEffectiveAcl(resolved, diagnostics, "before-root-policy");
-    invokeIcacls(resolved, ["/inheritance:r", "/grant:r", `${userSid}:(OI)(CI)(RX)`, "/deny", `${userSid}:(OI)(CI)(W,D)`, "/T", "/C"], diagnostics, "root-policy");
+    invokeIcacls(resolved, ["/inheritance:r", "/grant:r", `${userSid}:(OI)(CI)(RX)`, "/T", "/C"], diagnostics, "root-read-policy");
     captureEffectiveAcl(resolved, diagnostics, "after-root-policy");
-    const grantExistingFiles = (current: string) => {
+    const applyExistingFilePolicies = (current: string) => {
       for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
         const child = path.join(current, entry.name);
-        if (entry.isDirectory()) grantExistingFiles(child);
+        if (entry.isDirectory()) applyExistingFilePolicies(child);
         else if (entry.isFile()) {
           captureEffectiveAcl(child, diagnostics, "before-file-policy");
           invokeIcacls(child, ["/grant:r", `${userSid}:(R)`, "/deny", `${userSid}:(W,D)`, "/C"], diagnostics, "file-policy");
@@ -172,7 +173,16 @@ export function applyResearchSecurityBoundary(root: string) {
         }
       }
     };
-    grantExistingFiles(resolved);
+    applyExistingFilePolicies(resolved);
+    const denyDirectoryMutations = (current: string) => {
+      for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+        if (entry.isDirectory()) denyDirectoryMutations(path.join(current, entry.name));
+      }
+      captureEffectiveAcl(current, diagnostics, "before-directory-policy");
+      invokeIcacls(current, ["/deny", `${userSid}:(WD,AD,DC,DE)`, "/C"], diagnostics, "directory-mutation-policy");
+      captureEffectiveAcl(current, diagnostics, "after-directory-policy");
+    };
+    denyDirectoryMutations(resolved);
     for (const protectedName of [".env"]) {
       const protectedPath = path.join(resolved, protectedName);
       if (fs.existsSync(protectedPath)) {
