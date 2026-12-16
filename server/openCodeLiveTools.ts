@@ -290,7 +290,7 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
       });
       let storageKey: string | undefined;
       try {
-        const mimeType = /\\.md$/i.test(input.fileName) ? "text/markdown" : /\\.csv$/i.test(input.fileName) ? "text/csv" : /\\.json$/i.test(input.fileName) ? "application/json" : "text/plain";
+        const mimeType = /\.md$/i.test(input.fileName) ? "text/markdown" : /\.csv$/i.test(input.fileName) ? "text/csv" : /\.json$/i.test(input.fileName) ? "application/json" : "text/plain";
         const stored = await storagePut(`ryze/${context.ownerId}/generated/${input.fileName}`, artifact.bytes, mimeType);
         storageKey = stored.key;
         const storedBytes = await readFile(await getStoredFilePath(stored.key));
