@@ -28,7 +28,7 @@ vi.mock("./routers/ryze", async (importOriginal) => {
 
 const db = await import("./db");
 const selfModification = await import("./selfModification");
-const { registerWorkerRoutes, buildGeneratedSummaryArtifact, buildGeneratedPdfArtifact, requestsGeneratedSummaryFile, requestsNewTextFile, requestsMemorySummary, requestsArtifactConversion, parseExplicitTimerCommand } = await import("./workerApi");
+const { registerWorkerRoutes, buildGeneratedSummaryArtifact, buildGeneratedPdfArtifact, requestsGeneratedSummaryFile, requestsNewTextFile, requestsLatestFile, requestsMemorySummary, requestsArtifactConversion, parseExplicitTimerCommand } = await import("./workerApi");
 const { createOpenCodeLiveToolRegistry } = await import("./openCodeLiveTools");
 const ryzeRouter = await import("./routers/ryze");
 const storage = await import("./storage");
