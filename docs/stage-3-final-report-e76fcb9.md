@@ -8,7 +8,7 @@ Report date: 2026-12-16
 
 ## A. Source identity and delivery
 
-The implementation was continued on the existing `ryzegpt` worktree without force-pushes or history rewrites. The final pushed application revision is `e76fcb992777330d615108851606c662c871e267`; local `HEAD`, `origin/ryzegpt`, and `origin/ci/ws6` were aligned after the final push. The final source update package was built from that exact revision with the repository packaging auditor.
+The implementation was continued on the existing `ryzegpt` worktree without force-pushes or history rewrites. The final pushed application revision is `e76fcb992777330d615108851606c662c871e267` (the current branch head is documentation commit `38145cd`; source/package provenance remains pinned to the application revision). Local `HEAD`, `origin/ryzegpt`, and `origin/ci/ws6` are aligned. The final source update package was built from that exact revision with the repository packaging auditor.
 
 The Windows x64 update package is [`RyzeFramework-Windows-x64-UpdatePackage-e76fcb9.zip`](../release/e76fcb9/RyzeFramework-Windows-x64-UpdatePackage-e76fcb9.zip). Its SHA-256 is `360c1de45474e5492da6868a003ea08bcc47e9f4a0d89362aa285a664df0b386`; it contains 660 files and includes `Update-Ryze.cmd` at the extracted root. The companion [`SHA-256 file`](../release/e76fcb9/RyzeFramework-Windows-x64-UpdatePackage-e76fcb9-SHA256.txt) and [`file listing`](../release/e76fcb9/RyzeFramework-Windows-x64-UpdatePackage-e76fcb9-file-listing.txt) are included. The package auditor passed integrity, required-file, forbidden-content, Windows-name, critical-restore-manifest, and revision-marker checks. No owner credentials or runtime database are packaged.
 
@@ -44,7 +44,7 @@ Local validation at the final implementation stage passed:
 - `npx tsc --noEmit -p .`: passed.
 - `git diff --check`: passed before the final integration commit.
 - Windows source-package audit: passed, 660 package files, critical restore manifests matched.
-- Earlier Windows hosted-runner specialist-security and installer runs passed for preceding exact revisions (including runs `49779515019` and `49779515005`). New exact-revision runs were triggered by the final push as `49806700914` (specialist security) and `49806700586` (installer) and were still in progress when this report was prepared; their results must be checked before treating the final revision as hosted-runner verified.
+- Earlier Windows hosted-runner specialist-security and installer runs passed for preceding exact revisions (including runs `49779515019` and `49779515005`). The exact application-code push runs `49806700914` (specialist security) and `49806700586` (installer) completed successfully. The follow-up documentation-head runs `49806965216` (specialist security) and `49806965457` (installer) also completed successfully. These are hosted-runner results, not owner-laptop acceptance.
 
 The prior scripted live OpenCode evidence was 8/8 on its stated Linux/scripted-provider scope. It was not owner-laptop acceptance and did not establish real provider or Windows physical-device behavior.
 
