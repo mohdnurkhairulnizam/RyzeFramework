@@ -353,7 +353,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     id: "governed.specialist_delegation", label: "Governed internal specialist delegation", category: "governed_execution",
     description: "Creates owner-bound specialist plans with isolated workspace paths and explicit permissions that are never inherited from a parent task.",
     states: ["present_in_source", "installed", "registered", "enabled", "needs_setup", "unavailable"],
-    detail: `Filesystem read-only protection is separate from process execution. Eligible build/repair execution has journal/evidence binding; researcher execution is blocked until an OS network boundary exists (${inspectResearchNetworkBoundary().mechanism}). Provider egress=${inspectResearchNetworkBoundary().providerEgress}; child inheritance=${inspectResearchNetworkBoundary().childProcessCoverage}; durable assignment/restart/cancellation evidence is persisted separately.`,
+    detail: `Filesystem read-only protection is separate from process execution. Eligible build/repair execution has journal/evidence binding; the researcher specialist runs only through the verified OS sandbox with an egress broker (${inspectResearchNetworkBoundary().mechanism}) and fails closed where the boundary is unavailable (for example, Windows until a non-Node helper exists). Provider egress=${inspectResearchNetworkBoundary().providerEgress}; child inheritance=${inspectResearchNetworkBoundary().childProcessCoverage}; durable assignment/restart/cancellation evidence is persisted separately.`,
   }));
   entries.push(makeEntry({
     id: "governed.external_consultation", label: "Adviser-only external consultation", category: "governed_execution",
