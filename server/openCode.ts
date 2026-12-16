@@ -157,6 +157,13 @@ function isToolMessage(message: OpenCodeMessage) {
 }
 
 function boundedKeys(value: unknown): string[] {
+  if (typeof value === "string" && value.length < 200_000) {
+    try { const parsed: unknown = JSON.parse(value); if (parsed && typeof parsed === "object") value = parsed; } catch { /* not JSON */ }
+  }
+  if (Array.isArray(value) && value.length > 0 && typeof value[0] === "object") {
+    const first = value.find(item => item && typeof item === "object") as Record<string, unknown> | undefined;
+    if (first && typeof first.text === "string") { try { const parsed: unknown = JSON.parse(first.text); if (parsed && typeof parsed === "object") value = parsed; } catch { /* not JSON */ } }
+  }
   if (!value || typeof value !== "object" || Array.isArray(value)) return [];
   return Object.keys(value as Record<string, unknown>).sort().slice(0, 40);
 }
@@ -173,21 +180,33 @@ function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[
       const name = typeof part.name === "string" ? part.name : typeof part.tool === "string" ? part.tool : typeof state?.tool === "string" ? state.tool : null;
       const status = typeof part.status === "string" ? part.status : typeof state?.status === "string" ? state.status : null;
       const callId = typeof part.callID === "string" ? part.callID : typeof part.callId === "string" ? part.callId : typeof part.id === "string" && type !== "tool-result" && type !== "tool_result" ? part.id : typeof state?.callID === "string" ? state.callID : typeof state?.callId === "string" ? state.callId : null;
-      const payload = part.output ?? part.result ?? part.value ?? state?.output ?? state?.result;
+      // OpenCode 2.3.0 tool parts carry input plus a completed state whose output is
+      // state.content: [{type:"text", text:"<json>"}]. Older shapes used output/result/value.
+      const payload = part.output ?? part.result ?? part.value ?? state?.output ?? state?.result ?? state?.content;
       const input = part.input ?? part.arguments ?? state?.input;
+      const hasInput = input !== undefined && input !== null;
       const isResult = type === "tool-result" || type === "tool_result" || /result/.test(type) || Boolean(part.output || part.result || part.value || state?.output || state?.result || status === "completed" || status === "error" || status === "failed");
       const hasStructuredPayload = payload !== undefined && payload !== null;
+      const base = { callId: callId?.slice(0, 120) ?? null, name: name?.slice(0, 80) ?? null, status: status?.slice(0, 40) ?? null };
+      if (hasInput && !isResult) {
+        evidence.push({ ...base, kind: "call", inputKeys: boundedKeys(input), resultKeys: [], verifiedResult: false });
+        continue;
+      } else if (hasInput && type === "tool" && !/result/.test(type)) {
+        // A single OpenCode tool part holds both the call and its result.
+        evidence.push({ ...base, kind: "call", inputKeys: boundedKeys(input), resultKeys: [], verifiedResult: false });
+        evidence.push({ ...base, kind: "result", inputKeys: [], resultKeys: boundedKeys(payload), verifiedResult: isResult && hasStructuredPayload && status !== "error" && status !== "failed" && status !== "rejected" });
+        continue;
+      }
       evidence.push({
-        callId: callId?.slice(0, 120) ?? null,
-        name: name?.slice(0, 80) ?? null,
+        ...base,
         kind: isResult ? "result" : "call",
-        status: status?.slice(0, 40) ?? null,
         inputKeys: boundedKeys(input),
         resultKeys: boundedKeys(payload),
         verifiedResult: isResult && hasStructuredPayload && status !== "error" && status !== "failed" && status !== "rejected",
       });
     }
   }
+
   return evidence.slice(-40);
 }
 
@@ -252,7 +271,10 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
     }
     if (typeof latest.time?.completed === "number" || latest.finish) {
       const answer = extractText(latest);
-      if (answer) return { text: answer.slice(0, 10_000), toolEvidence: collectToolEvidence(recentMessages) };
+      if (answer) {
+        if (process.env.RYZE_OPENCODE_DEBUG === "1") { try { (await import("node:fs")).writeFileSync(process.env.RYZE_OPENCODE_DEBUG_FILE ?? "/tmp/ryze-oc-debug.json", JSON.stringify({ rawMessages, recent: recentMessages, evidence: collectToolEvidence(recentMessages) }, null, 1).slice(0, 2_000_000)); } catch { /* debug only */ } }
+        return { text: answer.slice(0, 10_000), toolEvidence: collectToolEvidence(recentMessages) };
+      }
       // A bounded Ryze tool call is an intermediate assistant message. OpenCode
       // may mark it complete before the model receives the tool result and emits
       // the user-visible answer. Keep polling instead of reporting a false
