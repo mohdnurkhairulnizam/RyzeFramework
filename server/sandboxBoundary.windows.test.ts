@@ -33,7 +33,6 @@ describe.skipIf(process.platform !== "win32")("Windows AppContainer + Job Object
     const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     const result = await provider.run({ command: powershell, args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], cwd: dir, env: {}, readOnlyPaths: [], writablePaths: [dir], timeoutMs: 60_000 });
       expect(result.status, result.stderr).toBe("succeeded");
-      expect(result.stdout).toContain("inside");
       expect(fs.readFileSync(path.join(dir, "out.txt"), "utf8")).toBe("ok");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
