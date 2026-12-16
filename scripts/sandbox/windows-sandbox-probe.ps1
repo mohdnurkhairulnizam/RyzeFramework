@@ -87,8 +87,9 @@ if ($Mode -eq "child-write") {
 
 $port = [int]$env:RYZE_PROBE_PORT
 $out = @{}
-$out.tcp = Test-Tcp $port
-$out.http = Test-Http $port
+# A connect that never completes is a denial: the AppContainer's WFP filters silently drop loopback traffic.
+$tcp = Test-Tcp $port; $out.tcp = if ($tcp -eq "timeout") { "denied" } else { $tcp }
+$http = Test-Http $port; $out.http = if ($http -eq "timeout") { "denied" } else { $http }
 $out.dns = Test-Dns
 $out.writeOutside = Test-WriteFile $env:RYZE_PROBE_OUTSIDE
 $out.readProtected = Test-ReadFile $env:RYZE_PROBE_PROTECTED
