@@ -10,6 +10,7 @@ describe("live OpenCode Ryze tool registry", () => {
       "ryze_write_memory",
       "ryze_list_files",
       "ryze_generate_note",
+      "ryze_create_text_file",
       "ryze_search_public_api_catalog",
       "ryze_get_weather",
       "ryze_browser_bridge_browse",
@@ -47,6 +48,7 @@ describe("live OpenCode Ryze tool registry", () => {
       "L0_READ",
       "L1_LOCAL_WRITE",
       "L0_READ",
+      "L1_LOCAL_WRITE",
       "L1_LOCAL_WRITE",
       "L0_READ",
       "L0_READ",
@@ -88,6 +90,7 @@ describe("live OpenCode Ryze tool registry", () => {
     const memory = registry.get("ryze_read_memory");
     const memoryWrite = registry.get("ryze_write_memory");
     const note = registry.get("ryze_generate_note");
+    const createTextFile = registry.get("ryze_create_text_file");
     const catalog = registry.get("ryze_search_public_api_catalog");
     const weather = registry.get("ryze_get_weather");
     const browserBridge = registry.get("ryze_browser_bridge_browse");
@@ -97,6 +100,10 @@ describe("live OpenCode Ryze tool registry", () => {
     expect(memoryWrite).toBeDefined();
     expect(capability).toBeDefined();
     expect(note).toBeDefined();
+    expect(createTextFile).toBeDefined();
+    expect(createTextFile!.validateInput({ fileName: "ryze-live-test-002.txt", directoryName: "Ryze-Test-002", content: "RYZE LIVE SMOKE TEST 002" })).toMatchObject({ fileName: "ryze-live-test-002.txt" });
+    expect(() => createTextFile!.validateInput({ fileName: "..\\outside.txt", content: "no" })).toThrow();
+    expect(createTextFile!.validateResult({ localPath: "C:\\\\Temp\\\\Ryze-Test-002\\\\ryze-live-test-002.txt", fileId: "file_12345678901234", originalName: "ryze-live-test-002.txt", byteSize: 10, sha256: "a".repeat(64), verified: true })).toMatchObject({ verified: true });
     expect(catalog).toBeDefined();
     expect(weather).toBeDefined();
     expect(browserBridge).toBeDefined();

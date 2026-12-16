@@ -105,6 +105,7 @@ import { catalogAdapterPromotionCommandSchema, parseCatalogAdapterPromotionComma
 import { createExactSelfEvolutionProposal, createImageProposal, createSelfModificationApproval, createSelfModificationMasterApproval, consumeSelfModificationApproval, consumeSelfModificationMasterApproval, executeApprovedImageProposal, getSelfModificationProposal, listSelfModificationProposals } from "../selfModification";
 import { buildExactSelfEvolutionProposal } from "../governedSelfEvolution";
 import { readRyzeClock, RYZE_WAKE_INTERVAL_MS } from "../ryzeWakeLoop";
+import { bindOpenCodeTaskContext } from "../openCodeTaskContext";
 
 const maxUploadBytes = 5 * 1024 * 1024;
 const allowedMimeTypes = new Set([
@@ -374,6 +375,7 @@ export type OpenCodeChatOptions = {
   /** Capability questions are answered from a fresh runtime inspection for the owner only. */
   allowCapabilityAnswer?: boolean;
   capabilityDependencies?: CapabilityReportDependencies;
+  telegramOrigin?: { chatId: string; senderId: string; messageId: string };
 };
 
 export async function runOpenCodeChat(
@@ -449,9 +451,17 @@ export async function runOpenCodeChat(
     } catch {
       // A legacy/test adapter may not export the optional detailed method.
     }
-    const openCodeResult = typeof detailedPrompt === "function"
-      ? await detailedPrompt(openCodeSessionId, prompt)
-      : { text: await openCodeAdapter.sendOpenCodePrompt(openCodeSessionId, prompt), toolEvidence: [] };
+    const unbindTaskContext = options.telegramOrigin
+      ? bindOpenCodeTaskContext(openCodeSessionId, { ownerId: userId, taskId: task.id, telegramOrigin: options.telegramOrigin })
+      : undefined;
+    let openCodeResult: { text: string; toolEvidence: Awaited<ReturnType<typeof openCodeAdapter.sendOpenCodePromptDetailed>>["toolEvidence"] };
+    try {
+      openCodeResult = typeof detailedPrompt === "function"
+        ? await detailedPrompt(openCodeSessionId, prompt)
+        : { text: await openCodeAdapter.sendOpenCodePrompt(openCodeSessionId, prompt), toolEvidence: [] };
+    } finally {
+      unbindTaskContext?.();
+    }
     const answer = openCodeResult.text;
     const toolCalls = openCodeResult.toolEvidence.filter(item => item.kind === "call");
     const successfulResults = openCodeResult.toolEvidence.filter(item => {

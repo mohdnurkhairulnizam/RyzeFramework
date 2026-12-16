@@ -6,7 +6,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
@@ -14,7 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 describe("managed Windows OpenCode configuration", () => {
   it("surfaces the fixed Browser Bridge tool and keeps it behind the named permission", async () => {
     const tempRoot = mkdtempSync(
-      path.join(os.tmpdir(), "ryze-opencode-config-")
+      path.join(process.cwd(), "ryze-opencode-config-")
     );
     const installDir = path.join(tempRoot, "install");
     const localAppData = path.join(tempRoot, "local-app-data");
@@ -83,6 +82,7 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_write_memory",
         "ryze_list_files",
         "ryze_generate_note",
+        "ryze_create_text_file",
         "ryze_search_public_api_catalog",
         "ryze_get_weather",
         "ryze_browser_bridge_browse",
@@ -131,6 +131,11 @@ describe("managed Windows OpenCode configuration", () => {
         tools.find(tool => tool.name === "ryze_browser_bridge_browse")
           ?.description
       ).toContain("fixed local POST /browse endpoint");
+      expect(config.permissions).toContainEqual({
+        action: "ryze_create_text_file",
+        resource: "*",
+        effect: "allow",
+      });
       expect(config.permissions).toContainEqual({
         action: "ryze_browser_bridge_browse",
         resource: "*",

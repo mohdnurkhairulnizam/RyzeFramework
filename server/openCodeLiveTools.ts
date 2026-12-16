@@ -7,8 +7,9 @@ import { z } from "zod";
 import { listFiles, saveFileMetadata, searchMemory } from "./db";
 import { createReviewedMemory } from "./memoryGovernance";
 import { activeMemoryProvider } from "./memoryProviderRuntime";
-import { getStoredFilePath, storagePut } from "./storage";
+import { getStoredFilePath, storageDelete, storagePut } from "./storage";
 import { makeGeneratedNote } from "./ryzeDemo";
+import { createLocalTextArtifact } from "./localTextArtifact";
 import { validateGeneratedArtifact } from "./resultValidators";
 import { OpenCodeToolRegistry } from "./openCodeToolPolicy";
 import { loadVendedPublicApiCatalog, searchPublicApiCatalog } from "./publicApiCatalog";
@@ -71,6 +72,19 @@ const writeMemoryResult = z.object({
 const listFilesResult = z.object({ files: z.array(z.object({ id: z.string(), originalName: z.string().max(120), mimeType: z.string().max(120), byteSize: z.number().int().nonnegative(), source: z.string().max(32) })).max(50) }).strict();
 const generateNoteInput = z.object({ prompt: z.string().trim().min(2).max(2000) }).strict();
 const generateNoteResult = z.object({ fileId: z.string().regex(/^file_[A-Za-z0-9_-]{14}$/), originalName: z.string().regex(/^ryze-note-[A-Za-z0-9_-]{1,80}\.md$/), byteSize: z.number().int().positive().max(5 * 1024 * 1024) }).strict();
+const createTextFileInput = z.object({
+  directoryName: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/).optional(),
+  fileName: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(?:txt|md|csv|json)$/i),
+  content: z.string().min(1).max(64 * 1024),
+}).strict();
+const createTextFileResult = z.object({
+  localPath: z.string().max(4096),
+  fileId: z.string().regex(/^file_[A-Za-z0-9_-]{14}$/),
+  originalName: z.string().max(120),
+  byteSize: z.number().int().positive().max(64 * 1024),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  verified: z.literal(true),
+}).strict();
 const publicApiCatalogInput = z.object({ query: z.string().trim().max(160).default(""), category: z.string().trim().max(100).optional(), auth: z.string().trim().max(80).optional(), https: z.enum(["Yes", "No", "Unknown"]).optional(), cors: z.enum(["Yes", "No", "Unknown"]).optional() }).strict();
 const publicApiCatalogResult = z.object({ entries: z.array(z.object({ name: z.string().max(160), description: z.string().max(500), auth: z.string().max(80), https: z.enum(["Yes", "No", "Unknown"]), cors: z.enum(["Yes", "No", "Unknown"]), documentationUrl: z.string().url(), category: z.string().max(100), status: z.literal("catalog-only") })).max(100), note: z.string().max(300) }).strict();
 const weatherResult = z.object({
@@ -260,6 +274,78 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     },
     validateResult: value => generateNoteResult.parse(value),
     timeoutMs: 10_000,
+    maxResultBytes: 10_000,
+  });
+  registry.register({
+    name: "ryze_create_text_file",
+    description: "Create and verify a new TXT, Markdown, CSV, or JSON file in a named direct child of the system temporary directory, then register the exact artifact against the current owner task and originating private Telegram chat for delivery. Never accesses arbitrary paths, executes commands, overwrites files, or substitutes an existing upload.",
+    risk: "L1_LOCAL_WRITE",
+    inputSchema: {
+      type: "object",
+      properties: {
+        directoryName: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" },
+        fileName: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\\.(txt|md|csv|json)$" },
+        content: { type: "string", minLength: 1, maxLength: 65536 },
+      },
+      required: ["fileName", "content"],
+      additionalProperties: false,
+    },
+    validateInput: value => createTextFileInput.parse(value),
+    execute: async (rawInput, context) => {
+      if (!context || !context.taskId || context.origin.kind !== "telegram" || !context.origin.chatId || !context.origin.senderId || !context.origin.messageId) {
+        throw new Error("Text-file creation is available only inside a task-bound authorized private Telegram conversation.");
+      }
+      const input = createTextFileInput.parse(rawInput);
+      const artifact = await createLocalTextArtifact({
+        directoryName: input.directoryName,
+        fileName: input.fileName,
+        content: input.content,
+      });
+      let storageKey: string | undefined;
+      try {
+        const mimeType = /\.md$/i.test(input.fileName) ? "text/markdown" : /\.csv$/i.test(input.fileName) ? "text/csv" : /\.json$/i.test(input.fileName) ? "application/json" : "text/plain";
+        const stored = await storagePut(`ryze/${context.ownerId}/generated/${input.fileName}`, artifact.bytes, mimeType);
+        storageKey = stored.key;
+        const storedBytes = await readFile(await getStoredFilePath(stored.key));
+        if (!storedBytes.equals(artifact.bytes)) throw new Error("The managed artifact failed exact byte-for-byte read-back verification.");
+        validateGeneratedArtifact({
+          originalName: input.fileName,
+          mimeType,
+          byteSize: storedBytes.length,
+          storageKey: stored.key,
+          source: "generated",
+          category: "documents",
+        });
+        const file = await saveFileMetadata(context.ownerId, {
+          taskId: context.taskId,
+          storageKey: stored.key,
+          originalName: input.fileName,
+          mimeType,
+          byteSize: storedBytes.length,
+          category: "documents",
+          source: "generated",
+          telegramOrigin: {
+            chatId: context.origin.chatId,
+            senderId: context.origin.senderId,
+            messageId: `generated:${context.origin.messageId}:${context.taskId}`,
+          },
+          generatorLabel: "opencode-local-text-file-v1",
+        });
+        return {
+          fileId: file.id,
+          originalName: file.originalName,
+          byteSize: file.byteSize,
+          sha256: artifact.sha256,
+          verified: true as const,
+          localPath: artifact.absolutePath,
+        };
+      } catch (error) {
+        if (storageKey) await storageDelete(storageKey).catch(() => undefined);
+        throw error;
+      }
+    },
+    validateResult: value => createTextFileResult.parse(value),
+    timeoutMs: 15_000,
     maxResultBytes: 10_000,
   });
   registry.register({
