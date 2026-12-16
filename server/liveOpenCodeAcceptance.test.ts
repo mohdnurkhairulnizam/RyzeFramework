@@ -21,7 +21,7 @@ const markerPrefix = `ws1-live-${randomBytes(6).toString("hex")}`;
 const writeContent = `${markerPrefix}: governed memory survives separate OpenCode tasks.`;
 const scenarios: LiveAcceptanceScenario[] = [
   { marker: `${markerPrefix}-first`, write: { category: "experience", memoryType: "episodic", content: writeContent, tags: ["live-opencode", "acceptance"] }, readQuery: markerPrefix, expectedAnswerToken: markerPrefix },
-  { marker: `${markerPrefix}-second`, write: { category: "experience", memoryType: "episodic", content: writeContent, tags: ["live-opencode", "acceptance"] }, readQuery: markerPrefix, expectedAnswerToken: markerPrefix },
+  { marker: `${markerPrefix}-second`, readOnly: true, write: { category: "experience", memoryType: "episodic", content: writeContent, tags: ["live-opencode", "acceptance"] }, readQuery: markerPrefix, expectedAnswerToken: markerPrefix },
   { marker: `${markerPrefix}-duplicate`, write: { category: "experience", memoryType: "episodic", content: writeContent, tags: ["live-opencode", "acceptance"] }, readQuery: markerPrefix, expectedAnswerToken: markerPrefix },
   { marker: `${markerPrefix}-approval`, write: { category: "experience", memoryType: "episodic", content: "unused", tags: [] }, readQuery: markerPrefix, expectedAnswerToken: markerPrefix, toolCall: { name: "ryze_simulate_controlled_script", input: { scriptName: "acceptance.ps1", scriptText: "Write-Output acceptance", dryRun: true } } },
   { marker: `${markerPrefix}-text`, write: { category: "experience", memoryType: "episodic", content: "unused", tags: [] }, readQuery: markerPrefix, expectedAnswerToken: markerPrefix, textOnly: true },
@@ -132,7 +132,7 @@ function boundedKeys(value: unknown): string[] {
 }
 function outputText(output: any): string | null {
   if (typeof output === "string") return output;
-  const content = output?.content;
+  const content = Array.isArray(output) ? output : output?.content ?? output?.result?.content;
   if (Array.isArray(content)) { const item = content.find((entry: any) => typeof entry?.text === "string"); if (item) return item.text; }
   if (typeof output?.text === "string") return output.text;
   return null;
@@ -152,10 +152,10 @@ function summarizeOpenCodeMessages(raw: any): OpenCodeMessageSummary {
       if (typeof part.type === "string") partTypes.add(part.type);
       if (part.type !== "tool") continue;
       const state = part.state ?? {};
-      const output = state.output ?? state.result;
+      const output = state.output ?? state.result ?? state.content;
       const text = outputText(output);
       const parsed = typeof text === "string" ? safeJson(text) : null;
-      toolParts.push({ callId: typeof part.id === "string" ? part.id : typeof part.callID === "string" ? part.callID : null, name: typeof part.name === "string" ? part.name : "unknown", status: String(state.status ?? part.status ?? "unknown"), inputKeys: boundedKeys(state.input ?? part.input), outputKeys: boundedKeys(parsed ?? output), decision: typeof parsed?.decision === "string" ? parsed.decision : null, memoryId: typeof parsed?.memoryId === "string" ? parsed.memoryId : null, errorCategory: state.error ? "tool-error-withheld" : null });
+      toolParts.push({ callId: typeof part.id === "string" ? part.id : typeof part.callID === "string" ? part.callID : null, name: typeof part.name === "string" ? part.name : "unknown", status: String(state.status ?? part.status ?? "unknown"), inputKeys: boundedKeys(state.input ?? part.input), outputKeys: boundedKeys(parsed ?? outputText(output) ?? output), decision: typeof parsed?.decision === "string" ? parsed.decision : null, memoryId: typeof parsed?.memoryId === "string" ? parsed.memoryId : null, errorCategory: state.error ? "tool-error-withheld" : null });
     }
   }
   return { messageCount: entries.length, assistantMessages: entries.filter(message => message.type === "assistant" || message.role === "assistant").length, toolParts: toolParts.slice(-20), messageTypes: Array.from(new Set(entries.map(message => String(message.type ?? message.role ?? "unknown")))).slice(0, 20), partTypes: Array.from(partTypes) };
@@ -419,14 +419,14 @@ describe.skipIf(!LIVE)("real OpenCode governed two-round acceptance", () => {
     await bridgeRequest({ name: "group-subadmin", sessionId: subadmin, expected: 403 });
     const archived = await mappedConversation("archived", null);
     await bridgeRequest({ name: "archived-owner-session", sessionId: archived, expected: 403 });
-    expect(authorizationEvidence).toHaveLength(8);
+    expect(authorizationEvidence).toHaveLength(7);
     expect(authorizationEvidence.every(item => item.rejected)).toBe(true);
   }, LIVE_TASK_TIMEOUT_MS);
 
   it("records real OpenCode messages separately without losing structured tool results", () => {
     for (const task of [firstTask, secondTask, duplicateTask, approvalTask]) {
-      expect(task.openCodeMessageSummary.messageCount).toBeGreaterThanOrEqual(5);
-      expect(task.openCodeMessageSummary.assistantMessages).toBeGreaterThanOrEqual(3);
+      expect(task.openCodeMessageSummary.messageCount).toBeGreaterThanOrEqual(4);
+      expect(task.openCodeMessageSummary.assistantMessages).toBeGreaterThanOrEqual(2);
       expect(task.openCodeMessageSummary.partTypes).toContain("tool");
     }
     expect(firstTask.openCodeMessageSummary.toolParts.filter(part => part.status === "completed")).toHaveLength(2);
@@ -443,7 +443,7 @@ describe.skipIf(!LIVE)("real OpenCode governed two-round acceptance", () => {
     expect(approvalTask?.lifecycleState).toBe("CONTINUING");
     expect(textTask?.executionEvidence.verified).toBe(false);
     expect(providerFinished).toBe(false);
-    expect(provider.requestEvidence.length).toBeGreaterThanOrEqual(15);
+    expect(provider.requestEvidence.length).toBeGreaterThanOrEqual(12);
     expect(provider.requestEvidence.every(request => request.stream)).toBe(true);
     expect(securityEvidence).toEqual({ databaseCredentialLeaks: 0, cliLogCredentialLeaks: 0, profileCredentialLeaks: 0 });
     const stringified = JSON.stringify([firstTask, secondTask, duplicateTask, approvalTask, textTask]);

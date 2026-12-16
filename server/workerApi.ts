@@ -1,3 +1,5 @@
+import { handleExecutableSkillTelegramCommand } from "./governedExecutableSkillsTelegram";
+import { verifyAndConsumeExecutableSkillApproval } from "./executableSkillApproval";
 import crypto from "node:crypto";
 import { readFile } from "node:fs/promises";
 import express, { type Express, type Request, type Response } from "express";
@@ -808,6 +810,17 @@ export function registerWorkerRoutes(app: Express) {
         const message = error instanceof Error ? error.message : "The specialist workflow was rejected safely.";
         const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, "specialist-workflow-rejected");
         return void res.status(202).json({ accepted: true, replyQueued: queued, specialistWorkflow: "rejected" });
+      }
+    }
+    if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && /^\/skills(?:@\w+)?\s+executable(?:\s|$)/i.test(input.data.text)) {
+      try {
+        const result = await handleExecutableSkillTelegramCommand({ userId, ownerScope: `owner:${userId}`, text: input.data.text, verifyApproval: verifyAndConsumeExecutableSkillApproval });
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${result.reply}`, undefined, `executable-skill-${result.status}`);
+        return void res.status(202).json({ taskId: null, accepted: true, replyQueued: queued, executableSkill: result.status });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "The executable skill command was rejected.";
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, "executable-skill-rejected");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, executableSkill: "rejected" });
       }
     }
     if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && /^\/governed-opencode(?:@\w+)?\s+/i.test(input.data.text)) {

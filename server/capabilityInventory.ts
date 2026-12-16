@@ -11,6 +11,8 @@ import { BROWSER_BRIDGE_PROVIDER_KEY, isFixedBrowserBridgeProposal } from "./bro
 import { getActiveCatalogAdapterProposal, listCatalogAdapterProposals } from "./catalogAdapterPersistence";
 import { readRuntimeIdentity, type RuntimeIdentity } from "./runtimeIdentity";
 import { inspectResearchNetworkBoundary } from "./governedResearchNetworkBoundary";
+import { describeExecutableSkillCapabilities } from "./governedExecutableSkills";
+import { inspectSandboxBoundary } from "./sandboxBoundary";
 import { configuredExternalConsultationProfile } from "./governedExternalConsultationRuntime";
 
 /**
@@ -277,11 +279,6 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   }
   if (pendingSkills.length) entries.push(makeEntry({ id: "skills.pending_activation", label: "Skills awaiting activation", category: "skill", description: "Registered skills that are approved or validated but not yet active.", states: ["registered", "pending_approval"], detail: `${pendingSkills.length} skill revision(s) awaiting owner activation.` }));
   if (failedSkills.length) entries.push(makeEntry({ id: "skills.failed_validation", label: "Skills that failed validation", category: "skill", description: "Skill revisions whose validation did not pass.", states: ["registered", "unavailable"], detail: `${failedSkills.length} skill revision(s) failed validation and cannot be loaded.` }));
-  entries.push(makeEntry({
-    id: "skills.executable_evolution", label: "Executable skill installation by Ryze", category: "skill",
-    description: "Ryze can register declarative skill revisions and describe a fail-closed executable staging contract; executable third-party code is not installed or activated automatically.",
-    states: ["present_in_source", "registered", "unavailable"], detail: "Executable staging requires an independently verified AppContainer, broker, or equivalent descendant-enforced OS sandbox. No such production boundary is provisioned; declarative L0_READ guidance remains the only activatable skill mode.",
-  }));
 
   // Adapters
   const activeAdapters = adapters.filter(adapter => adapter.active);
@@ -389,6 +386,13 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   }));
   entries.push(makeEntry({ id: "accounts.other_services", label: "Google, email, calendar, and other connected accounts", category: "accounts", description: "Owner-authorized cloud account management.", states: ["needs_setup"], detail: "Not integrated in this build.", requiresOwnerAction: true }));
 
+  // Stage 3 governed-execution contributions (runtime-probed, not claims).
+  for (const contribution of [describeExecutableSkillCapabilities, async () => { const boundary = await inspectSandboxBoundary(); return [{ id: "governed.os_sandbox", label: "Verified OS sandbox boundary", category: "governed_execution" as const, description: "Runtime-probed OS containment (Linux network namespace + Landlock; Windows AppContainer + Job Object) used for acquired code and research operations.", states: (boundary.status === "enforced" ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"]) as CapabilityState[], requiresOwnerAction: boundary.status !== "enforced", detail: `status=${boundary.status}; provider=${boundary.provider}; mechanism=${boundary.mechanism}; launcherDigest=${boundary.evidence?.launcherDigest ?? "none"}; probedAt=${boundary.evidence?.probedAt ?? "none"}` }]; }]) {
+    try {
+      const existing = new Set(entries.map(entry => entry.id));
+      for (const entry of await contribution()) if (!existing.has(entry.id)) entries.push(makeEntry({ ...entry, detail: `${entry.detail} Runtime-probed ${new Date().toISOString()}.` }));
+    } catch { probeErrors.push("stage3-contribution"); }
+  }
   return {
     version: CAPABILITY_INVENTORY_VERSION,
     generatedAt,
@@ -396,7 +400,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     entries,
     limitations: [
       "Ordinary chat has no shell, arbitrary-file, or generic network access; those tools exist only inside governed workspaces.",
-      "Researcher filesystem ACL protection is not network isolation. Production researcher launch fails closed until an OS-enforced boundary or narrowly scoped broker verifies provider egress and child-process inheritance.",
+      "Researcher operations execute inside a runtime-probed OS sandbox (Linux network namespace + Landlock; Windows AppContainer + Job Object); network fetch is only via the allowlisted HTTPS egress broker. Residual risk: the OpenCode model process itself runs unsandboxed on loopback with the local gateway; verify on the owner's Windows device via the live-test guide.",
       "Browser Bridge retrieves public HTTPS pages only; it is not full browser or computer control.",
       "A registered capability is not proof that its provider or account is healthy.",
       "No credentials, secrets, or private file contents are read for this report.",

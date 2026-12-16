@@ -15,6 +15,11 @@ describe("live OpenCode Ryze tool registry", () => {
       "ryze_browser_bridge_browse",
       "ryze_prepare_catalog_adapter_proposal",
       "ryze_simulate_controlled_script",
+      "ryze_skill_executable_status",
+      "ryze_skill_stage_executable",
+      "ryze_skill_activate_executable",
+      "ryze_skill_rollback_executable",
+      "ryze_skill_run_executable",
     ]);
     expect(definitions.map(definition => definition.risk)).toEqual([
       "L0_READ",
@@ -26,6 +31,11 @@ describe("live OpenCode Ryze tool registry", () => {
       "L0_READ",
       "L0_READ",
       "L0_READ",
+      "L2_CONTROLLED_EXECUTION",
+      "L0_READ",
+      "L2_CONTROLLED_EXECUTION",
+      "L2_CONTROLLED_EXECUTION",
+      "L2_CONTROLLED_EXECUTION",
       "L2_CONTROLLED_EXECUTION",
     ]);
   });

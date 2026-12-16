@@ -140,6 +140,41 @@ export default {
         options: { codemode: false },
         execute: (input, context) => callRyze("ryze_simulate_controlled_script", input, context),
       });
+      editor.add({
+        name: "ryze_skill_executable_status",
+        description: "Inspect the authenticated owner's durable executable-skill lifecycle, version history, approvals and evidence digests, plus the independently verified OS sandbox provider status. Read-only; never runs acquired code or returns raw command output.",
+        input: {"type":"object","properties":{},"additionalProperties":false},
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_skill_executable_status", input, context),
+      });
+      editor.add({
+        name: "ryze_skill_stage_executable",
+        description: "Explicitly authorized owner-local executable-skill inspection/evaluation/isolated staging/testing. No URL fetch or package installation. Requires verified OS sandbox, no network, bounded tests, deterministic findings, and a subsequent fresh owner approval; never activates code.",
+        input: {"type":"object","properties":{"sourcePath":{"type":"string","maxLength":4096},"catalogSource":{"type":"string","enum":["ecc","public"]},"catalogItemId":{"type":"string","maxLength":240},"search":{"type":"string","maxLength":160},"authorizeTestExecution":{"type":"boolean","const":true}},"required":["sourcePath","authorizeTestExecution"],"additionalProperties":false},
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_skill_stage_executable", input, context),
+      });
+      editor.add({
+        name: "ryze_skill_activate_executable",
+        description: "Activate only an exact TESTED executable-skill revision with fresh owner approval bound to owner/skill/revision/content/permission/findings digests, matching immutable evidence, approved permission scope, and a reverified OS sandbox. Replay and stale/tampered approvals are rejected; previous stable revision is retained.",
+        input: {"type":"object","properties":{"revisionId":{"type":"string","pattern":"^skill_revision_[A-Za-z0-9_-]{8,80}$"},"approvalId":{"type":"string","minLength":1,"maxLength":160}},"required":["revisionId","approvalId"],"additionalProperties":false},
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_skill_activate_executable", input, context),
+      });
+      editor.add({
+        name: "ryze_skill_rollback_executable",
+        description: "Explicitly switch this owner's active executable-skill pointer back to its retained last stable approved TESTED revision. Re-verifies immutable evidence and OS sandbox; retains both revisions and audits rollback. Never runs or reapproves code.",
+        input: {"type":"object","properties":{"skillId":{"type":"string","maxLength":80},"targetRevisionId":{"type":"string","pattern":"^skill_revision_[A-Za-z0-9_-]{8,80}$"}},"required":["skillId"],"additionalProperties":false},
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_skill_rollback_executable", input, context),
+      });
+      editor.add({
+        name: "ryze_skill_run_executable",
+        description: "Run only the owner's approved ACTIVE executable-skill revision in its verified OS sandbox with its exact immutable permissions/digests. No network, no raw output journal, bounded JSON input/output, cancellable process tree, one process per owner/skill, restart uncertainty is interrupted without replay. Requires explicit owner confirmation for L2 execution.",
+        input: {"type":"object","properties":{"skillId":{"type":"string","maxLength":80},"input":{"type":"object"},"idempotencyKey":{"type":"string","minLength":8,"maxLength":160}},"required":["skillId"],"additionalProperties":false},
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_skill_run_executable", input, context),
+      });
     });
   },
 };
@@ -161,6 +196,11 @@ const toolPermissions = [
   { action: "ryze_browser_bridge_browse", resource: "*", effect: "allow" },
   { action: "ryze_prepare_catalog_adapter_proposal", resource: "*", effect: "allow" },
   { action: "ryze_simulate_controlled_script", resource: "*", effect: "allow" },
+  { action: "ryze_skill_executable_status", resource: "*", effect: "allow" },
+  { action: "ryze_skill_stage_executable", resource: "*", effect: "allow" },
+  { action: "ryze_skill_activate_executable", resource: "*", effect: "allow" },
+  { action: "ryze_skill_rollback_executable", resource: "*", effect: "allow" },
+  { action: "ryze_skill_run_executable", resource: "*", effect: "allow" },
 ];
 const selectedModel = gatewayConfigured
   ? { name: "FreeLLMAPI (automatic selection; configured in FreeLLMAPI)", modelID: "auto" }

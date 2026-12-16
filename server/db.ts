@@ -6,6 +6,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import path from "node:path";
 import crypto from "node:crypto";
 import { ensureResearchRunSchema } from "./governedResearchRuns";
+import { ensureExecutableSkillsSchema } from "./governedExecutableSkillStore";
 import { nanoid } from "nanoid";
 import {
   ryzeFiles,
@@ -70,6 +71,7 @@ export async function getDb() {
     ensureTaskLifecycleSchema(_sqlite);
     ensureExternalConsultationSchema(_sqlite);
     ensureResearchRunSchema(_sqlite);
+    ensureExecutableSkillsSchema(_sqlite);
   }
   return _db;
 }

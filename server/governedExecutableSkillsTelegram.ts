@@ -3,17 +3,21 @@ import {
   runActiveExecutableSkill, stageExecutableSkill,
   type ExecutableSkillOptions, type VerifyExecutableSkillApproval,
 } from "./governedExecutableSkills";
+import { requestExecutableSkillActivationApproval, resolveExecutableSkillActivationApproval } from "./executableSkillApproval";
 
 export type ExecutableSkillTelegramCommand =
   | { action: "status" }
   | { action: "stage"; sourcePath: string; catalogSource?: "ecc" | "public"; catalogItemId?: string }
+  | { action: "request"; revisionId: string }
+  | { action: "approve"; approvalId: string }
+  | { action: "deny"; approvalId: string }
   | { action: "activate"; revisionId: string; approvalId: string }
   | { action: "rollback"; skillId?: string; targetRevisionId?: string }
   | { action: "run"; skillId: string; input: Record<string, unknown> };
 const skillIdPattern = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/;
 const revisionPattern = /^skill_revision_[A-Za-z0-9_-]{8,80}$/;
 const approvalPattern = /^[A-Za-z0-9_.:@-]{1,160}$/;
-const usage = "Use /skills executable status | stage <local-path> | activate <revisionId> <approvalId> | rollback [skillId] [targetRevisionId] | run <skillId> [--input <JSON-object>]. Stage supports --catalog ecc|public --item <exact-id>. No URLs, package installation, auto-approval, or network grant.";
+const usage = "Use /skills executable status | stage <local-path> | request <revisionId> | approve <approvalId> | deny <approvalId> | activate <revisionId> <approvalId> | rollback [skillId] [targetRevisionId] | run <skillId> [--input <JSON-object>]. Stage supports --catalog ecc|public --item <exact-id>. No URLs, package installation, auto-approval, or network grant.";
 
 function splitBounded(value: string): string[] | null {
   if (value.length > 9000) return null;
@@ -55,6 +59,8 @@ export function parseExecutableSkillTelegramCommand(text: string): ExecutableSki
     if ((command.catalogSource && !command.catalogItemId) || (command.catalogItemId && !command.catalogSource)) return null;
     return command;
   }
+  if (action === "request" && args.length === 1 && revisionPattern.test(args[0])) return { action, revisionId: args[0] };
+  if ((action === "approve" || action === "deny") && args.length === 1 && args[0].startsWith("approval_") && approvalPattern.test(args[0])) return { action, approvalId: args[0] };
   if (action === "activate" && args.length === 2 && revisionPattern.test(args[0]) && approvalPattern.test(args[1])) return { action, revisionId: args[0], approvalId: args[1] };
   if (action === "rollback") {
     if (!args.length) return { action };
@@ -103,6 +109,15 @@ export async function handleExecutableSkillTelegramCommand(input: {
     const result = await stageExecutableSkill({ ownerId: input.userId, sourcePath: command.sourcePath, authorizeTestExecution: true, signal: input.options?.signal, options: input.options, ...(command.catalogSource && command.catalogItemId ? { catalogSource: command.catalogSource, catalogItemId: command.catalogItemId } : {}) });
     const approval = result.approvalRequirement ? `\nApproval binding: owner=${result.approvalRequirement.ownerId}; skill=${result.approvalRequirement.skillId}; revision=${result.approvalRequirement.revisionId}; content=${result.approvalRequirement.contentDigest}; permissions=${result.approvalRequirement.permissionsDigest}; findings=${result.approvalRequirement.findingsDigest}; evidence=${result.approvalRequirement.evidenceDigest}.\nAfter a fresh owner approval record is created, use /skills executable activate ${result.approvalRequirement.revisionId} <approvalId>. TESTED is not ACTIVE.` : "";
     return { reply: reply(`${result.reason}\nStage=${result.stageId}; revision=${result.revisionId ?? "none"}; skill=${result.skillId ?? "none"}; status=${result.revisionStatus ?? "none"}\nRisk=${result.riskVerdict}; findings=${result.findings.map(finding => `${finding.code}:${finding.severity}`).join(",") || "none"}\nEvidence digest=${result.evidenceDigest ?? "none"}${approval}`), status: result.status === "rejected" ? "rejected" : result.status === "tested" ? "completed" : "blocked" };
+  }
+  if (command.action === "request") {
+    const result = await requestExecutableSkillActivationApproval(input.userId, command.revisionId);
+    return { reply: reply(`Activation approval requested for ${command.revisionId}.\nApproval id: ${result.approvalId}\nBound digest: ${result.digest}\nNothing is active yet. As owner, reply "/skills executable approve ${result.approvalId}" to approve, or "... deny ${result.approvalId}" to reject. Then "/skills executable activate ${command.revisionId} ${result.approvalId}".`), status: "completed" };
+  }
+  if (command.action === "approve" || command.action === "deny") {
+    const ok = await resolveExecutableSkillActivationApproval(input.userId, command.approvalId, command.action === "approve" ? "approved" : "denied", `telegram_owner:${input.userId}:${input.ownerScope}`);
+    if (!ok) return { reply: `No pending executable-skill approval ${command.approvalId} for this owner (already resolved or unknown).`, status: "rejected" };
+    return { reply: command.action === "approve" ? `Approval ${command.approvalId} recorded. Nothing is active yet; run "/skills executable activate <revisionId> ${command.approvalId}" to activate the exact tested revision. Approval is single-use and bound to the tested digests.` : `Approval ${command.approvalId} denied. No skill was activated.`, status: "completed" };
   }
   if (command.action === "activate") {
     if (!input.verifyApproval) return { reply: "Activation blocked: the canonical owner-approval verifier is not configured. No auto-approval was performed.", status: "blocked" };

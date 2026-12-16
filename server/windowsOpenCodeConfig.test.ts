@@ -88,6 +88,11 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_browser_bridge_browse",
         "ryze_prepare_catalog_adapter_proposal",
         "ryze_simulate_controlled_script",
+        "ryze_skill_executable_status",
+        "ryze_skill_stage_executable",
+        "ryze_skill_activate_executable",
+        "ryze_skill_rollback_executable",
+        "ryze_skill_run_executable",
       ]);
       expect(
         tools.find(tool => tool.name === "ryze_browser_bridge_browse")

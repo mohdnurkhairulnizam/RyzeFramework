@@ -1,4 +1,6 @@
 import { assertNonSecretContent } from "./nonSecretContent";
+import { configureExecutableSkillApprovalVerifier, registerExecutableSkillTools } from "./governedExecutableSkills";
+import { verifyAndConsumeExecutableSkillApproval } from "./executableSkillApproval";
 import { z } from "zod";
 import { listFiles, saveFileMetadata, searchMemory } from "./db";
 import { createReviewedMemory } from "./memoryGovernance";
@@ -348,5 +350,6 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     timeoutMs: 5_000,
     maxResultBytes: 5_000,
   });
+  configureExecutableSkillApprovalVerifier(verifyAndConsumeExecutableSkillApproval); registerExecutableSkillTools(registry);
   return registry;
 }

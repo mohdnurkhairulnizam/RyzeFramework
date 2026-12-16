@@ -12,6 +12,8 @@ export type LiveAcceptanceScenario = {
   toolCall?: { name: string; input: unknown };
   /** Deliberately answer without requesting a tool. */
   textOnly?: boolean;
+  /** Read-only scenario: skip the memory write round. */
+  readOnly?: boolean;
 };
 
 export type RecordedProviderRequest = {
@@ -121,7 +123,7 @@ export class ScriptedOpenAiProvider {
           finalText = "The governed tool returned an error. I cannot verify the requested action; the task remains resumable.";
         } else if (scenario.textOnly) {
           decision = "text-only-final";
-          finalText = "I can help with that; no tool evidence was recorded.";
+          finalText = "No action was requested; this is an informational reply without tool evidence.";
         } else if (scenario.toolCall) {
           if (roleToolResults.length === 0) {
             decision = "custom-tool-call";
@@ -130,6 +132,13 @@ export class ScriptedOpenAiProvider {
             decision = "custom-tool-final";
             finalText = "The bounded tool request has completed.";
           }
+        } else if (scenario.readOnly && writeResults.length === 0 && readResults.length > 0) {
+          const contents = readResults.map(message => toolContent(message)).join("\n");
+          decision = "read-tool-final";
+          finalText = contents.includes(scenario.expectedAnswerToken) ? `Verified memory read: ${scenario.expectedAnswerToken}. The structured tool result is ${contents.slice(0, 300)}` : "The tool read result did not contain the expected marker.";
+        } else if (scenario.readOnly && readResults.length === 0) {
+          decision = "read-tool-call";
+          toolCall = { id: `call_acceptance_read_${this.nextId}`, name: "ryze_read_memory", arguments: JSON.stringify({ query: scenario.readQuery }) };
         } else if (writeResults.length === 0) {
           decision = "write-tool-call";
           toolCall = { id: `call_acceptance_write_${this.nextId}`, name: "ryze_write_memory", arguments: JSON.stringify(scenario.write) };
