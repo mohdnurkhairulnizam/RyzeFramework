@@ -197,7 +197,7 @@ function requestsFileContent(text: string) {
   return /\b(file|document|attachment|attached|content)\b/i.test(text);
 }
 
-function requestsLatestFile(text: string) {
+export function requestsLatestFile(text: string) {
   // A request to create/generate/write a new file must reach OpenCode. Only
   // explicit retrieval language may use the latest-upload shortcut.
   if (/\b(?:create|make|generate|write|produce|build|save|export)\b/i.test(text)
