@@ -115,14 +115,21 @@ export function applyResearchSecurityBoundary(root: string) {
   const resolved = path.resolve(root);
   if (resolved === path.parse(resolved).root || !resolved.includes(`${path.sep}governed-workspaces${path.sep}`)) throw new Error("Refusing an unsafe researcher workspace security boundary.");
   if (process.platform !== "win32") return { platform: process.platform, enforced: true, mechanism: "filesystem-read-only-mode" } as const;
-  const user = process.env.USERNAME || process.env.USERPROFILE?.split("\\").pop();
-  if (!user) throw new Error("Windows researcher security boundary requires the current user identity.");
+  let userSid: string;
   try {
-    execFileSync("icacls.exe", [resolved, "/inheritance:r", "/grant:r", `${user}:(OI)(CI)(RX)`, "/deny", `${user}:(OI)(CI)(W,D)`, "/T", "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+    const identity = execFileSync("whoami.exe", ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" });
+    const sid = identity.match(/S-\d-\d+(?:-\d+)+/i)?.[0];
+    if (!sid) throw new Error("Windows user SID was not returned.");
+    userSid = `*${sid}`;
+  } catch {
+    throw new Error("Windows researcher security boundary requires the current user identity.");
+  }
+  try {
+    execFileSync("icacls.exe", [resolved, "/inheritance:r", "/grant:r", `${userSid}:(OI)(CI)(RX)`, "/deny", `${userSid}:(OI)(CI)(W,D)`, "/T", "/C"], { stdio: ["ignore", "pipe", "pipe"] });
     for (const protectedName of [".env"]) {
       const protectedPath = path.join(resolved, protectedName);
       if (fs.existsSync(protectedPath)) {
-        execFileSync("icacls.exe", [protectedPath, "/deny", `${user}:(R)`, "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+        execFileSync("icacls.exe", [protectedPath, "/deny", `${userSid}:(R)`, "/C"], { stdio: ["ignore", "pipe", "pipe"] });
       }
     }
   } catch {
