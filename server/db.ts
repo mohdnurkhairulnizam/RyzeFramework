@@ -879,6 +879,12 @@ export async function updateTask(userId: number, taskId: string, values: Partial
     normalized.actionCompletedAt ??= now;
     normalized.nextAction ??= null;
     normalized.stopReason ??= "Task completed by the owning execution path.";
+  } else if (values.status === "IN_PROGRESS" && values.lifecycleState !== undefined && values.lifecycleState !== "COMPLETED") {
+    // A non-terminal lifecycle write must never leave a stale action-completion mark behind
+    // (e.g. a task resumed for a new turn must not look like its action was already completed).
+    normalized.actionCompletedAt = null as unknown as Date;
+    normalized.taskCompletedAt = null as unknown as Date;
+    normalized.completedAt = null as unknown as Date;
   } else if (values.status === "FAILED" && values.lifecycleState === undefined) {
     normalized.lifecycleState = "BLOCKED";
     normalized.stopReason ??= typeof values.summary === "string" ? values.summary.slice(0, 1000) : "Task failed before verified completion.";

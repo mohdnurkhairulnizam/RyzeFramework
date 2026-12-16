@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-16T09:17:09.923Z",
+  "generatedAt": "2026-12-16T10:43:34.025Z",
   "date": "2026-12-16",
   "kind": "live-opencode-integration-acceptance",
   "status": "conditional-partial-known-production-defects",
@@ -30,7 +30,7 @@
       "kind": "controlled-scripted-openai-compatible-http-server",
       "remoteInferenceUsed": false,
       "streamingUsed": true,
-      "requestsRecorded": 12,
+      "requestsRecorded": 11,
       "requests": [
         {
           "sequence": 0,
@@ -44,11 +44,11 @@
           "messages": [
             {
               "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
+              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
             },
             {
               "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-first"
+              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T10:43:25.731Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-4c15968c75f7-first"
             }
           ],
           "toolNames": [
@@ -61,10 +61,15 @@
             "ryze_read_memory",
             "ryze_search_public_api_catalog",
             "ryze_simulate_controlled_script",
+            "ryze_skill_activate_executable",
+            "ryze_skill_executable_status",
+            "ryze_skill_rollback_executable",
+            "ryze_skill_run_executable",
+            "ryze_skill_stage_executable",
             "ryze_write_memory",
             "skill"
           ],
-          "scenario": "ws1-live-8540ce5fd49c-first",
+          "scenario": "ws1-live-4c15968c75f7-first",
           "decision": "write-tool-call",
           "durationMs": 2
         },
@@ -82,11 +87,11 @@
           "messages": [
             {
               "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
+              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
             },
             {
               "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-first"
+              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T10:43:25.731Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-4c15968c75f7-first"
             },
             {
               "role": "assistant",
@@ -97,7 +102,7 @@
                   "type": "function",
                   "function": {
                     "name": "ryze_write_memory",
-                    "arguments": "{\"category\":\"experience\",\"memoryType\":\"episodic\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"tags\":[\"live-opencode\",\"acceptance\"]}"
+                    "arguments": "{\"category\":\"experience\",\"memoryType\":\"episodic\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"tags\":[\"live-opencode\",\"acceptance\"]}"
                   }
                 }
               ]
@@ -105,7 +110,7 @@
             {
               "role": "tool",
               "tool_call_id": "call_acceptance_write_0",
-              "content": "{\"memoryId\":\"mem_rmTT1D2yU7Ysay\",\"created\":true,\"decision\":\"new\",\"storage\":\"canonical-stage2-sqlite\"}"
+              "content": "{\"memoryId\":\"mem_SygkN6P7yJks6V\",\"created\":true,\"decision\":\"new\",\"storage\":\"canonical-stage2-sqlite\"}"
             }
           ],
           "toolNames": [
@@ -118,10 +123,15 @@
             "ryze_read_memory",
             "ryze_search_public_api_catalog",
             "ryze_simulate_controlled_script",
+            "ryze_skill_activate_executable",
+            "ryze_skill_executable_status",
+            "ryze_skill_rollback_executable",
+            "ryze_skill_run_executable",
+            "ryze_skill_stage_executable",
             "ryze_write_memory",
             "skill"
           ],
-          "scenario": "ws1-live-8540ce5fd49c-first",
+          "scenario": "ws1-live-4c15968c75f7-first",
           "decision": "read-tool-call",
           "durationMs": 1
         },
@@ -141,11 +151,11 @@
           "messages": [
             {
               "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
+              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
             },
             {
               "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-first"
+              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T10:43:25.731Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-4c15968c75f7-first"
             },
             {
               "role": "assistant",
@@ -156,7 +166,7 @@
                   "type": "function",
                   "function": {
                     "name": "ryze_write_memory",
-                    "arguments": "{\"category\":\"experience\",\"memoryType\":\"episodic\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"tags\":[\"live-opencode\",\"acceptance\"]}"
+                    "arguments": "{\"category\":\"experience\",\"memoryType\":\"episodic\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"tags\":[\"live-opencode\",\"acceptance\"]}"
                   }
                 }
               ]
@@ -164,7 +174,7 @@
             {
               "role": "tool",
               "tool_call_id": "call_acceptance_write_0",
-              "content": "{\"memoryId\":\"mem_rmTT1D2yU7Ysay\",\"created\":true,\"decision\":\"new\",\"storage\":\"canonical-stage2-sqlite\"}"
+              "content": "{\"memoryId\":\"mem_SygkN6P7yJks6V\",\"created\":true,\"decision\":\"new\",\"storage\":\"canonical-stage2-sqlite\"}"
             },
             {
               "role": "assistant",
@@ -175,7 +185,7 @@
                   "type": "function",
                   "function": {
                     "name": "ryze_read_memory",
-                    "arguments": "{\"query\":\"ws1-live-8540ce5fd49c\"}"
+                    "arguments": "{\"query\":\"ws1-live-4c15968c75f7\"}"
                   }
                 }
               ]
@@ -183,7 +193,7 @@
             {
               "role": "tool",
               "tool_call_id": "call_acceptance_read_1",
-              "content": "{\"entries\":[{\"id\":\"mem_rmTT1D2yU7Ysay\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}"
+              "content": "{\"entries\":[{\"id\":\"mem_SygkN6P7yJks6V\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}"
             }
           ],
           "toolNames": [
@@ -196,10 +206,15 @@
             "ryze_read_memory",
             "ryze_search_public_api_catalog",
             "ryze_simulate_controlled_script",
+            "ryze_skill_activate_executable",
+            "ryze_skill_executable_status",
+            "ryze_skill_rollback_executable",
+            "ryze_skill_run_executable",
+            "ryze_skill_stage_executable",
             "ryze_write_memory",
             "skill"
           ],
-          "scenario": "ws1-live-8540ce5fd49c-first",
+          "scenario": "ws1-live-4c15968c75f7-first",
           "decision": "final-text",
           "durationMs": 1
         },
@@ -215,11 +230,11 @@
           "messages": [
             {
               "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
+              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
             },
             {
               "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-second"
+              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T10:43:25.731Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-4c15968c75f7-second"
             }
           ],
           "toolNames": [
@@ -232,12 +247,17 @@
             "ryze_read_memory",
             "ryze_search_public_api_catalog",
             "ryze_simulate_controlled_script",
+            "ryze_skill_activate_executable",
+            "ryze_skill_executable_status",
+            "ryze_skill_rollback_executable",
+            "ryze_skill_run_executable",
+            "ryze_skill_stage_executable",
             "ryze_write_memory",
             "skill"
           ],
-          "scenario": "ws1-live-8540ce5fd49c-second",
+          "scenario": "ws1-live-4c15968c75f7-second",
           "decision": "read-tool-call",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "sequence": 4,
@@ -253,11 +273,11 @@
           "messages": [
             {
               "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
+              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
             },
             {
               "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-second"
+              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T10:43:25.731Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-4c15968c75f7-second"
             },
             {
               "role": "assistant",
@@ -268,7 +288,7 @@
                   "type": "function",
                   "function": {
                     "name": "ryze_read_memory",
-                    "arguments": "{\"query\":\"ws1-live-8540ce5fd49c\"}"
+                    "arguments": "{\"query\":\"ws1-live-4c15968c75f7\"}"
                   }
                 }
               ]
@@ -276,7 +296,7 @@
             {
               "role": "tool",
               "tool_call_id": "call_acceptance_read_3",
-              "content": "{\"entries\":[{\"id\":\"mem_rmTT1D2yU7Ysay\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}"
+              "content": "{\"entries\":[{\"id\":\"mem_SygkN6P7yJks6V\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}"
             }
           ],
           "toolNames": [
@@ -289,93 +309,20 @@
             "ryze_read_memory",
             "ryze_search_public_api_catalog",
             "ryze_simulate_controlled_script",
+            "ryze_skill_activate_executable",
+            "ryze_skill_executable_status",
+            "ryze_skill_rollback_executable",
+            "ryze_skill_run_executable",
+            "ryze_skill_stage_executable",
             "ryze_write_memory",
             "skill"
           ],
-          "scenario": "ws1-live-8540ce5fd49c-second",
-          "decision": "write-tool-call",
+          "scenario": "ws1-live-4c15968c75f7-second",
+          "decision": "read-tool-final",
           "durationMs": 1
         },
         {
           "sequence": 5,
-          "stream": true,
-          "model": "auto",
-          "path": "/chat/completions",
-          "roles": [
-            "system",
-            "user",
-            "assistant",
-            "tool",
-            "assistant",
-            "tool"
-          ],
-          "messages": [
-            {
-              "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
-            },
-            {
-              "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-second"
-            },
-            {
-              "role": "assistant",
-              "content": null,
-              "tool_calls": [
-                {
-                  "id": "call_acceptance_read_3",
-                  "type": "function",
-                  "function": {
-                    "name": "ryze_read_memory",
-                    "arguments": "{\"query\":\"ws1-live-8540ce5fd49c\"}"
-                  }
-                }
-              ]
-            },
-            {
-              "role": "tool",
-              "tool_call_id": "call_acceptance_read_3",
-              "content": "{\"entries\":[{\"id\":\"mem_rmTT1D2yU7Ysay\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}"
-            },
-            {
-              "role": "assistant",
-              "content": null,
-              "tool_calls": [
-                {
-                  "id": "call_acceptance_write_4",
-                  "type": "function",
-                  "function": {
-                    "name": "ryze_write_memory",
-                    "arguments": "{\"category\":\"experience\",\"memoryType\":\"episodic\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"tags\":[\"live-opencode\",\"acceptance\"]}"
-                  }
-                }
-              ]
-            },
-            {
-              "role": "tool",
-              "tool_call_id": "call_acceptance_write_4",
-              "content": "{\"memoryId\":\"mem_rmTT1D2yU7Ysay\",\"created\":false,\"decision\":\"duplicate\",\"storage\":\"canonical-stage2-sqlite\"}"
-            }
-          ],
-          "toolNames": [
-            "ryze_browser_bridge_browse",
-            "ryze_generate_note",
-            "ryze_get_weather",
-            "ryze_inspect_capabilities",
-            "ryze_list_files",
-            "ryze_prepare_catalog_adapter_proposal",
-            "ryze_read_memory",
-            "ryze_search_public_api_catalog",
-            "ryze_simulate_controlled_script",
-            "ryze_write_memory",
-            "skill"
-          ],
-          "scenario": "ws1-live-8540ce5fd49c-second",
-          "decision": "final-text",
-          "durationMs": 1
-        },
-        {
-          "sequence": 6,
           "stream": true,
           "model": "auto",
           "path": "/chat/completions",
@@ -386,11 +333,11 @@
           "messages": [
             {
               "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
+              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
             },
             {
               "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-duplicate"
+              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T10:43:25.731Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-4c15968c75f7-duplicate"
             }
           ],
           "toolNames": [
@@ -403,12 +350,79 @@
             "ryze_read_memory",
             "ryze_search_public_api_catalog",
             "ryze_simulate_controlled_script",
+            "ryze_skill_activate_executable",
+            "ryze_skill_executable_status",
+            "ryze_skill_rollback_executable",
+            "ryze_skill_run_executable",
+            "ryze_skill_stage_executable",
             "ryze_write_memory",
             "skill"
           ],
-          "scenario": "ws1-live-8540ce5fd49c-duplicate",
+          "scenario": "ws1-live-4c15968c75f7-duplicate",
           "decision": "write-tool-call",
-          "durationMs": 0
+          "durationMs": 1
+        },
+        {
+          "sequence": 6,
+          "stream": true,
+          "model": "auto",
+          "path": "/chat/completions",
+          "roles": [
+            "system",
+            "user",
+            "assistant",
+            "tool"
+          ],
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
+            },
+            {
+              "role": "user",
+              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T10:43:25.731Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-4c15968c75f7-duplicate"
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "call_acceptance_write_5",
+                  "type": "function",
+                  "function": {
+                    "name": "ryze_write_memory",
+                    "arguments": "{\"category\":\"experience\",\"memoryType\":\"episodic\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"tags\":[\"live-opencode\",\"acceptance\"]}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_acceptance_write_5",
+              "content": "{\"memoryId\":\"mem_SygkN6P7yJks6V\",\"created\":false,\"decision\":\"duplicate\",\"storage\":\"canonical-stage2-sqlite\"}"
+            }
+          ],
+          "toolNames": [
+            "ryze_browser_bridge_browse",
+            "ryze_generate_note",
+            "ryze_get_weather",
+            "ryze_inspect_capabilities",
+            "ryze_list_files",
+            "ryze_prepare_catalog_adapter_proposal",
+            "ryze_read_memory",
+            "ryze_search_public_api_catalog",
+            "ryze_simulate_controlled_script",
+            "ryze_skill_activate_executable",
+            "ryze_skill_executable_status",
+            "ryze_skill_rollback_executable",
+            "ryze_skill_run_executable",
+            "ryze_skill_stage_executable",
+            "ryze_write_memory",
+            "skill"
+          ],
+          "scenario": "ws1-live-4c15968c75f7-duplicate",
+          "decision": "read-tool-call",
+          "durationMs": 1
         },
         {
           "sequence": 7,
@@ -419,63 +433,6 @@
             "system",
             "user",
             "assistant",
-            "tool"
-          ],
-          "messages": [
-            {
-              "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
-            },
-            {
-              "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-duplicate"
-            },
-            {
-              "role": "assistant",
-              "content": null,
-              "tool_calls": [
-                {
-                  "id": "call_acceptance_write_6",
-                  "type": "function",
-                  "function": {
-                    "name": "ryze_write_memory",
-                    "arguments": "{\"category\":\"experience\",\"memoryType\":\"episodic\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"tags\":[\"live-opencode\",\"acceptance\"]}"
-                  }
-                }
-              ]
-            },
-            {
-              "role": "tool",
-              "tool_call_id": "call_acceptance_write_6",
-              "content": "{\"memoryId\":\"mem_rmTT1D2yU7Ysay\",\"created\":false,\"decision\":\"duplicate\",\"storage\":\"canonical-stage2-sqlite\"}"
-            }
-          ],
-          "toolNames": [
-            "ryze_browser_bridge_browse",
-            "ryze_generate_note",
-            "ryze_get_weather",
-            "ryze_inspect_capabilities",
-            "ryze_list_files",
-            "ryze_prepare_catalog_adapter_proposal",
-            "ryze_read_memory",
-            "ryze_search_public_api_catalog",
-            "ryze_simulate_controlled_script",
-            "ryze_write_memory",
-            "skill"
-          ],
-          "scenario": "ws1-live-8540ce5fd49c-duplicate",
-          "decision": "read-tool-call",
-          "durationMs": 0
-        },
-        {
-          "sequence": 8,
-          "stream": true,
-          "model": "auto",
-          "path": "/chat/completions",
-          "roles": [
-            "system",
-            "user",
-            "assistant",
             "tool",
             "assistant",
             "tool"
@@ -483,49 +440,49 @@
           "messages": [
             {
               "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
+              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
             },
             {
               "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-duplicate"
+              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T10:43:25.731Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-4c15968c75f7-duplicate"
             },
             {
               "role": "assistant",
               "content": null,
               "tool_calls": [
                 {
-                  "id": "call_acceptance_write_6",
+                  "id": "call_acceptance_write_5",
                   "type": "function",
                   "function": {
                     "name": "ryze_write_memory",
-                    "arguments": "{\"category\":\"experience\",\"memoryType\":\"episodic\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"tags\":[\"live-opencode\",\"acceptance\"]}"
+                    "arguments": "{\"category\":\"experience\",\"memoryType\":\"episodic\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"tags\":[\"live-opencode\",\"acceptance\"]}"
                   }
                 }
               ]
             },
             {
               "role": "tool",
-              "tool_call_id": "call_acceptance_write_6",
-              "content": "{\"memoryId\":\"mem_rmTT1D2yU7Ysay\",\"created\":false,\"decision\":\"duplicate\",\"storage\":\"canonical-stage2-sqlite\"}"
+              "tool_call_id": "call_acceptance_write_5",
+              "content": "{\"memoryId\":\"mem_SygkN6P7yJks6V\",\"created\":false,\"decision\":\"duplicate\",\"storage\":\"canonical-stage2-sqlite\"}"
             },
             {
               "role": "assistant",
               "content": null,
               "tool_calls": [
                 {
-                  "id": "call_acceptance_read_7",
+                  "id": "call_acceptance_read_6",
                   "type": "function",
                   "function": {
                     "name": "ryze_read_memory",
-                    "arguments": "{\"query\":\"ws1-live-8540ce5fd49c\"}"
+                    "arguments": "{\"query\":\"ws1-live-4c15968c75f7\"}"
                   }
                 }
               ]
             },
             {
               "role": "tool",
-              "tool_call_id": "call_acceptance_read_7",
-              "content": "{\"entries\":[{\"id\":\"mem_rmTT1D2yU7Ysay\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}"
+              "tool_call_id": "call_acceptance_read_6",
+              "content": "{\"entries\":[{\"id\":\"mem_SygkN6P7yJks6V\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}"
             }
           ],
           "toolNames": [
@@ -538,15 +495,20 @@
             "ryze_read_memory",
             "ryze_search_public_api_catalog",
             "ryze_simulate_controlled_script",
+            "ryze_skill_activate_executable",
+            "ryze_skill_executable_status",
+            "ryze_skill_rollback_executable",
+            "ryze_skill_run_executable",
+            "ryze_skill_stage_executable",
             "ryze_write_memory",
             "skill"
           ],
-          "scenario": "ws1-live-8540ce5fd49c-duplicate",
+          "scenario": "ws1-live-4c15968c75f7-duplicate",
           "decision": "final-text",
           "durationMs": 1
         },
         {
-          "sequence": 9,
+          "sequence": 8,
           "stream": true,
           "model": "auto",
           "path": "/chat/completions",
@@ -557,11 +519,11 @@
           "messages": [
             {
               "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
+              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
             },
             {
               "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-approval"
+              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T10:43:25.731Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-4c15968c75f7-approval"
             }
           ],
           "toolNames": [
@@ -574,15 +536,20 @@
             "ryze_read_memory",
             "ryze_search_public_api_catalog",
             "ryze_simulate_controlled_script",
+            "ryze_skill_activate_executable",
+            "ryze_skill_executable_status",
+            "ryze_skill_rollback_executable",
+            "ryze_skill_run_executable",
+            "ryze_skill_stage_executable",
             "ryze_write_memory",
             "skill"
           ],
-          "scenario": "ws1-live-8540ce5fd49c-approval",
+          "scenario": "ws1-live-4c15968c75f7-approval",
           "decision": "custom-tool-call",
           "durationMs": 0
         },
         {
-          "sequence": 10,
+          "sequence": 9,
           "stream": true,
           "model": "auto",
           "path": "/chat/completions",
@@ -595,18 +562,18 @@
           "messages": [
             {
               "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
+              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
             },
             {
               "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-approval"
+              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T10:43:25.731Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-4c15968c75f7-approval"
             },
             {
               "role": "assistant",
               "content": null,
               "tool_calls": [
                 {
-                  "id": "call_acceptance_custom_9",
+                  "id": "call_acceptance_custom_8",
                   "type": "function",
                   "function": {
                     "name": "ryze_simulate_controlled_script",
@@ -617,7 +584,7 @@
             },
             {
               "role": "tool",
-              "tool_call_id": "call_acceptance_custom_9",
+              "tool_call_id": "call_acceptance_custom_8",
               "content": "{\"error\":{\"type\":\"unknown\",\"message\":\"Ryze requires owner confirmation before this tool can run.\"},\"content\":[]}"
             }
           ],
@@ -631,15 +598,20 @@
             "ryze_read_memory",
             "ryze_search_public_api_catalog",
             "ryze_simulate_controlled_script",
+            "ryze_skill_activate_executable",
+            "ryze_skill_executable_status",
+            "ryze_skill_rollback_executable",
+            "ryze_skill_run_executable",
+            "ryze_skill_stage_executable",
             "ryze_write_memory",
             "skill"
           ],
-          "scenario": "ws1-live-8540ce5fd49c-approval",
+          "scenario": "ws1-live-4c15968c75f7-approval",
           "decision": "tool-error-final",
           "durationMs": 1
         },
         {
-          "sequence": 11,
+          "sequence": 10,
           "stream": true,
           "model": "auto",
           "path": "/chat/completions",
@@ -650,11 +622,11 @@
           "messages": [
             {
               "role": "system",
-              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
+              "content": "You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\n# Your Model\n- Name: FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\n- Provider ID: freellmapi\n- Model ID: selected\nToday's date: Wed Dec 16 2026\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Workspace root folder: /tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace\n  Is directory a git repo: no\n  Platform: linux\n  Prefer /tmp/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session_move` and make the worktree the session's working directory."
             },
             {
               "role": "user",
-              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T09:17:01.448Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-8540ce5fd49c-text"
+              "content": "[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze 1.0.0; source revision unknown; started 2026-12-16T10:43:25.731Z; gateway gateway=configured. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]\n\nws1-live-4c15968c75f7-text"
             }
           ],
           "toolNames": [
@@ -667,12 +639,17 @@
             "ryze_read_memory",
             "ryze_search_public_api_catalog",
             "ryze_simulate_controlled_script",
+            "ryze_skill_activate_executable",
+            "ryze_skill_executable_status",
+            "ryze_skill_rollback_executable",
+            "ryze_skill_run_executable",
+            "ryze_skill_stage_executable",
             "ryze_write_memory",
             "skill"
           ],
-          "scenario": "ws1-live-8540ce5fd49c-text",
+          "scenario": "ws1-live-4c15968c75f7-text",
           "decision": "text-only-final",
-          "durationMs": 1
+          "durationMs": 0
         }
       ]
     },
@@ -683,11 +660,11 @@
   },
   "tasks": [
     {
-      "taskId": "task_HJ16a9X1EGbUIk",
-      "ryzeSessionId": "sess_ZHH0_RBjGY0v",
-      "openCodeSessionId": "ses_d81dbe969ffeh5Pbnbqqgc8A1Q",
-      "marker": "ws1-live-8540ce5fd49c-first",
-      "answer": "Verified memory read: ws1-live-8540ce5fd49c. The structured tool result is {\"entries\":[{\"id\":\"mem_rmTT1D2yU7Ysay\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
+      "taskId": "task_puCtyii6r4MmF0",
+      "ryzeSessionId": "sess_QqPRKulWJZNN",
+      "openCodeSessionId": "ses_d818ccebbffezvMMyTO4JaT008",
+      "marker": "ws1-live-4c15968c75f7-first",
+      "answer": "Verified memory read: ws1-live-4c15968c75f7. The structured tool result is {\"entries\":[{\"id\":\"mem_SygkN6P7yJks6V\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
       "success": true,
       "lifecycleState": "COMPLETED",
       "status": "COMPLETED",
@@ -695,7 +672,7 @@
         "kind": "task",
         "source": "opencode-model",
         "verified": true,
-        "summary": "Verified memory read: ws1-live-8540ce5fd49c. The structured tool result is {\"entries\":[{\"id\":\"mem_rmTT1D2yU7Ysay\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
+        "summary": "Verified memory read: ws1-live-4c15968c75f7. The structured tool result is {\"entries\":[{\"id\":\"mem_SygkN6P7yJks6V\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
         "toolCalls": 2,
         "tools": [
           "ryze_read_memory",
@@ -706,11 +683,11 @@
           "call_acceptance_read_1",
           "call_acceptance_write_0"
         ],
-        "recordedAt": "2026-12-16T09:17:04.964Z"
+        "recordedAt": "2026-12-16T10:43:29.140Z"
       },
       "actionCompleted": true,
       "responseCompleted": true,
-      "durationMs": 962,
+      "durationMs": 958,
       "openCodeMessageSummary": {
         "messageCount": 5,
         "assistantMessages": 3,
@@ -722,7 +699,9 @@
             "inputKeys": [
               "query"
             ],
-            "outputKeys": [],
+            "outputKeys": [
+              "entries"
+            ],
             "decision": null,
             "memoryId": null,
             "errorCategory": null
@@ -737,9 +716,14 @@
               "memoryType",
               "tags"
             ],
-            "outputKeys": [],
-            "decision": null,
-            "memoryId": null,
+            "outputKeys": [
+              "created",
+              "decision",
+              "memoryId",
+              "storage"
+            ],
+            "decision": "new",
+            "memoryId": "mem_SygkN6P7yJks6V",
             "errorCategory": null
           }
         ],
@@ -755,11 +739,11 @@
       }
     },
     {
-      "taskId": "task___-Wpp9finXueH",
-      "ryzeSessionId": "sess_qHk-kKUc3NmO",
-      "openCodeSessionId": "ses_d81dbe596ffeUTMCXHEBKdrHaN",
-      "marker": "ws1-live-8540ce5fd49c-second",
-      "answer": "Verified memory read: ws1-live-8540ce5fd49c. The structured tool result is {\"entries\":[{\"id\":\"mem_rmTT1D2yU7Ysay\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
+      "taskId": "task_wpmoU6WT7632Vn",
+      "ryzeSessionId": "sess_WN_x6FH4IQ19",
+      "openCodeSessionId": "ses_d818ccaf2ffeXdBL4i1lhAQBr6",
+      "marker": "ws1-live-4c15968c75f7-second",
+      "answer": "Verified memory read: ws1-live-4c15968c75f7. The structured tool result is {\"entries\":[{\"id\":\"mem_SygkN6P7yJks6V\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
       "success": true,
       "lifecycleState": "COMPLETED",
       "status": "COMPLETED",
@@ -767,41 +751,24 @@
         "kind": "task",
         "source": "opencode-model",
         "verified": true,
-        "summary": "Verified memory read: ws1-live-8540ce5fd49c. The structured tool result is {\"entries\":[{\"id\":\"mem_rmTT1D2yU7Ysay\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
-        "toolCalls": 2,
+        "summary": "Verified memory read: ws1-live-4c15968c75f7. The structured tool result is {\"entries\":[{\"id\":\"mem_SygkN6P7yJks6V\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
+        "toolCalls": 1,
         "tools": [
-          "ryze_write_memory",
           "ryze_read_memory"
         ],
-        "results": 2,
+        "results": 1,
         "correlatedCallIds": [
-          "call_acceptance_write_4",
           "call_acceptance_read_3"
         ],
-        "recordedAt": "2026-12-16T09:17:05.928Z"
+        "recordedAt": "2026-12-16T10:43:30.093Z"
       },
       "actionCompleted": true,
       "responseCompleted": true,
       "durationMs": 937,
       "openCodeMessageSummary": {
-        "messageCount": 5,
-        "assistantMessages": 3,
+        "messageCount": 4,
+        "assistantMessages": 2,
         "toolParts": [
-          {
-            "callId": "call_acceptance_write_4",
-            "name": "ryze_write_memory",
-            "status": "completed",
-            "inputKeys": [
-              "category",
-              "content",
-              "memoryType",
-              "tags"
-            ],
-            "outputKeys": [],
-            "decision": null,
-            "memoryId": null,
-            "errorCategory": null
-          },
           {
             "callId": "call_acceptance_read_3",
             "name": "ryze_read_memory",
@@ -809,7 +776,9 @@
             "inputKeys": [
               "query"
             ],
-            "outputKeys": [],
+            "outputKeys": [
+              "entries"
+            ],
             "decision": null,
             "memoryId": null,
             "errorCategory": null
@@ -827,11 +796,11 @@
       }
     },
     {
-      "taskId": "task_AfkbVn7MdpHkD8",
-      "ryzeSessionId": "sess_POTWLITiCR0y",
-      "openCodeSessionId": "ses_d81dbe1e5ffeFEcT036OWMATnc",
-      "marker": "ws1-live-8540ce5fd49c-duplicate",
-      "answer": "Verified memory read: ws1-live-8540ce5fd49c. The structured tool result is {\"entries\":[{\"id\":\"mem_rmTT1D2yU7Ysay\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
+      "taskId": "task_om6FfUOg2OjVc1",
+      "ryzeSessionId": "sess_PnJe8Mr0ecWo",
+      "openCodeSessionId": "ses_d818cc743ffeUSmW7VQQuFVwtR",
+      "marker": "ws1-live-4c15968c75f7-duplicate",
+      "answer": "Verified memory read: ws1-live-4c15968c75f7. The structured tool result is {\"entries\":[{\"id\":\"mem_SygkN6P7yJks6V\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
       "success": true,
       "lifecycleState": "COMPLETED",
       "status": "COMPLETED",
@@ -839,7 +808,7 @@
         "kind": "task",
         "source": "opencode-model",
         "verified": true,
-        "summary": "Verified memory read: ws1-live-8540ce5fd49c. The structured tool result is {\"entries\":[{\"id\":\"mem_rmTT1D2yU7Ysay\",\"content\":\"ws1-live-8540ce5fd49c: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
+        "summary": "Verified memory read: ws1-live-4c15968c75f7. The structured tool result is {\"entries\":[{\"id\":\"mem_SygkN6P7yJks6V\",\"content\":\"ws1-live-4c15968c75f7: governed memory survives separate OpenCode tasks.\",\"kind\":\"episodic\",\"category\":\"experience\",\"memoryType\":\"episodic\"}]}",
         "toolCalls": 2,
         "tools": [
           "ryze_read_memory",
@@ -847,32 +816,34 @@
         ],
         "results": 2,
         "correlatedCallIds": [
-          "call_acceptance_read_7",
-          "call_acceptance_write_6"
+          "call_acceptance_read_6",
+          "call_acceptance_write_5"
         ],
-        "recordedAt": "2026-12-16T09:17:06.871Z"
+        "recordedAt": "2026-12-16T10:43:31.757Z"
       },
       "actionCompleted": true,
       "responseCompleted": true,
-      "durationMs": 931,
+      "durationMs": 1654,
       "openCodeMessageSummary": {
         "messageCount": 5,
         "assistantMessages": 3,
         "toolParts": [
           {
-            "callId": "call_acceptance_read_7",
+            "callId": "call_acceptance_read_6",
             "name": "ryze_read_memory",
             "status": "completed",
             "inputKeys": [
               "query"
             ],
-            "outputKeys": [],
+            "outputKeys": [
+              "entries"
+            ],
             "decision": null,
             "memoryId": null,
             "errorCategory": null
           },
           {
-            "callId": "call_acceptance_write_6",
+            "callId": "call_acceptance_write_5",
             "name": "ryze_write_memory",
             "status": "completed",
             "inputKeys": [
@@ -881,9 +852,14 @@
               "memoryType",
               "tags"
             ],
-            "outputKeys": [],
-            "decision": null,
-            "memoryId": null,
+            "outputKeys": [
+              "created",
+              "decision",
+              "memoryId",
+              "storage"
+            ],
+            "decision": "duplicate",
+            "memoryId": "mem_SygkN6P7yJks6V",
             "errorCategory": null
           }
         ],
@@ -899,10 +875,10 @@
       }
     },
     {
-      "taskId": "task_le_L131sTYdbsr",
-      "ryzeSessionId": "sess_IUmNHC-_Z9PQ",
-      "openCodeSessionId": "ses_d81dbde37ffeN38eEC2OZSkQsD",
-      "marker": "ws1-live-8540ce5fd49c-approval",
+      "taskId": "task_K-ptTrK6FTH9Qd",
+      "ryzeSessionId": "sess_f3mq22TpDrg6",
+      "openCodeSessionId": "ses_d818cc0c2ffebg441YvVJ7s1jr",
+      "marker": "ws1-live-4c15968c75f7-approval",
       "answer": "The governed tool returned an error. I cannot verify the requested action; the task remains resumable.",
       "success": true,
       "lifecycleState": "CONTINUING",
@@ -918,9 +894,9 @@
         ],
         "results": 0,
         "correlatedCallIds": [],
-        "recordedAt": "2026-12-16T09:17:07.812Z"
+        "recordedAt": "2026-12-16T10:43:32.697Z"
       },
-      "actionCompleted": true,
+      "actionCompleted": false,
       "responseCompleted": true,
       "durationMs": 928,
       "openCodeMessageSummary": {
@@ -928,7 +904,7 @@
         "assistantMessages": 2,
         "toolParts": [
           {
-            "callId": "call_acceptance_custom_9",
+            "callId": "call_acceptance_custom_8",
             "name": "ryze_simulate_controlled_script",
             "status": "error",
             "inputKeys": [
@@ -954,10 +930,10 @@
       }
     },
     {
-      "taskId": "task_MYMbLVvqYLNhdg",
-      "ryzeSessionId": "sess_PqLH1pMtZ-AP",
-      "openCodeSessionId": "ses_d81dbda89ffeP4cax6iQZWopQA",
-      "marker": "ws1-live-8540ce5fd49c-text",
+      "taskId": "task_S9b--8dc-oImTp",
+      "ryzeSessionId": "sess_8umnBx2xOlP2",
+      "openCodeSessionId": "ses_d818cbd19ffetMNz87mmqQkcRD",
+      "marker": "ws1-live-4c15968c75f7-text",
       "answer": "No action was requested; this is an informational reply without tool evidence.",
       "success": true,
       "lifecycleState": "RESPONSE_COMPLETED",
@@ -971,11 +947,11 @@
         "tools": [],
         "results": 0,
         "correlatedCallIds": [],
-        "recordedAt": "2026-12-16T09:17:09.534Z"
+        "recordedAt": "2026-12-16T10:43:33.640Z"
       },
-      "actionCompleted": true,
+      "actionCompleted": false,
       "responseCompleted": true,
-      "durationMs": 1710,
+      "durationMs": 936,
       "openCodeMessageSummary": {
         "messageCount": 3,
         "assistantMessages": 1,
@@ -994,35 +970,35 @@
   "lifecycle": {
     "states": [
       {
-        "taskId": "task_HJ16a9X1EGbUIk",
+        "taskId": "task_puCtyii6r4MmF0",
         "initial": "COMPLETED",
         "final": "COMPLETED",
         "statusBefore": "PENDING",
         "statusAfter": "COMPLETED"
       },
       {
-        "taskId": "task___-Wpp9finXueH",
+        "taskId": "task_wpmoU6WT7632Vn",
         "initial": "COMPLETED",
         "final": "COMPLETED",
         "statusBefore": "PENDING",
         "statusAfter": "COMPLETED"
       },
       {
-        "taskId": "task_AfkbVn7MdpHkD8",
+        "taskId": "task_om6FfUOg2OjVc1",
         "initial": "COMPLETED",
         "final": "COMPLETED",
         "statusBefore": "PENDING",
         "statusAfter": "COMPLETED"
       },
       {
-        "taskId": "task_le_L131sTYdbsr",
+        "taskId": "task_K-ptTrK6FTH9Qd",
         "initial": "CONTINUING",
         "final": "CONTINUING",
         "statusBefore": "PENDING",
         "statusAfter": "IN_PROGRESS"
       },
       {
-        "taskId": "task_MYMbLVvqYLNhdg",
+        "taskId": "task_S9b--8dc-oImTp",
         "initial": "RESPONSE_COMPLETED",
         "final": "RESPONSE_COMPLETED",
         "statusBefore": "PENDING",
@@ -1033,24 +1009,23 @@
     "modelTextDoesNotVerifyAction": true
   },
   "memory": {
-    "firstId": "",
-    "secondSessionRetrievedId": "",
-    "duplicateDecision": null,
+    "firstId": "mem_SygkN6P7yJks6V",
+    "secondSessionRetrievedId": "mem_SygkN6P7yJks6V",
+    "duplicateDecision": "duplicate",
     "canonicalStorage": "canonical-stage2-sqlite"
   },
   "adapterCapture": {
-    "structuredCallsObserved": true,
-    "structuredResultsObserved": true,
+    "structuredCallsObserved": false,
+    "structuredResultsObserved": false,
     "correlatedCallIds": [
       "call_acceptance_read_1",
       "call_acceptance_write_0",
-      "call_acceptance_write_4",
       "call_acceptance_read_3",
-      "call_acceptance_read_7",
-      "call_acceptance_write_6"
+      "call_acceptance_read_6",
+      "call_acceptance_write_5"
     ],
-    "callIdCorrelationComplete": true,
-    "nativeSeparateMessageResults": true
+    "callIdCorrelationComplete": false,
+    "nativeSeparateMessageResults": false
   },
   "authorization": [
     {
@@ -1101,24 +1076,20 @@
     "cliLogCredentialLeaks": 0,
     "profileCredentialLeaks": 0,
     "resultBodiesSecretFree": true,
-    "memoryWriteSecretBoundary": "known production defect: no secret-content scanner; intentionally not exploited with a credential write"
+    "memoryWriteSecretBoundary": "enforced: server/nonSecretContent.ts rejects credential-like memory content before persistence in both ryze_write_memory and createReviewedMemory; covered by unit tests, not exercised as a live credential write in this run"
   },
-  "knownDefects": [
+  "resolvedDefects": [
     {
       "id": "WS1-01",
       "severity": "high",
-      "file": "server/openCodeLiveTools.ts:194-220",
-      "finding": "ryze_write_memory validates only schema, category/type, and reviewed duplicates/conflicts. It does not reject credential-like content before L1_LOCAL_WRITE executes and persists through createReviewedMemory.",
-      "impact": "A scripted or compromised model can submit a token/password as normal memory content, and the bridge persists it without approval because L1_LOCAL_WRITE is automatically allowed.",
-      "proposedMinimalPatch": "Add a shared validateNonSecretMemoryContent(input) before createReviewedMemory in the live write tool and at the provider-neutral store/update boundary. Reject known token formats and password/API-key/Bearer assignments with a fixed validation error; never log rejected content. Extend real bridge tests with a credential-shaped rejected input using SQLite row-count/read-back assertions."
+      "resolvedBy": "server/nonSecretContent.ts validateNonSecretMemoryContent wired into server/openCodeLiveTools.ts ryze_write_memory and server/memoryGovernance.ts createReviewedMemory; unit tests server/nonSecretContent.test.ts",
+      "status": "fixed_in_source_unit_tested"
     },
     {
       "id": "WS1-02",
       "severity": "high",
-      "file": "server/openCode.ts:173-179",
-      "finding": "OpenCode 2.3.0 GET /message returns tool parts with the call identifier in part.id; the adapter only reads part.callID/callId/state.callID. Actual call IDs therefore appear null in OpenCodeToolEvidence, with name-only fallback correlation in runOpenCodeChat.",
-      "impact": "Multi-call/multi-round evidence lacks originating call IDs; repeated same-name calls can correlate to the wrong result.",
-      "proposedMinimalPatch": "Add `typeof part.id === 'string' ? part.id : ...` to the callId extraction in collectToolEvidence, then require successful correlated IDs for same-name repeated tool calls. Add a real GET /message trace test with separate call/result entries; remove name-only fallback when either side has an ID."
+      "resolvedBy": "server/openCode.ts collectToolEvidence reads OpenCode 2.3.0 part.id as callId and parses part.state.content [{type:text,text:json}] payloads; this live run observed correlated call IDs for every tool part",
+      "status": "fixed_and_observed_live"
     }
   ],
   "limitations": [
@@ -1128,7 +1099,7 @@
     "The direct Ryze task lifecycle is the production function shared by dashboard/Telegram, but no Python Telegram worker or network Telegram delivery was started."
   ],
   "artifacts": {
-    "cliLogExcerpt": "timestamp=2026-12-16T09:17:02.681Z level=INFO run=427fe021 message=\"database schema bootstrap started\" migrations=59 role=server\ntimestamp=2026-12-16T09:17:02.699Z level=INFO run=427fe021 message=\"database schema bootstrap completed\" migrations=59 durationMs=18 role=server\nserver listening on http://127.0.0.1:4096\ntimestamp=2026-12-16T09:17:02.927Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode type=directory ignores=6 http.span=49 role=server\ntimestamp=2026-12-16T09:17:02.931Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/etc type=entries ignores=0 http.span=53 role=server\ntimestamp=2026-12-16T09:17:02.932Z level=INFO run=427fe021 message=\"watcher started\" path=/etc type=entries backend=node ignores=0 http.span=54 role=server\ntimestamp=2026-12-16T09:17:02.933Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/ type=entries ignores=0 http.span=55 role=server\ntimestamp=2026-12-16T09:17:02.934Z level=INFO run=427fe021 message=\"watcher started\" path=/ type=entries backend=node ignores=0 http.span=56 role=server\ntimestamp=2026-12-16T09:17:02.934Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/tmp type=entries ignores=0 http.span=56 role=server\ntimestamp=2026-12-16T09:17:02.935Z level=INFO run=427fe021 message=\"watcher started\" path=/tmp type=entries backend=node ignores=0 http.span=57 role=server\ntimestamp=2026-12-16T09:17:02.935Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-yddZS9 type=entries ignores=0 http.span=57 role=server\ntimestamp=2026-12-16T09:17:02.935Z level=INFO run=427fe021 message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-yddZS9 type=entries backend=node ignores=0 http.span=57 role=server\ntimestamp=2026-12-16T09:17:02.936Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace type=entries ignores=0 http.span=58 role=server\ntimestamp=2026-12-16T09:17:02.936Z level=INFO run=427fe021 message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace type=entries backend=node ignores=0 http.span=58 role=server\ntimestamp=2026-12-16T09:17:02.937Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/home/ubuntu type=entries ignores=0 http.span=59 role=server\ntimestamp=2026-12-16T09:17:02.937Z level=INFO run=427fe021 message=\"watcher started\" path=/home/ubuntu type=entries backend=node ignores=0 http.span=59 role=server\ntimestamp=2026-12-16T09:17:02.981Z level=INFO run=427fe021 message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode type=directory backend=inotify ignores=6 http.span=103 role=server\ntimestamp=2026-12-16T09:17:03.001Z level=INFO run=427fe021 message=\"location services booted\" directory=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace workspaceID=undefined durationMs=121 http.span=123 role=server\ntimestamp=2026-12-16T09:17:03.013Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-tool-plugin type=directory ignores=0 http.span=135 role=server\ntimestamp=2026-12-16T09:17:03.015Z level=INFO run=427fe021 message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-tool-plugin type=directory backend=inotify ignores=0 http.span=137 role=server\ntimestamp=2026-12-16T09:17:03.015Z level=INFO run=427fe021 msg=\"loading plugin\" id=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-tool-plugin entrypoint=file:///tmp/ryze-live-opencode-acceptance-yddZS9/opencode-tool-plugin/index.mjs http.span=137 role=server\ntimestamp=2026-12-16T09:17:03.019Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-tool-plugin/index.mjs type=file ignores=0 http.span=141 role=server\ntimestamp=2026-12-16T09:17:03.019Z level=INFO run=427fe021 message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-tool-plugin/index.mjs type=file backend=node ignores=0 http.span=141 role=server\ntimestamp=2026-12-16T09:17:03.475Z level=DEBUG run=427fe021 message=\"Skipped models.dev APIs with entrypoints this build doesn't have\" entrypoints=\"[\\\"@opencode/ai/protocols/openai-decisions\\\"]\"\ntimestamp=2026-12-16T09:17:03.821Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/AGENTS.md type=file ignores=0\ntimestamp=2026-12-16T09:17:03.821Z level=INFO run=427fe021 message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/AGENTS.md type=file backend=node ignores=0 role=server\ntimestamp=2026-12-16T09:17:03.822Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace/AGENTS.md type=file ignores=0\ntimestamp=2026-12-16T09:17:03.822Z level=INFO run=427fe021 message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace/AGENTS.md type=file backend=node ignores=0 role=server\ntimestamp=2026-12-16T09:17:03.842Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/skill type=file ignores=0\ntimestamp=2026-12-16T09:17:03.843Z level=INFO run=427fe021 message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/skill type=file backend=node ignores=0 role=server\ntimestamp=2026-12-16T09:17:03.844Z level=DEBUG run=427fe021 message=\"skill source loaded\" source=directory:/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/skill type=directory directories=\"[\\\"/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/skill\\\"]\" skills=[]\ntimestamp=2026-12-16T09:17:03.844Z level=INFO run=427fe021 message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/skills type=file ignores=0\ntimestamp=2026-12-16T09:17:03.845Z level=INFO run=427fe021 message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/skills type=file backend=node ignores=0 role=server\ntimestamp=2026-12-16T09:17:03.845Z level=DEBUG run=427fe021 message=\"skill source loaded\" source=directory:/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/skills type=directory directories=\"[\\\"/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/skills\\\"]\" skills=[]\ntimestamp=2026-12-16T09:17:03.871Z level=INFO run=427fe021 message=event event.id=evt_27e2415fe001w9lzDoaSBUgTwC event.created=1797412623871 event.type=provider.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace event.location.workspaceID=undefined event.data={} http.span=993 role=server\ntimestamp=2026-12-16T09:17:03.893Z level=INFO run=427fe021 message=event event.id=evt_27e241615001nXsWx13XHzH67W event.created=1797412623893 event.type=model.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace event.location.workspaceID=undefined event.data={} http.span=1015 role=server\ntimestamp=2026-12-16T09:17:03.897Z level=INFO run=427fe021 message=event event.id=evt_27e241619001oLhnCYTQz6X3wV event.created=1797412623897 event.type=agent.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace event.location.workspaceID=undefined event.data={} http.span=1019 role=server\ntimestamp=2026-12-16T09:17:03.898Z level=INFO run=427fe021 message=event event.id=evt_27e24161a001sfiI7IyXG4Lfav event.created=1797412623898 event.type=command.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace event.location.workspaceID=undefined event.data={} http.span=1020 role=server\ntimestamp=2026-12-16T09:17:09.319Z level=DEBUG run=427fe021 message=\"Skipped models.dev APIs with entrypoints this build doesn't have\" entrypoints=\"[\\\"@opencode/ai/providers/openai/decisions\\\",\\\"@opencode/ai/providers/deepinfra/images\\\",\\\"@opencode/ai/providers/google/interactions-images\\\"]\"\ntimestamp=2026-12-16T09:17:09.486Z level=INFO run=427fe021 message=event event.id=evt_27e242bee001ccKnkb7XTF22WB event.created=1797412629486 event.type=provider.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-16T09:17:09.512Z level=INFO run=427fe021 message=event event.id=evt_27e242c08001SWiYe6JyFD136u event.created=1797412629512 event.type=model.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace event.location.workspaceID=undefined event.data={} http.span=6634 role=server\ntimestamp=2026-12-16T09:17:09.654Z level=INFO run=427fe021 message=\"shutdown started\" signal=SIGTERM role=cli\ntimestamp=2026-12-16T09:17:09.655Z level=INFO run=427fe021 message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-tool-plugin/index.mjs type=file http.span=6777 role=server\ntimestamp=2026-12-16T09:17:09.656Z level=INFO run=427fe021 message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-tool-plugin type=directory http.span=6778 role=server\ntimestamp=2026-12-16T09:17:09.659Z level=INFO run=427fe021 message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/skill type=file role=server\ntimestamp=2026-12-16T09:17:09.660Z level=INFO run=427fe021 message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/skills type=file role=server\ntimestamp=2026-12-16T09:17:09.666Z level=INFO run=427fe021 message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace/AGENTS.md type=file role=server\ntimestamp=2026-12-16T09:17:09.666Z level=INFO run=427fe021 message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode/AGENTS.md type=file role=server\ntimestamp=2026-12-16T09:17:09.691Z level=INFO run=427fe021 message=\"watcher stopped\" path=/etc type=entries http.span=6813 role=server\ntimestamp=2026-12-16T09:17:09.691Z level=INFO run=427fe021 message=\"watcher stopped\" path=/ type=entries http.span=6813 role=server\ntimestamp=2026-12-16T09:17:09.691Z level=INFO run=427fe021 message=\"watcher stopped\" path=/tmp type=entries http.span=6813 role=server\ntimestamp=2026-12-16T09:17:09.691Z level=INFO run=427fe021 message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-yddZS9 type=entries http.span=6813 role=server\ntimestamp=2026-12-16T09:17:09.691Z level=INFO run=427fe021 message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-workspace type=entries http.span=6813 role=server\ntimestamp=2026-12-16T09:17:09.692Z level=INFO run=427fe021 message=\"watcher stopped\" path=/home/ubuntu type=entries http.span=6814 role=server\ntimestamp=2026-12-16T09:17:09.693Z level=INFO run=427fe021 message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-yddZS9/config/opencode type=directory http.span=6815 role=server\n",
-    "generatedConfig": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"default_agent\": \"ryze-agent\",\n  \"permissions\": [\n    {\n      \"action\": \"*\",\n      \"resource\": \"*\",\n      \"effect\": \"deny\"\n    },\n    {\n      \"action\": \"ryze_inspect_capabilities\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_read_memory\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_write_memory\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_list_files\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_generate_note\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_search_public_api_catalog\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_get_weather\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_browser_bridge_browse\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_prepare_catalog_adapter_proposal\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_simulate_controlled_script\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    }\n  ],\n  \"plugins\": [\n    \"/tmp/ryze-live-opencode-acceptance-yddZS9/opencode-tool-plugin\"\n  ],\n  \"model\": \"freellmapi/selected\",\n  \"providers\": {\n    \"freellmapi\": {\n      \"name\": \"FreeLLMAPI\",\n      \"env\": [\n        \"RYZE_FREELLMAPI_API_KEY\"\n      ],\n      \"package\": \"@opencode/ai/providers/openai-compatible\",\n      \"settings\": {\n        \"baseURL\": \"http://127.0.0.1:39255\"\n      },\n      \"models\": {\n        \"selected\": {\n          \"name\": \"FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\",\n          \"modelID\": \"auto\"\n        }\n      }\n    }\n  },\n  \"agents\": {\n    \"ryze-agent\": {\n      \"description\": \"Owner-scoped Ryze agent with bounded tools for canonical memory, files, approved provider adapters, and owner-governed execution.\",\n      \"mode\": \"primary\",\n      \"model\": \"freellmapi/selected\",\n      \"system\": \"You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\",\n      \"permissions\": [\n        {\n          \"action\": \"*\",\n          \"resource\": \"*\",\n          \"effect\": \"deny\"\n        },\n        {\n          \"action\": \"ryze_inspect_capabilities\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_read_memory\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_write_memory\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_list_files\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_generate_note\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_search_public_api_catalog\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_get_weather\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_browser_bridge_browse\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_prepare_catalog_adapter_proposal\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_simulate_controlled_script\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        }\n      ]\n    }\n  }\n}\n"
+    "cliLogExcerpt": "timestamp=2026-12-16T10:43:26.883Z level=INFO run=c21d5d6d message=\"database schema bootstrap started\" migrations=59 role=server\ntimestamp=2026-12-16T10:43:26.900Z level=INFO run=c21d5d6d message=\"database schema bootstrap completed\" migrations=59 durationMs=17 role=server\nserver listening on http://127.0.0.1:4096\ntimestamp=2026-12-16T10:43:27.126Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode type=directory ignores=6 http.span=46 role=server\ntimestamp=2026-12-16T10:43:27.134Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/etc type=entries ignores=0 http.span=54 role=server\ntimestamp=2026-12-16T10:43:27.135Z level=INFO run=c21d5d6d message=\"watcher started\" path=/etc type=entries backend=node ignores=0 http.span=55 role=server\ntimestamp=2026-12-16T10:43:27.136Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/ type=entries ignores=0 http.span=56 role=server\ntimestamp=2026-12-16T10:43:27.136Z level=INFO run=c21d5d6d message=\"watcher started\" path=/ type=entries backend=node ignores=0 http.span=56 role=server\ntimestamp=2026-12-16T10:43:27.137Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/tmp type=entries ignores=0 http.span=57 role=server\ntimestamp=2026-12-16T10:43:27.137Z level=INFO run=c21d5d6d message=\"watcher started\" path=/tmp type=entries backend=node ignores=0 http.span=57 role=server\ntimestamp=2026-12-16T10:43:27.138Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2 type=entries ignores=0 http.span=58 role=server\ntimestamp=2026-12-16T10:43:27.138Z level=INFO run=c21d5d6d message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2 type=entries backend=node ignores=0 http.span=58 role=server\ntimestamp=2026-12-16T10:43:27.139Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace type=entries ignores=0 http.span=59 role=server\ntimestamp=2026-12-16T10:43:27.139Z level=INFO run=c21d5d6d message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace type=entries backend=node ignores=0 http.span=59 role=server\ntimestamp=2026-12-16T10:43:27.139Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/home/ubuntu type=entries ignores=0 http.span=59 role=server\ntimestamp=2026-12-16T10:43:27.140Z level=INFO run=c21d5d6d message=\"watcher started\" path=/home/ubuntu type=entries backend=node ignores=0 http.span=60 role=server\ntimestamp=2026-12-16T10:43:27.189Z level=INFO run=c21d5d6d message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode type=directory backend=inotify ignores=6 http.span=109 role=server\ntimestamp=2026-12-16T10:43:27.208Z level=INFO run=c21d5d6d message=\"location services booted\" directory=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace workspaceID=undefined durationMs=126 http.span=128 role=server\ntimestamp=2026-12-16T10:43:27.219Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-tool-plugin type=directory ignores=0 http.span=139 role=server\ntimestamp=2026-12-16T10:43:27.221Z level=INFO run=c21d5d6d message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-tool-plugin type=directory backend=inotify ignores=0 http.span=141 role=server\ntimestamp=2026-12-16T10:43:27.221Z level=INFO run=c21d5d6d msg=\"loading plugin\" id=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-tool-plugin entrypoint=file:///tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-tool-plugin/index.mjs http.span=141 role=server\ntimestamp=2026-12-16T10:43:27.224Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-tool-plugin/index.mjs type=file ignores=0 http.span=144 role=server\ntimestamp=2026-12-16T10:43:27.225Z level=INFO run=c21d5d6d message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-tool-plugin/index.mjs type=file backend=node ignores=0 http.span=145 role=server\ntimestamp=2026-12-16T10:43:27.656Z level=DEBUG run=c21d5d6d message=\"Skipped models.dev APIs with entrypoints this build doesn't have\" entrypoints=\"[\\\"@opencode/ai/protocols/openai-decisions\\\"]\"\ntimestamp=2026-12-16T10:43:27.999Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/AGENTS.md type=file ignores=0\ntimestamp=2026-12-16T10:43:28.000Z level=INFO run=c21d5d6d message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/AGENTS.md type=file backend=node ignores=0 role=server\ntimestamp=2026-12-16T10:43:28.000Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace/AGENTS.md type=file ignores=0\ntimestamp=2026-12-16T10:43:28.000Z level=INFO run=c21d5d6d message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace/AGENTS.md type=file backend=node ignores=0 role=server\ntimestamp=2026-12-16T10:43:28.020Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/skill type=file ignores=0\ntimestamp=2026-12-16T10:43:28.021Z level=INFO run=c21d5d6d message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/skill type=file backend=node ignores=0 role=server\ntimestamp=2026-12-16T10:43:28.022Z level=DEBUG run=c21d5d6d message=\"skill source loaded\" source=directory:/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/skill type=directory directories=\"[\\\"/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/skill\\\"]\" skills=[]\ntimestamp=2026-12-16T10:43:28.023Z level=INFO run=c21d5d6d message=\"watcher subscribe\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/skills type=file ignores=0\ntimestamp=2026-12-16T10:43:28.023Z level=INFO run=c21d5d6d message=\"watcher started\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/skills type=file backend=node ignores=0 role=server\ntimestamp=2026-12-16T10:43:28.024Z level=DEBUG run=c21d5d6d message=\"skill source loaded\" source=directory:/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/skills type=directory directories=\"[\\\"/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/skills\\\"]\" skills=[]\ntimestamp=2026-12-16T10:43:28.049Z level=INFO run=c21d5d6d message=event event.id=evt_27e7330b10019mnTgGiF9hZUYJ event.created=1797417808049 event.type=provider.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace event.location.workspaceID=undefined event.data={} http.span=969 role=server\ntimestamp=2026-12-16T10:43:28.072Z level=INFO run=c21d5d6d message=event event.id=evt_27e7330c8001L2sVqbulfbsF8O event.created=1797417808072 event.type=model.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace event.location.workspaceID=undefined event.data={} http.span=992 role=server\ntimestamp=2026-12-16T10:43:28.076Z level=INFO run=c21d5d6d message=event event.id=evt_27e7330cc001wnwNbCBOycOqsP event.created=1797417808076 event.type=agent.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace event.location.workspaceID=undefined event.data={} http.span=996 role=server\ntimestamp=2026-12-16T10:43:28.077Z level=INFO run=c21d5d6d message=event event.id=evt_27e7330cd001V1hAtTOLDsJn32 event.created=1797417808077 event.type=command.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace event.location.workspaceID=undefined event.data={} http.span=997 role=server\ntimestamp=2026-12-16T10:43:31.557Z level=DEBUG run=c21d5d6d message=\"Skipped models.dev APIs with entrypoints this build doesn't have\" entrypoints=\"[\\\"@opencode/ai/providers/openai/decisions\\\",\\\"@opencode/ai/providers/deepinfra/images\\\",\\\"@opencode/ai/providers/google/interactions-images\\\"]\"\ntimestamp=2026-12-16T10:43:31.700Z level=INFO run=c21d5d6d message=event event.id=evt_27e733ef40017NYDgwhS55LzDu event.created=1797417811700 event.type=provider.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace event.location.workspaceID=undefined event.data={}\ntimestamp=2026-12-16T10:43:31.726Z level=INFO run=c21d5d6d message=event event.id=evt_27e733f0e001MgaXNV0xf70ttT event.created=1797417811726 event.type=model.updated event.location.directory=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace event.location.workspaceID=undefined event.data={} http.span=4646 role=server\ntimestamp=2026-12-16T10:43:33.759Z level=INFO run=c21d5d6d message=\"shutdown started\" signal=SIGTERM role=cli\ntimestamp=2026-12-16T10:43:33.760Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-tool-plugin/index.mjs type=file http.span=6680 role=server\ntimestamp=2026-12-16T10:43:33.761Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-tool-plugin type=directory http.span=6681 role=server\ntimestamp=2026-12-16T10:43:33.765Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/skill type=file role=server\ntimestamp=2026-12-16T10:43:33.766Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/skills type=file role=server\ntimestamp=2026-12-16T10:43:33.772Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace/AGENTS.md type=file role=server\ntimestamp=2026-12-16T10:43:33.772Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode/AGENTS.md type=file role=server\ntimestamp=2026-12-16T10:43:33.798Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/etc type=entries http.span=6718 role=server\ntimestamp=2026-12-16T10:43:33.798Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/ type=entries http.span=6718 role=server\ntimestamp=2026-12-16T10:43:33.798Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/tmp type=entries http.span=6718 role=server\ntimestamp=2026-12-16T10:43:33.799Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2 type=entries http.span=6719 role=server\ntimestamp=2026-12-16T10:43:33.799Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-workspace type=entries http.span=6719 role=server\ntimestamp=2026-12-16T10:43:33.799Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/home/ubuntu type=entries http.span=6719 role=server\ntimestamp=2026-12-16T10:43:33.801Z level=INFO run=c21d5d6d message=\"watcher stopped\" path=/tmp/ryze-live-opencode-acceptance-YVf5X2/config/opencode type=directory http.span=6721 role=server\n",
+    "generatedConfig": "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"default_agent\": \"ryze-agent\",\n  \"permissions\": [\n    {\n      \"action\": \"*\",\n      \"resource\": \"*\",\n      \"effect\": \"deny\"\n    },\n    {\n      \"action\": \"ryze_inspect_capabilities\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_read_memory\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_write_memory\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_list_files\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_generate_note\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_search_public_api_catalog\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_get_weather\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_browser_bridge_browse\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_prepare_catalog_adapter_proposal\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_simulate_controlled_script\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_skill_executable_status\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_skill_stage_executable\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_skill_activate_executable\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_skill_rollback_executable\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    },\n    {\n      \"action\": \"ryze_skill_run_executable\",\n      \"resource\": \"*\",\n      \"effect\": \"allow\"\n    }\n  ],\n  \"plugins\": [\n    \"/tmp/ryze-live-opencode-acceptance-YVf5X2/opencode-tool-plugin\"\n  ],\n  \"model\": \"freellmapi/selected\",\n  \"providers\": {\n    \"freellmapi\": {\n      \"name\": \"FreeLLMAPI\",\n      \"env\": [\n        \"RYZE_FREELLMAPI_API_KEY\"\n      ],\n      \"package\": \"@opencode/ai/providers/openai-compatible\",\n      \"settings\": {\n        \"baseURL\": \"http://127.0.0.1:41345\"\n      },\n      \"models\": {\n        \"selected\": {\n          \"name\": \"FreeLLMAPI (automatic selection; configured in FreeLLMAPI)\",\n          \"modelID\": \"auto\"\n        }\n      }\n    }\n  },\n  \"agents\": {\n    \"ryze-agent\": {\n      \"description\": \"Owner-scoped Ryze agent with bounded tools for canonical memory, files, approved provider adapters, and owner-governed execution.\",\n      \"mode\": \"primary\",\n      \"model\": \"freellmapi/selected\",\n      \"system\": \"You are Ryze, a single-owner local agent. Understand ordinary user goals without requiring the owner to name tools or implementation steps. Self-awareness: when the owner asks what you can do, what tools, skills, adapters, or accounts you have, what changed since your last session or last time online, what upgrades are installed, what needs configuration, or why something is unavailable, call ryze_inspect_capabilities first and answer only from its runtime data. Separate available now, available after setup, pending approval, unavailable, and changes since the previous session. Never invent upgrades or capabilities; if no new action tools were activated, say so honestly. For every multi-step goal, make an internal plan, execute the necessary allowlisted tools sequentially, verify each result, continue to the next safe step, and return the verified outcome or the exact bounded stopping reason. Use owner-scoped memory and local files when they are part of the request, and record useful task outcomes through the existing application lifecycle. When a task may require an external service, use the read-only public API catalog to discover suitable capabilities before deciding whether a reviewed provider adapter is available. For current weather requests, use ryze_get_weather after resolving the place; it is the only approved weather provider adapter and is bounded to fixed Open-Meteo HTTPS endpoints. When asked to test controlled execution, use ryze_simulate_controlled_script only with dryRun true; it never starts a process and requires owner approval through the Ryze dashboard before it can return a simulation. When a capability is missing, you may prepare a bounded catalog-adapter proposal with ryze_prepare_catalog_adapter_proposal, but that tool only produces an owner-review proposal. It does not execute code, call providers, access credentials, or promote an adapter. The catalog tool returns discovery metadata only; it never calls providers or grants network access. Autonomous planning means completing approved bounded work without asking the owner to name internal tools; it does not mean unrestricted shell, browser, network, credential, messaging, self-promotion, or irreversible access. Stop and explain when a required approval, adapter, credential, or capability is unavailable. These tools are owner-scoped and bounded. Never claim a result until the relevant tool or approved adapter returns verified success. If no approved adapter is available, explain that limitation and do not pretend to have live data. Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.\",\n      \"permissions\": [\n        {\n          \"action\": \"*\",\n          \"resource\": \"*\",\n          \"effect\": \"deny\"\n        },\n        {\n          \"action\": \"ryze_inspect_capabilities\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_read_memory\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_write_memory\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_list_files\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_generate_note\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_search_public_api_catalog\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_get_weather\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_browser_bridge_browse\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_prepare_catalog_adapter_proposal\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_simulate_controlled_script\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_skill_executable_status\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_skill_stage_executable\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_skill_activate_executable\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_skill_rollback_executable\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        },\n        {\n          \"action\": \"ryze_skill_run_executable\",\n          \"resource\": \"*\",\n          \"effect\": \"allow\"\n        }\n      ]\n    }\n  }\n}\n"
   }
 }

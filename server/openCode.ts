@@ -272,7 +272,6 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
     if (typeof latest.time?.completed === "number" || latest.finish) {
       const answer = extractText(latest);
       if (answer) {
-        if (process.env.RYZE_OPENCODE_DEBUG === "1") { try { (await import("node:fs")).writeFileSync(process.env.RYZE_OPENCODE_DEBUG_FILE ?? "/tmp/ryze-oc-debug.json", JSON.stringify({ rawMessages, recent: recentMessages, evidence: collectToolEvidence(recentMessages) }, null, 1).slice(0, 2_000_000)); } catch { /* debug only */ } }
         return { text: answer.slice(0, 10_000), toolEvidence: collectToolEvidence(recentMessages) };
       }
       // A bounded Ryze tool call is an intermediate assistant message. OpenCode
