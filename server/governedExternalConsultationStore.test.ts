@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { createConsultationContract, consultationContractDigest } from "./governedExternalConsultation";
+import { createConsultationContract, consultationContractDigest, validateConsultantResult } from "./governedExternalConsultation";
 import { ensureExternalConsultationSchema } from "./db";
 import { SQLiteConsultationStore } from "./governedExternalConsultationStore";
 import type { ConsultationRecord } from "./governedExternalConsultationLoop";
@@ -39,7 +39,9 @@ describe("durable external consultation store", () => {
     await store.create(initial);
     const tampered = { ...initial, contract: { ...initial.contract, goal: "changed goal" } };
     await expect(store.update(tampered)).rejects.toThrow(/digest is invalid/);
-    await store.update({ ...initial, status: "accepted" });
+    const acceptedResult = validateConsultantResult(initial.contract, { ownerScope: initial.contract.ownerScope, parentTaskId: initial.contract.parentTaskId, consultantId: "approved-provider", goalDigest: initial.contract.goalDigest, answer: "bounded accepted result", limitations: ["synthetic"], sources: [] });
+    const acceptedRound = { round: 1, status: "accepted" as const, consultantId: "approved-provider", requestDigest: "request-digest", result: acceptedResult, decision: "accept" as const, decisionReason: "independent evidence", startedAt: new Date().toISOString(), finishedAt: new Date().toISOString() };
+    await store.update({ ...initial, status: "accepted", acceptedEvidenceDigest: acceptedResult.evidenceDigest, rounds: [acceptedRound] });
     await expect(store.update({ ...initial, status: "running" })).rejects.toThrow(/Invalid consultation state transition/);
     sqlite.close();
   });

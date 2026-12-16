@@ -16,6 +16,7 @@ export type ConsultationRound = {
 export type ConsultationRecord = {
   contract: ConsultationContract;
   contractDigest: string;
+  idempotencyKey?: string;
   status: "running" | "accepted" | "stopped" | "failed" | "interrupted" | "uncertain";
   rounds: ConsultationRound[];
   acceptedEvidenceDigest?: string;
@@ -44,6 +45,7 @@ export async function runGovernedConsultationLoop(input: {
   provider: ConsultationProvider;
   verifier: ConsultationVerifier;
   recordMemory?: ConsultationMemoryRecorder;
+  idempotencyKey?: string;
   maxRounds?: number;
   signal?: AbortSignal;
 }): Promise<ConsultationRecord> {
@@ -52,7 +54,7 @@ export async function runGovernedConsultationLoop(input: {
   if (!contract.allowedConsultants.includes(input.consultantId)) throw new Error("Consultant is not allowlisted by the immutable contract.");
   const maxRounds = input.maxRounds ?? MAX_ROUNDS;
   if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > MAX_ROUNDS) throw new Error("Consultation round budget is outside the bounded limit.");
-  const record: ConsultationRecord = { contract, contractDigest, status: "running", rounds: [], updatedAt: now() };
+  const record: ConsultationRecord = { contract, contractDigest, idempotencyKey: input.idempotencyKey?.trim().slice(0, 200), status: "running", rounds: [], updatedAt: now() };
   const persist = async () => { assertUnchangedContract(record, contract); await input.store.update(record); assertUnchangedContract(record, contract); };
   await input.store.create(record);
   assertUnchangedContract(record, contract);

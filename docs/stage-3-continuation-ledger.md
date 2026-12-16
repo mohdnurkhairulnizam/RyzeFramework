@@ -410,3 +410,10 @@ Sources: [Microsoft AppContainer isolation](https://learn.microsoft.com/en-us/wi
 - Added strict owner-private `/consult` parsing and worker routing for `start`, `status`, and `cancel`. Group, sub-admin, timer, and unauthenticated paths do not enter this command branch because it is placed after existing sender authorization and private-chat checks.
 - `status` and `cancel` use the durable SQLite consultation record. Cancellation records `INTERRUPTED` and explicitly prevents uncertain provider replay. `start` is fail-closed until an approved provider configuration and independent verifier are present; it does not create a misleading running task or expose credentials.
 - Added parser and authenticated durable status/cancellation tests. Focused validation: 4 files / 10 tests passed and TypeScript passed. WS7 still requires a configured permitted provider, real independent verification, and durable start/resume execution wiring.
+
+### WS7 durable integrity and idempotency correction — 2026-12-16
+
+- Added migration `0028_external_consultation_idempotency` and a stable owner-scoped start-request idempotency key. Duplicate consultation IDs or repeated start deliveries now fail closed without preventing intentional consultations that use a different key.
+- Hardened `SQLiteConsultationStore` retrieval and updates: every stored contract digest, owner/task binding, parent-task ownership, round order and budget, round evidence digest, accepted-evidence reference, and terminal-state invariant is checked before state is used. Updates are conditional on the prior status inside a SQLite transaction to prevent competing workers from silently overwriting one another.
+- Existing `running`/`uncertain` records cannot be reset to `running`; restart reconciliation remains interruption-only and does not replay a submitted provider request.
+- Focused validation after this correction: 4 files / 10 tests passed, TypeScript passed, and `git diff --check` passed. Durable start dispatch, configured provider execution, and genuine independent verification remain open.

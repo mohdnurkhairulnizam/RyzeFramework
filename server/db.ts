@@ -95,6 +95,9 @@ export function ensureExternalConsultationSchema(sqlite: Database.Database) {
   );
   CREATE UNIQUE INDEX IF NOT EXISTS ryze_external_consultations_owner_task_uq ON ryze_external_consultations(ownerId, parentTaskId, consultationId);
   CREATE INDEX IF NOT EXISTS ryze_external_consultations_owner_status_idx ON ryze_external_consultations(ownerId, status, updatedAt);`);
+  const columns = sqlite.pragma("table_info('ryze_external_consultations')") as Array<{ name: string }>;
+  if (!columns.some(column => column.name === "idempotencyKey")) sqlite.exec("ALTER TABLE ryze_external_consultations ADD COLUMN idempotencyKey TEXT");
+  sqlite.exec("CREATE UNIQUE INDEX IF NOT EXISTS ryze_external_consultations_owner_idempotency_uq ON ryze_external_consultations(ownerId, idempotencyKey) WHERE idempotencyKey IS NOT NULL");
 }
 
 export function ensureSelfModificationApprovalSchema(sqlite: Database.Database) {
