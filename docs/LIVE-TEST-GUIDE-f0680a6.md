@@ -1,15 +1,15 @@
-# RyzeFramework Windows owner live-test guide — `5ade3f1b87d0b0fb033a24379b9a6ee01d80b03b`
+# RyzeFramework Windows owner live-test guide — `f0680a63bbcedd38f396698457275d076f5fcb07`
 
 This package is a source update for an existing RyzeFramework Windows x64 installation. It is not a first-time installer. Do not run it on the HP laptop until a private backup is complete. The AI did not execute the updater on the owner device and has not performed the live Windows/Telegram acceptance below.
 
 ## Package identity
 
-- Application revision: `5ade3f1b87d0b0fb033a24379b9a6ee01d80b03b` (`ryzegpt`)
-- Package: `RyzeFramework-Windows-x64-UpdatePackage-5ade3f1.zip`
-- SHA-256: `276243819e3f59cb105698c76a4d39e2fac7ea5bf2e93076bd6836d35dc87e05`
-- Size: 9,149,245 bytes; contents: 672 files; root updater: `Update-Ryze.cmd`
+- Application revision: `f0680a63bbcedd38f396698457275d076f5fcb07` (`ryzegpt`)
+- Package: `RyzeFramework-Windows-x64-UpdatePackage-f0680a6.zip`
+- SHA-256: `71fb2ebd9956155b4e253a9eeade1d8bf7e35b6c27d73c37aec95e40bb09c7eb`
+- Size: 9,156,404 bytes; contents: 673 files; root updater: `Update-Ryze.cmd`
 - Package audit: passed (integrity, required files, forbidden content, Windows names, ASCII/CRLF PowerShell, critical restore manifest hashes, revision marker). No `.env`, SQLite database, WAL/SHM, logs, `data/`, dependency tree, or nested ZIP is included.
-- Hosted Windows CI for this exact revision: installer workflow `49861491980` (success); specialist-security workflow `49861492045` (success, including the TASK 002 bounded temp-text-file and Telegram delivery regressions and the Python worker tests on windows-2022). These are repository-runner results, not owner-laptop acceptance.
+- Hosted Windows CI for this exact revision: installer workflow `49935337256` (success); specialist-security workflow `49935337323` (success, including the TASK 002 bounded temp-text-file and Telegram delivery regressions and the Python worker tests on windows-2022). These are repository-runner results, not owner-laptop acceptance.
 
 ## What changed for TASK 002
 
@@ -20,11 +20,21 @@ This package is a source update for an existing RyzeFramework Windows x64 instal
 - If file creation succeeds but delivery cannot be queued or fails, the task is `BLOCKED` with an accurate summary, the retained verified file, and a next action. Dashboard-originated requests create the local artifact only and report that Telegram was not attempted.
 - The worker now sends `senderId` and `originalName` in the file-send acknowledgement. Server and worker are updated together in this package; do not run the new server against an old worker or vice versa for file sending.
 
+## Pre-flight: is the new build actually running?
+
+The 2026-12-17 07:43 live test returned the **old** behavior (`safe analysis`, COMPLETED, "File delivered to the originating private chat.", caption "Here is the file you requested.", attachment `safe-note.txt`). That is exactly what the pre-`37ae30c`/`37ae30c` code does: its parser needs `file named:` and the filename on the same line and only accepts a ```` ```text ```` body, so the prompt fell through to `safe_analysis` and the latest-file path. The `8fbe4ed`+ code never produces that caption for this contract, so the installed server was not running a current build.
+
+Before testing again, confirm the running installation:
+
+1. `Get-Content .\ryze-source-revision.txt` in the installed folder must print exactly `f0680a63bbcedd38f396698457275d076f5fcb07` after the update. The updater writes this file and fails loudly if the build step fails; if it shows an older revision, the updater did not run or did not complete.
+2. Check the running server process start time is after the update (`Get-Process node | Select-Object Id,StartTime`). Stop any leftover `node`, `opencode`, and Telegram worker processes before restarting, because an old server process keeps serving inbound messages.
+3. Send a harmless message first and confirm the dashboard shows the new build's task actions. The TASK 002 task must show action `create_temp_text_file` and stay `IN PROGRESS` / `CONTINUING` until the worker acknowledges the attachment.
+
 ## Owner steps
 
 1. Stop Ryze, OpenCode, the Telegram worker, timers, and watchdog. Privately back up the full installation and data directory (`.env`, SQLite database plus `-wal`/`-shm`, generated OpenCode config, logs, revision marker). Never delete the only backup.
-2. Verify the ZIP SHA-256 above, extract it to a temporary directory, and run `Update-Ryze.cmd` from the extracted root as the current Windows user.
-3. Confirm `ryze-source-revision.txt` contains exactly `5ade3f1b87d0b0fb033a24379b9a6ee01d80b03b`.
+2. Verify the ZIP SHA-256 above, extract it to a temporary directory, and run `Update-Ryze.cmd` from the extracted root as the current Windows user. Do not run it from inside the installed folder.
+3. Confirm `ryze-source-revision.txt` contains exactly `f0680a63bbcedd38f396698457275d076f5fcb07`.
 4. Restart Ryze, OpenCode, and the Telegram worker. If an earlier failed attempt already left `%TEMP%\Ryze-Test-002\ryze-live-test-002.txt` with different content, Ryze will refuse to overwrite it (correct, fail-closed). Delete that folder manually before the test.
 5. In the owner private Telegram chat, send the exact TASK 002 prompt (the one used in the live tests). Expected:
    - The task is a new standalone task with action `create_temp_text_file`.

@@ -123,7 +123,7 @@ RyzeFramework/client/src/pages/Home.tsx
 RyzeFramework/client/src/pages/NotFound.tsx
 RyzeFramework/components.json
 RyzeFramework/docs/
-RyzeFramework/docs/LIVE-TEST-GUIDE-8fbe4ed.md
+RyzeFramework/docs/LIVE-TEST-GUIDE-5ade3f1.md
 RyzeFramework/docs/LIVE-TEST-GUIDE-e76fcb9.md
 RyzeFramework/docs/RyzeFramework-Stage3-Next-Manus-Handoff-Prompt.md
 RyzeFramework/docs/blueprint-comparison-review.docx
@@ -214,6 +214,7 @@ RyzeFramework/docs/stage-3-continuation-ledger.md
 RyzeFramework/docs/stage-3-design-checkpoint-2026-11-29.md
 RyzeFramework/docs/stage-3-disposable-synthetic-profile-guide-2026-11-29.md
 RyzeFramework/docs/stage-3-execution-blueprint-2026-12-12.md
+RyzeFramework/docs/stage-3-final-report-5ade3f1.md
 RyzeFramework/docs/stage-3-final-report-e76fcb9.md
 RyzeFramework/docs/stage-3-governed-implementation-report-2026-12-03.md
 RyzeFramework/docs/stage-3-governed-opencode-self-evolution-plan-2026-12-14.md
@@ -321,9 +322,9 @@ RyzeFramework/plan.md
 RyzeFramework/pnpm-lock.yaml
 RyzeFramework/pnpm-workspace.yaml
 RyzeFramework/release/
-RyzeFramework/release/8fbe4ed/
-RyzeFramework/release/8fbe4ed/RyzeFramework-Windows-x64-UpdatePackage-8fbe4ed-SHA256.txt
-RyzeFramework/release/8fbe4ed/RyzeFramework-Windows-x64-UpdatePackage-8fbe4ed-file-listing.txt
+RyzeFramework/release/5ade3f1/
+RyzeFramework/release/5ade3f1/RyzeFramework-Windows-x64-UpdatePackage-5ade3f1-SHA256.txt
+RyzeFramework/release/5ade3f1/RyzeFramework-Windows-x64-UpdatePackage-5ade3f1-file-listing.txt
 RyzeFramework/release/e76fcb9/
 RyzeFramework/release/e76fcb9/RyzeFramework-Windows-x64-UpdatePackage-e76fcb9-SHA256.txt
 RyzeFramework/release/e76fcb9/RyzeFramework-Windows-x64-UpdatePackage-e76fcb9-file-listing.txt

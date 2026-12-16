@@ -1,18 +1,18 @@
-# RyzeFramework Stage 3 consolidated final report — `5ade3f1`
+# RyzeFramework Stage 3 consolidated final report — `f0680a6`
 
-Revision: `5ade3f1b87d0b0fb033a24379b9a6ee01d80b03b` (application code; the branch head is the documentation commit that follows it)
+Revision: `f0680a63bbcedd38f396698457275d076f5fcb07` (application code; the branch head is the documentation commit that follows it)
 Branch: `ryzegpt`
 Repository: https://github.com/mohdnurkhairulnizam/RyzeFramework
 Owner: Mohd Khairul Nizam
 Report date: 2026-12-17
 
-This report supersedes `stage-3-final-report-e76fcb9.md`. It carries forward the WS1–WS7 status from that report, which the TASK 002 work did not change, and adds the TASK 002 repair, its Windows-CI findings, and the final package identity.
+This report supersedes `stage-3-final-report-e76fcb9.md` and `stage-3-final-report-5ade3f1.md`. It carries forward the WS1–WS7 status from that report, which the TASK 002 work did not change, and adds the TASK 002 repair, its Windows-CI findings, and the final package identity.
 
 ## A. Source identity and delivery
 
-Work continued on the existing `ryzegpt` branch with normal pushes only (no force-push, no history rewrite). The TASK 002 history is: `8fbe4ed` (bounded temp-text-file repair), `d4854a9` (owner guide, package, ledger, and Windows CI steps for the TASK 002 regressions and Python worker tests), `821533e` (parser hardening found by Windows CI), `5ade3f1` (worker timer-DB release found by Windows CI), followed by documentation commits. The final application revision is `5ade3f1b87d0b0fb033a24379b9a6ee01d80b03b`.
+Work continued on the existing `ryzegpt` branch with normal pushes only (no force-push, no history rewrite). The TASK 002 history is: `8fbe4ed` (bounded temp-text-file repair), `d4854a9` (owner guide, package, ledger, and Windows CI steps for the TASK 002 regressions and Python worker tests), `821533e` (parser hardening found by Windows CI), `5ade3f1` (worker timer-DB release found by Windows CI), `5ade3f1` (worker timer-DB release), `f0680a6` (fenced-body dedent and classification precedence), followed by documentation commits. The final application revision is `f0680a63bbcedd38f396698457275d076f5fcb07`.
 
-The Windows x64 update package is [`RyzeFramework-Windows-x64-UpdatePackage-5ade3f1.zip`](../release/5ade3f1/RyzeFramework-Windows-x64-UpdatePackage-5ade3f1.zip). SHA-256: `276243819e3f59cb105698c76a4d39e2fac7ea5bf2e93076bd6836d35dc87e05`. It contains 672 files, 9,149,245 bytes, `Update-Ryze.cmd` at the extracted root, and a revision marker exactly equal to `5ade3f1b87d0b0fb033a24379b9a6ee01d80b03b`. The companion [`SHA-256 file`](../release/5ade3f1/RyzeFramework-Windows-x64-UpdatePackage-5ade3f1-SHA256.txt) and [`file listing`](../release/5ade3f1/RyzeFramework-Windows-x64-UpdatePackage-5ade3f1-file-listing.txt) are beside the ZIP. The packaging auditor reported no failures (integrity, required files, forbidden content, Windows names, ASCII/CRLF PowerShell, critical restore manifests, revision marker); the critical restore-file hashes matched. No `.env`, SQLite database, WAL/SHM, logs, `data/`, dependency tree, or nested ZIP is included. The earlier `8fbe4ed` package was removed so only one current artifact exists.
+The Windows x64 update package is [`RyzeFramework-Windows-x64-UpdatePackage-f0680a6.zip`](../release/f0680a6/RyzeFramework-Windows-x64-UpdatePackage-f0680a6.zip). SHA-256: `71fb2ebd9956155b4e253a9eeade1d8bf7e35b6c27d73c37aec95e40bb09c7eb`. It contains 673 files, 9,156,404 bytes, `Update-Ryze.cmd` at the extracted root, and a revision marker exactly equal to `f0680a63bbcedd38f396698457275d076f5fcb07`. The companion [`SHA-256 file`](../release/f0680a6/RyzeFramework-Windows-x64-UpdatePackage-f0680a6-SHA256.txt) and [`file listing`](../release/f0680a6/RyzeFramework-Windows-x64-UpdatePackage-f0680a6-file-listing.txt) are beside the ZIP. The packaging auditor reported no failures (integrity, required files, forbidden content, Windows names, ASCII/CRLF PowerShell, critical restore manifests, revision marker); the critical restore-file hashes matched. No `.env`, SQLite database, WAL/SHM, logs, `data/`, dependency tree, or nested ZIP is included. The earlier `8fbe4ed` and `5ade3f1` packages were removed so only one current artifact exists.
 
 ## B. TASK 002 live defect and repair
 
@@ -23,6 +23,13 @@ The repair adds `server/tempTextFileContract.ts`, a deterministic bounded parser
 Creation/verification and Telegram delivery are separate evidence fields (`fileCreation`, `telegramDelivery`) and milestones. The exact generated file is queued through same-chat `send_file` with an accurate caption, never the fixture, a renamed copy, Markdown, or a text substitute. A completion acknowledgement must match chat, sender, file ID, filename, byte size, MIME type, and content hash (stored bytes re-hashed) before the task becomes `COMPLETED`. Queue suppression, delivery failure, or acknowledgement mismatch leaves a `BLOCKED`/resumable task with an accurate summary and next action. Dashboard-originated requests create the local artifact only and report Telegram as not attempted. Redelivered messages do not duplicate tasks, files, or commands. The Python worker now sends `senderId` and `originalName`; server and worker ship together.
 
 The expected file is 125 bytes: `RYZE LIVE SMOKE TEST 002\nRevision: 20d3279\nTask: Standalone task execution\nFile creation: SUCCESS\nTelegram delivery: PENDING\n`, SHA-256 `2429dea12612fa88519bdbdf7fc135902f543abf03e2c067849ede2e024e57fa`. The 124-byte value in the `37ae30c` ledger entry came from the earlier parser that dropped the trailing newline and is superseded.
+
+
+## B2. Live owner test on 2026-12-17 07:43 — not accepted; follow-up `f0680a6`
+
+The owner sent the exact prompt (with a fenced, three-space-indented ```` ```text ```` body). Telegram returned `safe-note.txt` with the caption "Here is the file you requested." and the dashboard showed `safe analysis`, `COMPLETED`, "File delivered to the originating private chat.". This output matches only the pre-`8fbe4ed` code; the current code classifies the exact prompt as `create_temp_text_file` and never produces that caption. The installed server was therefore not running a current build (the updater writes `ryze-source-revision.txt`, so its value is the deciding check). The owner guide now has a pre-flight step for this. TASK 002 is **not accepted on the owner device**.
+
+Reproducing the live prompt exposed two real defects, fixed in `f0680a6`: the indented fenced body kept its 3-space indent (140 bytes instead of the exact 125), and inbound classification could route a parsed contract to `safe_analysis` via generic file/summary context. Both are covered by new regressions using the owner's actual prompt. Windows CI `49935337256` (installer) and `49935337323` (specialist security) passed; the package `f0680a6` (673 files, SHA-256 `71fb2ebd9956155b4e253a9eeade1d8bf7e35b6c27d73c37aec95e40bb09c7eb`) is built from the exact pushed revision with audit passing.
 
 ## C. Findings that only Windows CI exposed (fixed)
 
@@ -37,9 +44,9 @@ Neither was reachable from the Linux sandbox, which is why the workflow steps we
 
 ## E. Verification evidence
 
-Local at `5ade3f1`: `npx vitest run` 124 files passed / 5 skipped, 691 tests passed / 14 skipped (skips: `liveOpenCodeAcceptance` 8 tests need a real provider; Windows-only files sandboxBoundary 3, governedExecutableSkills 1, governedOpenCodeWorkspace 1, governedResearchNetworkBoundary 1, which run on hosted Windows CI instead); `npx tsc --noEmit` passed; `build:local` passed; Python `unittest discover -s worker` 25/25; `git diff --check` passed; package audit with no failures.
+Local at `f0680a6`: `npx vitest run` 124 files passed / 5 skipped, 693 tests passed / 14 skipped (skips: `liveOpenCodeAcceptance` 8 tests need a real provider; Windows-only files sandboxBoundary 3, governedExecutableSkills 1, governedOpenCodeWorkspace 1, governedResearchNetworkBoundary 1, which run on hosted Windows CI instead); `npx tsc --noEmit` passed; `build:local` passed; Python `unittest discover -s worker` 25/25; `git diff --check` passed; package audit with no failures.
 
-Hosted Windows CI for `5ade3f1` on windows-2022: installer workflow `49861491980` succeeded; specialist-security workflow `49861492045` succeeded with steps for owner-correction regressions, the TASK 002 bounded temp-text-file/Telegram delivery regressions, Python worker tests, AppContainer + Job Object sandbox boundary acceptance, Windows ACL acceptance, network-boundary acceptance, and TypeScript validation. Runs `49858748578`/`49858748620` (`8fbe4ed`) also succeeded before the TASK 002 steps were added. These are repository-runner results, not owner-laptop acceptance.
+Hosted Windows CI for `f0680a6` on windows-2022: installer workflow `49935337256` succeeded; specialist-security workflow `49935337323` succeeded with steps for owner-correction regressions, the TASK 002 bounded temp-text-file/Telegram delivery regressions, Python worker tests, AppContainer + Job Object sandbox boundary acceptance, Windows ACL acceptance, network-boundary acceptance, and TypeScript validation. Runs `49858748578`/`49858748620` (`8fbe4ed`) and `49861491980`/`49861492045` (`5ade3f1`) also succeeded before the TASK 002 steps were added. These are repository-runner results, not owner-laptop acceptance.
 
 ## F. Limitations and dependencies
 
@@ -47,7 +54,7 @@ Implemented means source, governed boundaries, tests, and integration are presen
 
 ## G. Windows release and owner procedure
 
-Before updating: stop Ryze, OpenCode, the Telegram worker, timers, and watchdog; privately back up the full installation and data directory (`.env`, SQLite database plus `-wal`/`-shm`, generated OpenCode config, logs, revision marker). Verify the ZIP SHA-256, extract to a temporary directory, and run `Update-Ryze.cmd` as the current Windows user. Confirm `ryze-source-revision.txt` equals `5ade3f1b87d0b0fb033a24379b9a6ee01d80b03b`, restart, and run the TASK 002 prompt from the owner private chat. If an earlier attempt left `%TEMP%\Ryze-Test-002\ryze-live-test-002.txt` with different content, Ryze will refuse to overwrite it (correct, fail-closed); delete that folder manually first. The full procedure, expected outcomes, evidence rules, and recovery steps are in [`LIVE-TEST-GUIDE-5ade3f1.md`](LIVE-TEST-GUIDE-5ade3f1.md).
+Before updating: stop Ryze, OpenCode, the Telegram worker, timers, and watchdog; privately back up the full installation and data directory (`.env`, SQLite database plus `-wal`/`-shm`, generated OpenCode config, logs, revision marker). Verify the ZIP SHA-256, extract to a temporary directory, and run `Update-Ryze.cmd` as the current Windows user. Confirm `ryze-source-revision.txt` equals `f0680a63bbcedd38f396698457275d076f5fcb07`, restart, and run the TASK 002 prompt from the owner private chat. If an earlier attempt left `%TEMP%\Ryze-Test-002\ryze-live-test-002.txt` with different content, Ryze will refuse to overwrite it (correct, fail-closed); delete that folder manually first. The full procedure, expected outcomes, evidence rules, and recovery steps are in [`LIVE-TEST-GUIDE-f0680a6.md`](LIVE-TEST-GUIDE-f0680a6.md).
 
 ## H. Verdict
 
