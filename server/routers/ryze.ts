@@ -48,12 +48,15 @@ import {
   listRecoveryIncidents,
 } from "../db";
 import * as storageAdapter from "../storage";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { deleteUserFile } from "../fileRetention";
 import {
   determineDemoAction,
   makeGeneratedNote,
   memoryQuery,
+  parseTempTextFileRequest,
   type DemoAction,
 } from "../ryzeDemo";
 import {
@@ -250,6 +253,27 @@ export async function runSafeDemo(
             ? `Nerd inspected the portable metadata for ${latest.originalName} (${latest.mimeType}, ${latest.byteSize.toLocaleString()} bytes). File content was not executed.`
             : "No uploaded file is available yet. Upload a document first, then run this safe inspection action.";
           skillDomain = "files";
+        } else if (action === "create_temp_text_file") {
+          const request = parseTempTextFileRequest(task.prompt);
+          if (!request) throw new Error("The bounded Windows temporary text-file request could not be parsed safely.");
+          const tempRoot = path.resolve(os.tmpdir());
+          const directory = path.resolve(tempRoot, request.directory);
+          if (path.dirname(directory) !== tempRoot || request.filename.includes("\\") || request.filename.includes("/")) throw new Error("The requested file path is outside the bounded temporary-directory policy.");
+          const target = path.resolve(directory, request.filename);
+          if (path.dirname(target) !== directory || !/^[-A-Za-z0-9._]+\.txt$/i.test(request.filename)) throw new Error("Only a single safe .txt filename is permitted in the task-owned temporary directory.");
+          await mkdir(directory, { recursive: true });
+          const expected = Buffer.from(request.content, "utf8");
+          try { await writeFile(target, expected, { flag: "wx" }); } catch (error) {
+            throw new Error(error instanceof Error && "code" in error && error.code === "EEXIST" ? "The requested temporary file already exists; no existing file was modified." : "The temporary file could not be created.");
+          }
+          const verified = await readFile(target);
+          if (!verified.equals(expected)) throw new Error("Temporary file read-back verification failed.");
+          const stored = await storageAdapter.storagePut(`ryze/${userId}/generated/${request.filename}`, verified, "text/plain");
+          validateGeneratedArtifact({ originalName: request.filename, mimeType: "text/plain", byteSize: verified.length, storageKey: stored.key, source: "generated", category: "documents" });
+          const savedFile = await saveFileMetadata(userId, { taskId: task.id, storageKey: stored.key, originalName: request.filename, mimeType: "text/plain", byteSize: verified.length, category: "documents", source: "generated", telegramOrigin: task.telegramOrigin });
+          artifactFileId = savedFile.id;
+          summary = task.telegramOrigin ? `Created and verified ${request.filename} under the host temporary directory; the exact file is queued for same-chat Telegram delivery.` : `Created and verified ${request.filename} under the host temporary directory. Telegram delivery was not attempted because this task originated from the dashboard.`;
+          skillDomain = "files";
         } else if (action === "generate_note") {
           const content = makeGeneratedNote(task.prompt, task.id);
           const filename = `ryze-note-${task.id}.md`;
@@ -337,11 +361,12 @@ export async function runSafeDemo(
       "success",
       "Verified safe completion and persisted learning to the sandbox."
     );
+    const deliveryPending = action === "create_temp_text_file" && !task.telegramOrigin;
     await updateTask(userId, task.id, {
-      status: "COMPLETED",
+      status: deliveryPending ? "IN_PROGRESS" : "COMPLETED",
       summary,
       completedSteps: 1,
-      completedAt: new Date(),
+      ...(deliveryPending ? {} : { completedAt: new Date() }),
     });
     return { summary, success: true, fileId: execution.value.fileId };
   } catch (error) {

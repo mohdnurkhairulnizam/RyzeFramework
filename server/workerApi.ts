@@ -38,7 +38,7 @@ import {
   updateWorkerCommand,
   upsertWorkerHeartbeat,
 } from "./db";
-import { determineDemoAction } from "./ryzeDemo";
+import { determineDemoAction, parseTempTextFileRequest } from "./ryzeDemo";
 import { runOpenCodeChat, runSafeDemo } from "./routers/ryze";
 import { handleConversationalTeaching } from "./conversationalTeaching";
 import { buildRetrievalContext } from "./memoryGovernance";
@@ -1000,10 +1000,11 @@ export function registerWorkerRoutes(app: Express) {
     }
 
     const wantsGeneratedSummaryFile = requestsGeneratedSummaryFile(input.data.text);
+    const tempTextFileRequest = parseTempTextFileRequest(input.data.text);
     const wantsMemorySummary = authorization.kind === "owner" && wantsGeneratedSummaryFile && requestsMemorySummary(input.data.text);
     const wantsArtifactConversion = requestsArtifactConversion(input.data.text);
     const wantsConversationSummary = wantsGeneratedSummaryFile && requestsConversationSummary(input.data.text);
-    const requestFile = (requestsFileContent(input.data.text) && !wantsConversationSummary && !wantsMemorySummary && !wantsArtifactConversion) || Boolean(input.data.fileId);
+    const requestFile = !tempTextFileRequest && ((requestsFileContent(input.data.text) && !wantsConversationSummary && !wantsMemorySummary && !wantsArtifactConversion) || Boolean(input.data.fileId));
     const subadmin = authorization.kind === "subadmin" ? authorization : null;
     const session = isGroup
       ? await ensureTelegramGroupSession(userId, input.data.chatId)
@@ -1106,7 +1107,7 @@ export function registerWorkerRoutes(app: Express) {
       }
     }
 
-    if (!wantsGeneratedSummaryFile && requestsLatestFile(input.data.text)) {
+    if (!wantsGeneratedSummaryFile && !parseTempTextFileRequest(input.data.text) && requestsLatestFile(input.data.text)) {
       const latest = await getLatestTelegramFile(userId, input.data.chatId, input.data.senderId);
       if (latest) {
         await updateTask(userId, task.id, { status: "IN_PROGRESS" });
@@ -1149,7 +1150,7 @@ export function registerWorkerRoutes(app: Express) {
         const summaryTask = { ...task, prompt: subadmin ? subadminPrompt(subadmin, summaryPrompt) : summaryPrompt };
         result = await runOpenCodeChat(userId, session.id, summaryTask, fileContext ?? conversationContext, { allowCapabilityAnswer: !subadmin });
       }
-    } else if (ENV.localMode && Boolean(ENV.freeLlmApiKey)) {
+    } else if (action === "safe_analysis" && ENV.localMode && Boolean(ENV.freeLlmApiKey)) {
       result = await runOpenCodeChat(userId, session.id, { ...task, prompt: subadmin ? subadminPrompt(subadmin, task.prompt) : task.prompt }, undefined, { allowCapabilityAnswer: !subadmin });
     } else if (subadmin) {
       result = { summary: "The local model service is not configured, so I could not answer without invoking owner-only sandbox features.", success: false };

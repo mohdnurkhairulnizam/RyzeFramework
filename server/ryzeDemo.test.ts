@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { boundedDemoAttempts, determineDemoAction, makeGeneratedNote, memoryQuery } from "./ryzeDemo";
 
+const smokeTestPrompt = `Create %TEMP%\\Ryze-Test-002\\ryze-live-test-002.txt and verify its contents exactly.
+\`\`\`text
+RYZE LIVE SMOKE TEST 002
+Revision: 20d3279
+Task: Standalone task execution
+File creation: SUCCESS
+Telegram delivery: PENDING
+\`\`\``;
+
 describe("safe Ryze → Nerd demo action routing", () => {
   it("routes supported memory and document actions", () => {
     expect(determineDemoAction("remember that the dashboard is dark")).toBe("remember");
@@ -11,6 +20,7 @@ describe("safe Ryze → Nerd demo action routing", () => {
     expect(determineDemoAction("an image showing three cats playing in a cafe")).toBe("create_image");
     expect(determineDemoAction("create a briefing note")).toBe("generate_note");
     expect(determineDemoAction("Create a Markdown file and send it through Telegram")).toBe("generate_note");
+    expect(determineDemoAction(smokeTestPrompt)).toBe("create_temp_text_file");
   });
 
   it("blocks shell, credential, and external-delivery instructions", () => {
