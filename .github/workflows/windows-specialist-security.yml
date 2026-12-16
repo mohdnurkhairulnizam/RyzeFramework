@@ -23,6 +23,9 @@ jobs:
           corepack enable
           corepack prepare pnpm@9.15.5 --activate
       - run: pnpm install --frozen-lockfile
+      - name: Run owner-correction intent and task-target regression tests
+        shell: pwsh
+        run: pnpm exec vitest run server/conversationalTeaching.test.ts server/conversationalTeachingTaskTarget.integration.test.ts
       - name: Run Windows AppContainer + Job Object sandbox boundary acceptance
         shell: pwsh
         run: pnpm exec vitest run server/sandboxBoundary.windows.test.ts
