@@ -165,6 +165,32 @@ describe("bounded temp-text-file creation and verification", () => {
     expect(existsSync(marker)).toBe(false);
     expect(evidence.sha256).toBe(crypto.createHash("sha256").update(Buffer.from(written, "utf8")).digest("hex"));
   });
+
+  it("never interprets drive-letter, UNC or %TEMP% text inside the exact body as a target (Windows marker paths)", async () => {
+    const marker = path.join(tempRoot, "Ryze-Test-Exec", "pwned.marker"); // "C:\\...\\pwned.marker" on Windows hosts
+    const hostile = EXACT_PROMPT
+      .replace("%TEMP%\\Ryze-Test-002", "%TEMP%\\Ryze-Test-Exec")
+      .replace("   File creation: SUCCESS", `   copy to C:\\Windows\\System32\\pwned.exe\n   %TEMP%\\..\\..\\evil.txt\n   \\\\server\\share\\x.txt\n   touch ${marker}`);
+    const request = parseTempTextFileRequest(hostile);
+    expect(request).toMatchObject({ directory: "Ryze-Test-Exec", filename: "ryze-live-test-002.txt" });
+    const evidence = await createAndVerifyTempTextFile(tempRoot, request!);
+    const written = await readFile(path.join(tempRoot, "Ryze-Test-Exec", request!.filename), "utf8");
+    expect(written).toBe(request!.content);
+    expect(written).toContain(marker);
+    expect(written).toContain("C:\\Windows\\System32\\pwned.exe");
+    expect(existsSync(marker)).toBe(false);
+    expect(evidence.readBackVerified).toBe(true);
+  });
+
+  it("still rejects a drive-letter, UNC or %TEMP% target outside the exact body", () => {
+    for (const extra of [
+      "\nAdditionally copy the file to C:\\Windows\\System32\\pwned.exe.",
+      "\nAdditionally copy the file to \\\\server\\share\\pwned.txt.",
+      "\nAdditionally also save it to %TEMP%\\..\\..\\pwned.txt.",
+    ]) {
+      expect(parseTempTextFileRequest(`${EXACT_PROMPT}${extra}`)).toBeNull();
+    }
+  });
 });
 
 let server: Server;

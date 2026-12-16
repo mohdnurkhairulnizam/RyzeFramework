@@ -86,10 +86,15 @@ function safeFilename(name: string | undefined): string | null {
   return name;
 }
 
-/** Extract the exact text body from a fenced block or an indented block after an "exactly the following text" label. */
-function extractExactBody(prompt: string): string | null {
-  const fenced = prompt.match(/```(?:text|txt)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```/i);
-  if (fenced) return normalizeBody(fenced[1]!);
+type ExactBody = { content: string; start: number; end: number };
+
+/** Extract the exact text body (and its span) from a fenced block or an indented block after an "exactly the following text" label. */
+function extractExactBody(prompt: string): ExactBody | null {
+  const fenced = /```(?:text|txt)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```/i.exec(prompt);
+  if (fenced && fenced.index !== undefined) {
+    const content = normalizeBody(fenced[1]!);
+    if (content) return { content, start: fenced.index, end: fenced.index + fenced[0].length };
+  }
   const lines = prompt.replace(/\r\n/g, "\n").split("\n");
   const labelIndex = lines.findIndex(line => {
     const trimmed = line.trim().toLowerCase();
@@ -99,18 +104,31 @@ function extractExactBody(prompt: string): string | null {
   if (labelIndex < 0) return null;
   const labelIndent = lines[labelIndex]!.match(/^[ \t]*/)![0].length;
   const bodyLines: string[] = [];
+  let lineOffset = 0;
+  const lineStarts: number[] = [];
+  for (const line of lines) {
+    lineStarts.push(lineOffset);
+    lineOffset += line.length + 1;
+  }
+  let bodyEndLine = lines.length;
   for (let index = labelIndex + 1; index < lines.length; index += 1) {
     const line = lines[index]!;
     if (!line.trim()) {
       if (bodyLines.length === 0) continue;
+      bodyEndLine = index;
       break;
     }
     const indent = line.match(/^[ \t]*/)![0].length;
-    if (indent <= labelIndent) break;
+    if (indent <= labelIndent) {
+      bodyEndLine = index;
+      break;
+    }
     bodyLines.push(line.slice(indent));
   }
   if (bodyLines.length === 0) return null;
-  return normalizeBody(bodyLines.join("\n"));
+  const content = normalizeBody(bodyLines.join("\n"));
+  if (!content) return null;
+  return { content, start: lineStarts[labelIndex + 1]!, end: lineStarts[bodyEndLine] ?? prompt.length };
 }
 
 function normalizeBody(raw: string): string | null {
@@ -128,12 +146,17 @@ function normalizeBody(raw: string): string | null {
 export function parseTempTextFileRequest(prompt: string): TempTextFileRequest | null {
   if (typeof prompt !== "string" || !prompt || prompt.length > 20_000) return null;
   prompt = prompt.replace(/\r\n?/g, "\n");
-  if (!/%TEMP%/i.test(prompt)) return null;
-  if (!/\b(create|write|make|save)\b/i.test(prompt) || !/\b(verify|exactly|contents?)\b/i.test(prompt)) return null;
+  // The exact body is file content only: it is excluded from every target/path check below,
+  // so shell-looking lines, drive-letter text or %TEMP% text inside the body are never interpreted.
+  const body = extractExactBody(prompt);
+  if (!body) return null;
+  const targetText = `${prompt.slice(0, body.start)}\n${prompt.slice(body.end)}`;
+  if (!/%TEMP%/i.test(targetText)) return null;
+  if (!/\b(create|write|make|save)\b/i.test(targetText) || !/\b(verify|exactly|contents?)\b/i.test(targetText)) return null;
   // Any absolute drive/UNC target is outside the contract.
-  if (/\b[A-Za-z]:[\\/]/.test(prompt) || /\\\\[A-Za-z0-9._-]+\\/.test(prompt)) return null;
+  if (/\b[A-Za-z]:[\\/]/.test(targetText) || /\\\\[A-Za-z0-9._-]+\\/.test(targetText)) return null;
   // Every %TEMP% reference must be exactly `%TEMP%\<safe dir>` or `%TEMP%\<safe dir>\<safe .txt file>`.
-  for (const raw of prompt.match(/%TEMP%[^\s`"'()\n]*/gi) ?? []) {
+  for (const raw of targetText.match(/%TEMP%[^\s`"'()\n]*/gi) ?? []) {
     // Sentence-ending punctuation is not part of the path; a .txt filename keeps its own extension.
     const ref = /\.txt$/i.test(raw) ? raw : raw.replace(/[.,;:!?]+$/, "");
     const parts = ref.replace(/^%TEMP%/i, "").split(/[\\/]+/).filter(Boolean);
@@ -143,16 +166,15 @@ export function parseTempTextFileRequest(prompt: string): TempTextFileRequest | 
     if (parts.length === 1 && !(safeDirectory(parts[0]) || safeFilename(parts[0]))) return null;
   }
 
-  const combined = prompt.match(/%TEMP%[\\/]([A-Za-z0-9][A-Za-z0-9_-]{0,63})[\\/]([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.txt)\b/i);
-  const directoryOnly = prompt.match(/%TEMP%[\\/]([A-Za-z0-9][A-Za-z0-9_-]{0,63})\b/i);
-  const named = prompt.match(/\b(?:file\s+named|filename|file\s+name|named)\s*:?[ \t]*\n?[ \t]*[`"']?([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.txt)\b/i);
+  const combined = targetText.match(/%TEMP%[\\/]([A-Za-z0-9][A-Za-z0-9_-]{0,63})[\\/]([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.txt)\b/i);
+  const directoryOnly = targetText.match(/%TEMP%[\\/]([A-Za-z0-9][A-Za-z0-9_-]{0,63})\b/i);
+  const named = targetText.match(/\b(?:file\s+named|filename|file\s+name|named)\s*:?[ \t]*\n?[ \t]*[`"']?([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.txt)\b/i);
 
   const directory = safeDirectory(combined?.[1] ?? directoryOnly?.[1]);
   const filename = safeFilename(combined?.[2] ?? named?.[1]);
   if (!directory || !filename) return null;
 
-  const content = extractExactBody(prompt);
-  if (!content) return null;
+  const content = body.content;
   return {
     directory,
     filename,
