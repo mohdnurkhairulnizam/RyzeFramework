@@ -57,8 +57,12 @@ export async function runGovernedResearchProcess(
   journalId: string,
   overrides: { spawn?: (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; stdio: ["ignore", "pipe", "pipe"]; windowsHide: boolean }) => ChildLike; command?: string } = {},
 ): Promise<GovernedProcessResult> {
+  // Vitest-only forced-unavailable seam (mirrors governedResearchNetworkBoundary).
+  if (process.env.RYZE_FORCE_RESEARCH_BOUNDARY_UNAVAILABLE === "true" && (process.env.VITEST_WORKER_ID || process.env.NODE_ENV === "test")) {
+    throw new Error("Researcher network boundary unavailable: forced unavailable for tests.");
+  }
   const sandbox = await sandboxedResearchEvidence();
-  if (!sandbox.available) throw new Error("Researcher execution is blocked: no verified OS sandbox provider is available for tool execution.");
+  if (!sandbox.available) throw new Error("Researcher network boundary unavailable: no verified OS sandbox provider is available for sandboxed research tool execution.");
   if (!ENV.freeLlmApiBaseUrl || !ENV.freeLlmApiKey || !ENV.openCodeServerPassword) throw new Error("Researcher execution requires the configured model gateway and OpenCode bridge credential.");
   const ownerId = Number.parseInt(input.ownerScope.replace(/^owner:/, ""), 10);
   if (!Number.isInteger(ownerId) || ownerId <= 0) throw new Error("Researcher execution requires an owner binding.");

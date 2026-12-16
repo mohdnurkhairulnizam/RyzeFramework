@@ -1,3 +1,4 @@
+import { runGovernedResearchProcess } from "./governedResearchRunner";
 import { runGovernedOpenCodeProcess } from "./governedOpenCodeRunner";
 import { createGovernedWorkspaceForOpenCode } from "./governedOpenCodeRunner";
 import { cleanupWorkspace } from "./governedOpenCodeWorkspace";
@@ -83,7 +84,12 @@ export async function executeSpecialistThroughGovernedOpenCode(input: {
     parentTaskId: input.parentTaskId,
     workspaceId: input.workspaceId,
     run: async received => {
-      const result = await runGovernedOpenCodeProcess({
+      // Researcher specialists run through the WS6 sandboxed research path (verified OS sandbox per tool
+      // operation, allowlisted egress broker, per-run research token); other specialists use the
+      // workspace-governed OpenCode process.
+      const legacyResearchSeam = process.env.RYZE_ALLOW_UNENFORCED_RESEARCH_FOR_TESTS === "true" && Boolean(process.env.VITEST_WORKER_ID || process.env.NODE_ENV === "test");
+      const processRunner = (received.specialist === "researcher" && !legacyResearchSeam ? runGovernedResearchProcess : runGovernedOpenCodeProcess) as typeof runGovernedOpenCodeProcess;
+      const result = await processRunner({
         jobId,
         proposalId: received.delegationId,
         ownerScope: input.ownerScope,
