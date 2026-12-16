@@ -358,9 +358,9 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   }));
   entries.push(makeEntry({
     id: "governed.external_consultation", label: "Adviser-only external consultation", category: "governed_execution",
-    description: "Creates an immutable, owner-bound consultation contract and validates provenance-bound read-only adviser results.",
-    states: ["present_in_source", "installed", "registered", "needs_setup"],
-    detail: "WS7 contract and result validator are implemented; no external provider call, execution, approval, promotion, or automatic consultation loop is enabled.",
+    description: "Runs a bounded, immutable-goal adviser loop with provenance validation, independent acceptance, interruption, and Stage 2 memory recording hooks.",
+    states: ["present_in_source", "installed", "registered", "enabled", "tested", "needs_setup"],
+    detail: "The contract, bounded HTTPS provider seam, and three-round coordinator are implemented and tested. A configured approved provider, durable application store, owner approval policy, and Telegram command are still required before owner-facing consultation is available.",
   }));
   if (proposals.pendingApproval || proposals.ownerApproved || proposals.awaitingProposal || proposals.failed) {
     const states: CapabilityState[] = ["registered"];
