@@ -188,6 +188,7 @@ public static class RyzeSandboxNative
 
     static IntPtr BuildEnvironment(IDictionary<string, string> env)
     {
+        if (env == null) return IntPtr.Zero; // explicit null: inherit launcher environment (diagnostics only)
         StringBuilder sb = new StringBuilder();
         foreach (KeyValuePair<string, string> entry in env)
         {
@@ -349,11 +350,12 @@ try {
 }
 
 $envDict = New-Object 'System.Collections.Generic.Dictionary[string,string]'
-if ($request.env -and $request.env.PSObject) {
+if ($null -eq $request.env) { $envDict = $null }
+elseif ($request.env -and $request.env.PSObject) {
   foreach ($prop in $request.env.PSObject.Properties) { $envDict[[string]$prop.Name] = [string]$prop.Value }
 }
-if (-not $envDict.ContainsKey('PATH')) { $envDict['PATH'] = "$env:SystemRoot\system32;$env:SystemRoot" }
-if (-not $envDict.ContainsKey('SystemRoot')) { $envDict['SystemRoot'] = $env:SystemRoot }
+if ($envDict -and -not $envDict.ContainsKey('PATH')) { $envDict['PATH'] = "$env:SystemRoot\system32;$env:SystemRoot" }
+if ($envDict -and -not $envDict.ContainsKey('SystemRoot')) { $envDict['SystemRoot'] = $env:SystemRoot }
 
 $maxProcesses = 0
 if ($request.maxProcesses) { $maxProcesses = [uint32]$request.maxProcesses }
