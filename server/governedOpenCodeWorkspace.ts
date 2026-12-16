@@ -119,6 +119,12 @@ export function applyResearchSecurityBoundary(root: string) {
   if (!user) throw new Error("Windows researcher security boundary requires the current user identity.");
   try {
     execFileSync("icacls.exe", [resolved, "/inheritance:r", "/grant:r", `${user}:(OI)(CI)(RX)`, "/deny", `${user}:(OI)(CI)(W,D)`, "/T", "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+    for (const protectedName of [".env"]) {
+      const protectedPath = path.join(resolved, protectedName);
+      if (fs.existsSync(protectedPath)) {
+        execFileSync("icacls.exe", [protectedPath, "/deny", `${user}:(R)`, "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+      }
+    }
   } catch {
     throw new Error("Windows researcher workspace ACL could not be enforced.");
   }

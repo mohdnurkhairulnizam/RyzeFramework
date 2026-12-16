@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { applyResearchSecurityBoundary, cleanupWorkspace } from "./governedOpenCodeWorkspace";
 
 describe.skipIf(process.platform !== "win32")("Windows researcher workspace security boundary", () => {
@@ -16,11 +17,15 @@ describe.skipIf(process.platform !== "win32")("Windows researcher workspace secu
       expect(fs.readFileSync(protectedFile, "utf8")).toContain("CONTROLLED_PROTECTED_TEST_FILE=true");
       const boundary = applyResearchSecurityBoundary(root);
       expect(boundary).toMatchObject({ platform: "win32", enforced: true });
+      expect(fs.readFileSync(path.join(root, "source.ts"), "utf8")).toContain("baseline");
       expect(() => fs.writeFileSync(path.join(root, "source.ts"), "modified\n")).toThrow();
       expect(() => fs.writeFileSync(path.join(root, "new-file.ts"), "created\n")).toThrow();
       expect(() => fs.rmSync(path.join(root, "source.ts"))).toThrow();
       expect(() => fs.readFileSync(protectedFile, "utf8")).toThrow();
       expect(() => fs.writeFileSync(protectedFile, "tampered\n")).toThrow();
+      const effectiveAcl = execFileSync("icacls.exe", [protectedFile], { encoding: "utf8" });
+      expect(effectiveAcl.toUpperCase()).toContain("(DENY)");
+      expect(effectiveAcl.toUpperCase()).toMatch(/\(R\)|\(RX\)/);
       expect(boundary.mechanism).toContain("deny-write-delete");
     } finally {
       cleanupWorkspace(workspaceId);

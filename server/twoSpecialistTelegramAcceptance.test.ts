@@ -47,6 +47,7 @@ vi.stubEnv("RYZE_GOVERNED_SOURCE_TREE", tree);
 const db = await import("./db");
 const { registerWorkerRoutes } = await import("./workerApi");
 const { ryzeWorkerCommands, ryzeSpecialistAssignments } = await import("../drizzle/schema");
+const { reconcileSpecialistAssignments } = await import("./specialistAssignments");
 const { eq } = await import("drizzle-orm");
 
 let server: Server;
@@ -100,5 +101,30 @@ describe("authenticated Telegram two-specialist acceptance", () => {
     expect(delivery).toMatchObject({ chatId: "710001" });
     expect(String(delivery.text)).toContain("Consolidated evidence digest");
     expect(readFileSync(path.join(source, "src/parser.ts"), "utf8")).toContain("baseline");
+    expect((await reconcileSpecialistAssignments(ownerId)).interrupted).toEqual([]);
+    expect((await database.select().from(ryzeSpecialistAssignments).where(eq(ryzeSpecialistAssignments.parentTaskId, body.taskId))).every(row => row.status === "ACCEPTED")).toBe(true);
+  });
+
+  it("blocks the Telegram parent when production researcher network enforcement is unavailable", async () => {
+    vi.stubEnv("RYZE_ALLOW_UNENFORCED_RESEARCH_FOR_TESTS", "false");
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { Authorization: "Bearer specialist-worker-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", chatId: "710001", senderId: "710001", senderUsername: "owner", senderName: "Owner", text: "/specialists run blocked researcher check --path src/parser.ts", messageId: "71000002", isPrivate: true }),
+    });
+    expect(response.status).toBe(202);
+    const body = await response.json() as { specialistWorkflow: string; replyQueued: boolean };
+    expect(body).toMatchObject({ specialistWorkflow: "rejected", replyQueued: true });
+    const session = await db.ensureSession(ownerId);
+    const history = await db.getSessionTaskHistory(ownerId, session.id);
+    const blockedTask = history.tasks.find(task => task.prompt.includes("blocked researcher check"));
+    expect(blockedTask?.lifecycleState).toBe("BLOCKED");
+    expect(blockedTask?.stopReason).toMatch(/network boundary unavailable/i);
+    const database = await db.getDb();
+    const assignments = blockedTask ? await database.select().from(ryzeSpecialistAssignments).where(eq(ryzeSpecialistAssignments.parentTaskId, blockedTask.id)) : [];
+    expect(assignments.map(row => row.specialistRole)).toEqual(["researcher"]);
+    expect(assignments[0]?.status).toBe("BLOCKED");
+    expect(assignments.find(row => row.specialistRole === "implementer")).toBeUndefined();
+    vi.stubEnv("RYZE_ALLOW_UNENFORCED_RESEARCH_FOR_TESTS", "true");
   });
 });
