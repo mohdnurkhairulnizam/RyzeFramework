@@ -83,6 +83,7 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_write_memory",
         "ryze_list_files",
         "ryze_generate_note",
+        "ryze_create_text_file",
         "ryze_search_public_api_catalog",
         "ryze_get_weather",
         "ryze_browser_bridge_browse",
