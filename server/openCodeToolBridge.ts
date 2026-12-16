@@ -6,6 +6,7 @@ import { ENV } from "./_core/env";
 import { executeOpenCodeToolRequest } from "./openCodeToolIntegration";
 import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
 import { approvalInputDigest } from "./approvalRequests";
+import { bindResearchSession, createResearchToolRegistry, findActiveResearchRunByToken, researchBroker, reserveResearchToolCall } from "./governedResearchRuns";
 
 const requestSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/),
@@ -60,6 +61,32 @@ export function registerOpenCodeToolBridge(app: Express): void {
       const ryzeSession = await getRyzeSessionForOpenCodeSession(owner.id, parsed.data.sessionId);
       if (!isActiveOwnerToolSession(ryzeSession)) {
         res.status(403).json({ error: "OpenCode tools are available only to an active owner dashboard session." });
+        return;
+      }
+      const researchToken = typeof req.headers["x-ryze-research-run-token"] === "string" ? req.headers["x-ryze-research-run-token"] : "";
+      if (researchToken) {
+        const run = await findActiveResearchRunByToken(owner.id, researchToken);
+        if (!run) {
+          res.status(403).json({ error: "Research run token is not active for the authenticated owner." });
+          return;
+        }
+        if (!parsed.data.toolName.startsWith("ryze_research_")) {
+          res.status(403).json({ error: "A research run may call only ryze_research_* tools." });
+          return;
+        }
+        await bindResearchSession(run.runId, owner.id, parsed.data.sessionId);
+        if (!await reserveResearchToolCall(run.runId, owner.id)) {
+          res.status(429).json({ error: "Research run tool-call budget is exhausted." });
+          return;
+        }
+        const researchResult = await executeOpenCodeToolRequest(createResearchToolRegistry(run, researchBroker(run.runId)), {
+          ...parsed.data,
+          ownerId: owner.id,
+          origin: { kind: "dashboard", ownerId: owner.id, senderId: "opencode-research" },
+          ownerConfirmed: false,
+          maximumRisk: "L0_READ",
+        }, "enabled");
+        res.status(researchResult.status === "rejected" ? 403 : 200).json(researchResult);
         return;
       }
       const inputDigest = approvalInputDigest(parsed.data.input);

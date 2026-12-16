@@ -4,6 +4,7 @@ import { createServer } from "http";
 import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { closeDb, ensureLocalOwner, getDb } from "../db";
+import { reconcileResearchRuns } from "../governedResearchRuns";
 import { registerLocalAuthRoutes, assertLocalAuthConfiguration } from "./localAuth";
 import { registerOAuthRoutes } from "./oauth";
 import { registerStorageProxy } from "./storageProxy";
@@ -76,6 +77,7 @@ async function startServer() {
     assertLocalAuthConfiguration();
     await getDb();
     const owner = await ensureLocalOwner();
+    await reconcileResearchRuns(owner.id).catch(error => console.error("[research-runs] startup reconciliation failed", error instanceof Error ? error.message : error));
     const recovery = await recoverGovernedOpenCodeStartup(owner.id);
     if (recovery.interrupted > 0 || recovery.decisions.length > 0) {
       console.log(`Governed OpenCode startup recovery inspected ${recovery.interrupted} interrupted action(s); no automatic retry was performed.`);

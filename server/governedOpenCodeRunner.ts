@@ -3,7 +3,8 @@ import { ENV } from "./_core/env";
 import { createWorkspaceManifest, type WorkspaceManifest, type WorkspaceProfile, materializeWorkspace, cleanupWorkspace, sanitizeEvidence, digestEvidence, applyResearchSecurityBoundary } from "./governedOpenCodeWorkspace";
 import { finishJournalAction, journalPreAction, startJournalAction, type FailureCategory } from "./governedActionJournal";
 import { collectGovernedEvidence, type EvidenceArtifact, type EvidenceFile, type EvidenceReport } from "./governedEvidenceCollector";
-import { assertResearchNetworkBoundary } from "./governedResearchNetworkBoundary";
+import { inspectResearchNetworkBoundary, resolveResearchNetworkBoundary, type ResearchNetworkBoundary } from "./governedResearchNetworkBoundary";
+import { runGovernedResearchProcess } from "./governedResearchRunner";
 
 const MAX_PROMPT_BYTES = 16 * 1024;
 const MAX_ARGUMENTS = 8;
@@ -138,15 +139,26 @@ export async function runGovernedOpenCodeProcess(input: GovernedOpenCodeRunInput
   }
   if (!input.workspace.limits.allowExecute) throw new Error("The workspace profile does not permit process execution.");
   const args = buildArgs(prompt);
-  const researchBoundary = input.workspace.profile === "research" ? assertResearchNetworkBoundary() : undefined;
+  const isResearch = input.workspace.profile === "research";
+  const resolvedResearch = isResearch ? await resolveResearchNetworkBoundary() : undefined;
+  const testOnlySeam = resolvedResearch?.mechanism === "test-only-fake-process-boundary";
+  const researchBoundary = (testOnlySeam ? inspectResearchNetworkBoundary() : resolvedResearch) as ResearchNetworkBoundary | undefined;
+  if (resolvedResearch && resolvedResearch.status !== "enforced" && !researchBoundary?.testOnly) {
+    throw new Error(`Researcher network boundary unavailable: ${resolvedResearch.reason ?? "no verified OS sandbox"}`);
+  }
   const maxBytes = input.workspace.limits.maxBytes;
   const maxSeconds = input.workspace.limits.maxSeconds;
   const action = await journalPreAction({ jobId: input.jobId, proposalId: input.proposalId, ownerScope: input.ownerScope, workspaceId: input.workspace.workspaceId, sequence: input.sequence ?? input.retryOrdinal ?? 0, actionType: "opencode_process", methodKey: "opencode.run.fixed-json-v1", input: { promptDigest: digestEvidence(prompt), researchNetworkBoundary: researchBoundary }, allowedScope: input.workspace.allowedPaths, checkpointId: input.checkpointId, retryOrdinal: input.retryOrdinal });
   if (!await startJournalAction(input.ownerScope, input.jobId, action.id)) throw new Error("Governed OpenCode action could not be started.");
 
   materializeWorkspace(input.workspace);
-  if (input.workspace.profile === "research") {
-    applyResearchSecurityBoundary(input.workspace.root);
+  if (isResearch) {
+    // Production research runs execute every tool inside the verified OS sandbox via the
+    // bridge and the egress broker. The legacy in-process path below exists only for the
+    // explicit Vitest-only seam used by fake-process orchestration tests.
+    if (!researchBoundary?.testOnly) {
+      return runGovernedResearchProcess(input, action.id, overrides as Parameters<typeof runGovernedResearchProcess>[2]);
+    }
   }
   if (input.signal?.aborted) {
     await finishJournalAction({ ownerScope: input.ownerScope, jobId: input.jobId, id: action.id, status: "failed", failureCategory: "process", evidence: { status: "cancelled-before-start" } });

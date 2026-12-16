@@ -107,6 +107,7 @@ describe("authenticated Telegram two-specialist acceptance", () => {
 
   it("blocks the Telegram parent when production researcher network enforcement is unavailable", async () => {
     vi.stubEnv("RYZE_ALLOW_UNENFORCED_RESEARCH_FOR_TESTS", "false");
+    vi.stubEnv("RYZE_FORCE_RESEARCH_BOUNDARY_UNAVAILABLE", "true");
     const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
       method: "POST",
       headers: { Authorization: "Bearer specialist-worker-token", "Content-Type": "application/json" },
@@ -125,6 +126,7 @@ describe("authenticated Telegram two-specialist acceptance", () => {
     expect(assignments.map(row => row.specialistRole)).toEqual(["researcher"]);
     expect(assignments[0]?.status).toBe("BLOCKED");
     expect(assignments.find(row => row.specialistRole === "implementer")).toBeUndefined();
+    vi.stubEnv("RYZE_FORCE_RESEARCH_BOUNDARY_UNAVAILABLE", "false");
     vi.stubEnv("RYZE_ALLOW_UNENFORCED_RESEARCH_FOR_TESTS", "true");
   });
 });

@@ -53,3 +53,42 @@ export function assertResearchNetworkBoundary(): ResearchNetworkBoundary {
   if (boundary.status !== "enforced") throw new Error(`Researcher network boundary unavailable: ${boundary.reason}`);
   return boundary;
 }
+
+export type ResolvedResearchNetworkBoundary = {
+  status: "enforced" | "blocked";
+  mechanism: string;
+  sandbox: { provider: string; mechanism: string; launcherDigest: string; helperDigest: string; probePassed: boolean } | null;
+  providerEgress: "broker-required";
+  descendantCoverage: "verified" | "not-verified";
+  reason?: string;
+};
+
+/**
+ * Production research boundary resolution (async). It is `enforced` only when the
+ * independent OS sandbox probe has demonstrated that sandboxed tool execution has
+ * no network, default-deny filesystem access and descendant coverage; provider
+ * fetches are then reachable only through the allowlisted egress broker.
+ */
+export async function resolveResearchNetworkBoundary(): Promise<ResolvedResearchNetworkBoundary> {
+  if (process.env.RYZE_FORCE_RESEARCH_BOUNDARY_UNAVAILABLE === "true" && (process.env.VITEST_WORKER_ID || process.env.NODE_ENV === "test")) {
+    return { status: "blocked", mechanism: "test-forced-unavailable", sandbox: null, providerEgress: "broker-required", descendantCoverage: "not-verified", reason: "Vitest forced-unavailable seam: no verified researcher boundary in this test." };
+  }
+  const legacy = inspectResearchNetworkBoundary();
+  if (legacy.testOnly) {
+    return { status: "blocked", mechanism: "test-only-fake-process-boundary", sandbox: null, providerEgress: "broker-required", descendantCoverage: "not-verified", reason: "Vitest-only seam: not production network isolation." };
+  }
+  const { inspectSandboxBoundary } = await import("./sandboxBoundary");
+  const { sandboxedResearchEvidence } = await import("./governedSandboxedResearch");
+  const boundary = await inspectSandboxBoundary();
+  const evidence = await sandboxedResearchEvidence();
+  if (boundary.status !== "enforced" || !evidence.available) {
+    return { status: "blocked", mechanism: boundary.mechanism, sandbox: null, providerEgress: "broker-required", descendantCoverage: "not-verified", reason: boundary.reason ?? "No verified OS sandbox provider for researcher tool execution." };
+  }
+  return {
+    status: "enforced",
+    mechanism: `verified-os-sandbox-tool-execution:${evidence.mechanism}+allowlisted-egress-broker`,
+    sandbox: { provider: evidence.provider, mechanism: evidence.mechanism, launcherDigest: evidence.launcherDigest, helperDigest: evidence.helperDigest, probePassed: true },
+    providerEgress: "broker-required",
+    descendantCoverage: "verified",
+  };
+}
