@@ -270,6 +270,12 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
       throw new OpenCodeError("FreeLLMAPI/OpenCode reported a model error. Check the configured gateway, model, key, and quota.");
     }
     if (typeof latest.time?.completed === "number" || latest.finish) {
+      // OpenCode may include a human-facing preamble (for example, "Let me
+      // check...") on the assistant turn that requests a tool. That turn is
+      // not the final answer: returning its text would deliver the preamble
+      // to Telegram and mark the task resumable before the tool result and
+      // final model turn arrive.
+      if (latest.finish === "tool-calls" || latest.finish === "tool_call") continue;
       const answer = extractText(latest);
       if (answer) {
         return { text: answer.slice(0, 10_000), toolEvidence: collectToolEvidence(recentMessages) };

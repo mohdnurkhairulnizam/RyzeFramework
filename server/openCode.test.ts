@@ -115,6 +115,35 @@ describe("OpenCode chat adapter", () => {
     await expect(sendOpenCodePrompt("ses_1234567890", "Nested shape test")).resolves.toBe("Nested OpenCode reply.");
   });
 
+  it("does not return the preamble from an intermediate tool-call turn", async () => {
+    vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
+    let polls = 0;
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        polls += 1;
+        const now = Date.now();
+        if (polls === 1) return jsonResponse({ data: [{
+          info: { id: "message-intermediate", role: "assistant", time: { created: now, completed: now }, finish: "tool-calls" },
+          parts: [
+            { type: "text", text: "Let me check what I actually have access to." },
+            { type: "tool-call", name: "ryze_inspect_capabilities", callID: "call-capability-1", input: {} },
+          ],
+        }] });
+        return jsonResponse({ data: [{
+          info: { id: "message-final", role: "assistant", time: { created: now, completed: now }, finish: "stop" },
+          parts: [{ type: "text", text: "Here is the verified capability report." }],
+        }] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(sendOpenCodePrompt("ses_1234567890", "What can you do?")).resolves.toBe("Here is the verified capability report.");
+    expect(polls).toBe(2);
+  });
+
   it("extracts bounded call and verified result evidence from nested tool parts", async () => {
     vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
     const fetchMock = vi.fn(async (input: string | URL | Request) => {

@@ -1,3 +1,4 @@
+import { describeGovernedAccountCapabilities } from "./governedAccountServices";
 import { describeGovernedBrowserCapabilities } from "./governedBrowserTools";
 import { desc, eq } from "drizzle-orm";
 import { getDb, getSelfModificationApprovalCodeHash, getTelegramControl, getWorkerForUser, listActiveSkillGuidance, listSkillRegistryRevisions } from "./db";
@@ -379,16 +380,9 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   }
 
   // Accounts and services
-  entries.push(makeEntry({
-    id: "accounts.github", label: "GitHub account integration", category: "accounts",
-    description: "Use the owner's GitHub account (repositories, issues, pull requests) through a connected, scoped integration.",
-    states: ["needs_setup"], detail: "Not integrated in this build. Ryze can only work on GitHub when the owner connects an integration.",
-    requiresOwnerAction: true,
-  }));
-  entries.push(makeEntry({ id: "accounts.other_services", label: "Google, email, calendar, and other connected accounts", category: "accounts", description: "Owner-authorized cloud account management.", states: ["needs_setup"], detail: "Not integrated in this build.", requiresOwnerAction: true }));
 
   // Stage 3 governed-execution contributions (runtime-probed, not claims).
-  for (const contribution of [describeExecutableSkillCapabilities, describeGovernedBrowserCapabilities, async () => { const boundary = await inspectSandboxBoundary(); return [{ id: "governed.os_sandbox", label: "Verified OS sandbox boundary", category: "governed_execution" as const, description: "Runtime-probed OS containment (Linux network namespace + Landlock; Windows AppContainer + Job Object) used for acquired code and research operations.", states: (boundary.status === "enforced" ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"]) as CapabilityState[], requiresOwnerAction: boundary.status !== "enforced", detail: `status=${boundary.status}; provider=${boundary.provider}; mechanism=${boundary.mechanism}; launcherDigest=${boundary.evidence?.launcherDigest ?? "none"}; probedAt=${boundary.evidence?.probedAt ?? "none"}` }]; }]) {
+  for (const contribution of [describeExecutableSkillCapabilities, describeGovernedBrowserCapabilities, () => describeGovernedAccountCapabilities(), async () => { const boundary = await inspectSandboxBoundary(); return [{ id: "governed.os_sandbox", label: "Verified OS sandbox boundary", category: "governed_execution" as const, description: "Runtime-probed OS containment (Linux network namespace + Landlock; Windows AppContainer + Job Object) used for acquired code and research operations.", states: (boundary.status === "enforced" ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"]) as CapabilityState[], requiresOwnerAction: boundary.status !== "enforced", detail: `status=${boundary.status}; provider=${boundary.provider}; mechanism=${boundary.mechanism}; launcherDigest=${boundary.evidence?.launcherDigest ?? "none"}; probedAt=${boundary.evidence?.probedAt ?? "none"}` }]; }]) {
     try {
       const existing = new Set(entries.map(entry => entry.id));
       for (const entry of await contribution()) if (!existing.has(entry.id)) entries.push(makeEntry({ ...entry, detail: `${entry.detail} Runtime-probed ${new Date().toISOString()}.` }));

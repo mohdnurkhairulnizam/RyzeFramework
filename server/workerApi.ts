@@ -825,6 +825,18 @@ export function registerWorkerRoutes(app: Express) {
         return void res.status(202).json({ accepted: true, replyQueued: queued, browser: "rejected" });
       }
     }
+    if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && /^\/account(?:@\w+)?(?:\s|$)/i.test(input.data.text)) {
+      try {
+        const { handleAccountTelegramCommand } = await import("./governedAccountTelegram");
+        const result = await handleAccountTelegramCommand({ userId, ownerScope: `owner:${userId}`, text: input.data.text });
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${result.reply}`, undefined, `account-${result.status}`);
+        return void res.status(202).json({ taskId: null, accepted: true, replyQueued: queued, account: result.status });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "The account command was rejected.";
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, "account-rejected");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, account: "rejected" });
+      }
+    }
     if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && /^\/skills(?:@\w+)?\s+executable(?:\s|$)/i.test(input.data.text)) {
       try {
         const result = await handleExecutableSkillTelegramCommand({ userId, ownerScope: `owner:${userId}`, text: input.data.text, verifyApproval: verifyAndConsumeExecutableSkillApproval });

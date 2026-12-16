@@ -633,6 +633,155 @@ export default {
         options: { codemode: false },
         execute: (input, context) => callRyze("ryze_browser_download_url", input, context),
       });
+      editor.add({
+        name: "ryze_account_status",
+        description: "List only the owner's connected account providers, masked identities, granted scopes and last verification/readiness. Never returns tokens. Optional verify performs a bounded real identity/auth check.",
+        input: {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "github",
+                "google",
+                "smtp"
+              ]
+            },
+            "verify": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_account_status", input, context),
+      });
+      editor.add({
+        name: "ryze_account_prepare_action",
+        description: "Validate a bounded official-API operation against the owner's actual scopes and prepare a durable canonical-digest action. Does not call any provider. Every write requires explicit owner approval bound to the returned digest/actionId; the model cannot approve it.",
+        input: {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "github",
+                "google",
+                "smtp"
+              ]
+            },
+            "accountId": {
+              "type": "string",
+              "maxLength": 320
+            },
+            "operation": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "parameters": {
+              "type": "object",
+              "maxProperties": 20
+            }
+          },
+          "required": [
+            "provider",
+            "operation",
+            "parameters"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_account_prepare_action", input, context),
+      });
+      editor.add({
+        name: "ryze_account_execute_prepared_action",
+        description: "Execute one prepared write exactly once. Requires a separate owner-approved approvalId whose durable record is verified by Ryze against ownerId, actionId and the exact prepared-action digest. A bridge/tool confirmation alone is not approval. Replayed, cancelled, expired, mismatched or already-consumed actions cannot execute again.",
+        input: {
+          "type": "object",
+          "properties": {
+            "actionId": {
+              "type": "string",
+              "pattern": "^acct_[A-Za-z0-9_-]{16,100}$"
+            },
+            "approvalId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            }
+          },
+          "required": [
+            "actionId",
+            "approvalId"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_account_execute_prepared_action", input, context),
+      });
+      editor.add({
+        name: "ryze_account_read",
+        description: "Execute a catalogued read-only official-API operation immediately with owner scope, bounded timeout/output and durable secret-free audit. Write operations are rejected: prepare and obtain explicit owner approval instead.",
+        input: {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "github",
+                "google",
+                "smtp"
+              ]
+            },
+            "accountId": {
+              "type": "string",
+              "maxLength": 320
+            },
+            "operation": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "parameters": {
+              "type": "object",
+              "maxProperties": 20
+            }
+          },
+          "required": [
+            "provider",
+            "operation",
+            "parameters"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_account_read", input, context),
+      });
+      editor.add({
+        name: "ryze_account_revoke",
+        description: "Revoke the owner's account credential(s), erase encrypted token ciphertext, invalidate provider access-token memory caches and block future actions. Revocation is local; separately revoke the grant at the provider if desired.",
+        input: {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "github",
+                "google",
+                "smtp"
+              ]
+            },
+            "accountId": {
+              "type": "string",
+              "maxLength": 320
+            }
+          },
+          "required": [
+            "provider"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_account_revoke", input, context),
+      });
     });
   },
 };
@@ -675,6 +824,11 @@ const toolPermissions = [
   { action: "ryze_browser_prepare_action", resource: "*", effect: "allow" },
   { action: "ryze_browser_submit_form", resource: "*", effect: "allow" },
   { action: "ryze_browser_download_url", resource: "*", effect: "allow" },
+  { action: "ryze_account_status", resource: "*", effect: "allow" },
+  { action: "ryze_account_prepare_action", resource: "*", effect: "allow" },
+  { action: "ryze_account_execute_prepared_action", resource: "*", effect: "allow" },
+  { action: "ryze_account_read", resource: "*", effect: "allow" },
+  { action: "ryze_account_revoke", resource: "*", effect: "allow" },
 ];
 const selectedModel = gatewayConfigured
   ? { name: "FreeLLMAPI (automatic selection; configured in FreeLLMAPI)", modelID: "auto" }

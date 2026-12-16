@@ -21,7 +21,7 @@ export function createAccountServices(input: { sqlite: Database.Database; dataRo
 }
 let defaultServicesPromise: Promise<AccountServices> | undefined;
 export function defaultAccountServices(): Promise<AccountServices> {
-  defaultServicesPromise ??= import("./db").then(module => module.getSqliteDatabase()).then(sqlite => createAccountServices({ sqlite, verifyApproval: () => { throw new Error("Owner approval verifier is not configured; wire the durable account approval binding before execution."); } }));
+  defaultServicesPromise ??= import("./db").then(module => module.getSqliteDatabase()).then(sqlite => createAccountServices({ sqlite, verifyApproval: (input) => import("./accountActionApproval").then(module => module.verifyAccountActionApproval(input)) }));
   return defaultServicesPromise;
 }
 export async function importAccountFromProtectedFile(input: {

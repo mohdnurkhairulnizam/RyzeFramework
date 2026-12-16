@@ -109,6 +109,11 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_browser_prepare_action",
         "ryze_browser_submit_form",
         "ryze_browser_download_url",
+        "ryze_account_status",
+        "ryze_account_prepare_action",
+        "ryze_account_execute_prepared_action",
+        "ryze_account_read",
+        "ryze_account_revoke",
       ]);
       expect(
         tools.find(tool => tool.name === "ryze_browser_bridge_browse")
