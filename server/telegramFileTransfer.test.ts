@@ -604,18 +604,29 @@ describe("Telegram file transfer boundary", () => {
 
     const wrongChat = await fetch(`${baseUrl}/api/worker/v1/commands/${command!.id}/ack`, {
       method: "POST", headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "54321", messageId: "444", contentHash, fileId: file!.id, byteSize: file!.byteSize, mimeType: file!.mimeType }),
+      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "54321", senderId: "12345", originalName: file!.originalName, messageId: "444", contentHash, fileId: file!.id, byteSize: file!.byteSize, mimeType: file!.mimeType }),
     });
     expect(wrongChat.status).toBe(409);
 
+    const wrongName = await fetch(`${baseUrl}/api/worker/v1/commands/${command!.id}/ack`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "12345", senderId: "12345", originalName: "renamed-other-file.txt", messageId: "444", contentHash, fileId: file!.id, byteSize: file!.byteSize, mimeType: file!.mimeType }),
+    });
+    expect(wrongName.status).toBe(409);
+    const wrongSender = await fetch(`${baseUrl}/api/worker/v1/commands/${command!.id}/ack`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "12345", senderId: "99999", originalName: file!.originalName, messageId: "444", contentHash, fileId: file!.id, byteSize: file!.byteSize, mimeType: file!.mimeType }),
+    });
+    expect(wrongSender.status).toBe(409);
+
     const ack = await fetch(`${baseUrl}/api/worker/v1/commands/${command!.id}/ack`, {
       method: "POST", headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "12345", messageId: "444", contentHash, fileId: file!.id, byteSize: file!.byteSize, mimeType: file!.mimeType }),
+      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "12345", senderId: "12345", originalName: file!.originalName, messageId: "444", contentHash, fileId: file!.id, byteSize: file!.byteSize, mimeType: file!.mimeType }),
     });
     expect(ack.status).toBe(200);
     const duplicateAck = await fetch(`${baseUrl}/api/worker/v1/commands/${command!.id}/ack`, {
       method: "POST", headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "12345", messageId: "444", contentHash, fileId: file!.id, byteSize: file!.byteSize, mimeType: file!.mimeType }),
+      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "12345", senderId: "12345", originalName: file!.originalName, messageId: "444", contentHash, fileId: file!.id, byteSize: file!.byteSize, mimeType: file!.mimeType }),
     });
     expect(duplicateAck.status).toBe(409);
     expect(await db.hasTelegramReplyBeenSent(ownerId, replyKey)).toBe(true);

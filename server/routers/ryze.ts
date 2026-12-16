@@ -48,7 +48,7 @@ import {
   listRecoveryIncidents,
 } from "../db";
 import * as storageAdapter from "../storage";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { deleteUserFile } from "../fileRetention";
@@ -59,6 +59,14 @@ import {
   parseTempTextFileRequest,
   type DemoAction,
 } from "../ryzeDemo";
+import {
+  TempTextFileBoundaryError,
+  createAndVerifyTempTextFile,
+  mergeTaskEvidence,
+  sha256Hex,
+  type TempTextFileCreationEvidence,
+  type TempTextFileDeliveryEvidence,
+} from "../tempTextFileContract";
 import {
   executeWithBoundedRetry,
   RecoverableDemoError,
@@ -133,7 +141,14 @@ function cleanFilename(name: string) {
 export async function runSafeDemo(
   userId: number,
   task: { id: string; prompt: string; action: DemoAction; telegramOrigin?: { chatId: string; senderId: string; messageId: string } }
-): Promise<{ summary: string; success: boolean; fileId?: string }> {
+): Promise<{
+  summary: string;
+  success: boolean;
+  fileId?: string;
+  fileCaption?: string;
+  fileCreation?: TempTextFileCreationEvidence;
+  deliveryStatus?: TempTextFileDeliveryEvidence["status"];
+}> {
   const action = task.action;
   const proposal = proposalForDemoAction(action, task.prompt);
   await updateTask(userId, task.id, { status: "IN_PROGRESS" });
@@ -221,6 +236,8 @@ export async function runSafeDemo(
           "Ryze classified the request and Nerd completed the safe local demonstration without invoking an external provider.";
         let skillDomain = "general";
         let artifactFileId: string | undefined;
+        let tempFileCreation: TempTextFileCreationEvidence | undefined;
+        let tempFileCaption: string | undefined;
         if (action === "remember") {
           const content =
             task.prompt
@@ -255,24 +272,28 @@ export async function runSafeDemo(
           skillDomain = "files";
         } else if (action === "create_temp_text_file") {
           const request = parseTempTextFileRequest(task.prompt);
-          if (!request) throw new Error("The bounded Windows temporary text-file request could not be parsed safely.");
-          const tempRoot = path.resolve(os.tmpdir());
-          const directory = path.resolve(tempRoot, request.directory);
-          if (path.dirname(directory) !== tempRoot || request.filename.includes("\\") || request.filename.includes("/")) throw new Error("The requested file path is outside the bounded temporary-directory policy.");
-          const target = path.resolve(directory, request.filename);
-          if (path.dirname(target) !== directory || !/^[-A-Za-z0-9._]+\.txt$/i.test(request.filename)) throw new Error("Only a single safe .txt filename is permitted in the task-owned temporary directory.");
-          await mkdir(directory, { recursive: true });
-          const expected = Buffer.from(request.content, "utf8");
-          try { await writeFile(target, expected, { flag: "wx" }); } catch (error) {
-            throw new Error(error instanceof Error && "code" in error && error.code === "EEXIST" ? "The requested temporary file already exists; no existing file was modified." : "The temporary file could not be created.");
+          if (!request) throw new Error("The bounded temporary text-file contract could not be parsed safely; no file was created.");
+          await addTaskLog(userId, task.id, "ryze", "info", `Bounded temp-text-file contract parsed: %TEMP%\\${request.directory}\\${request.filename} (${request.pathFormat}; content SHA-256 ${request.contentSha256.slice(0, 16)}…). Prompt text is treated as data only.`);
+          // Only os.tmpdir() on the host, one safe child directory, one safe .txt file; never executes prompt content.
+          const evidence = await createAndVerifyTempTextFile(os.tmpdir(), request);
+          tempFileCreation = evidence;
+          await addTaskLog(userId, task.id, "nerd", "success", `File creation verified: %TEMP%\\${evidence.directory}\\${evidence.filename}, ${evidence.byteSize} bytes, SHA-256 ${evidence.sha256}${evidence.reusedIdenticalExisting ? " (identical existing file reused; nothing overwritten)" : ""}.`);
+          const storedBytes = await readFile(path.resolve(os.tmpdir(), evidence.directory, evidence.filename));
+          const storageKey = `ryze/${userId}/generated/${evidence.filename}`;
+          const stored = await storageAdapter.storagePut(storageKey, storedBytes, "text/plain");
+          let getPath: typeof storageAdapter.getStoredFilePath | undefined;
+          try { getPath = storageAdapter.getStoredFilePath; } catch { /* legacy test double */ }
+          if (typeof getPath === "function") {
+            const storedBack = await readFile(await getPath(stored.key));
+            if (!storedBack.equals(storedBytes) || sha256Hex(storedBack) !== evidence.sha256) throw new Error("Stored artifact read-back verification failed; the exact file could not be persisted.");
           }
-          const verified = await readFile(target);
-          if (!verified.equals(expected)) throw new Error("Temporary file read-back verification failed.");
-          const stored = await storageAdapter.storagePut(`ryze/${userId}/generated/${request.filename}`, verified, "text/plain");
-          validateGeneratedArtifact({ originalName: request.filename, mimeType: "text/plain", byteSize: verified.length, storageKey: stored.key, source: "generated", category: "documents" });
-          const savedFile = await saveFileMetadata(userId, { taskId: task.id, storageKey: stored.key, originalName: request.filename, mimeType: "text/plain", byteSize: verified.length, category: "documents", source: "generated", telegramOrigin: task.telegramOrigin });
+          validateGeneratedArtifact({ originalName: evidence.filename, mimeType: "text/plain", byteSize: evidence.byteSize, storageKey: stored.key, source: "generated", category: "documents" });
+          const savedFile = await saveFileMetadata(userId, { taskId: task.id, storageKey: stored.key, originalName: evidence.filename, mimeType: "text/plain", byteSize: evidence.byteSize, category: "documents", source: "generated", telegramOrigin: task.telegramOrigin, contentHash: evidence.sha256, generatorLabel: "bounded-temp-text-file-v1" });
           artifactFileId = savedFile.id;
-          summary = task.telegramOrigin ? `Created and verified ${request.filename} under the host temporary directory; the exact file is queued for same-chat Telegram delivery.` : `Created and verified ${request.filename} under the host temporary directory. Telegram delivery was not attempted because this task originated from the dashboard.`;
+          tempFileCaption = `${evidence.filename} — created and verified in the host temporary directory (${evidence.byteSize} bytes, SHA-256 ${evidence.sha256.slice(0, 16)}…).`;
+          summary = task.telegramOrigin
+            ? `${evidence.filename} was created in %TEMP%\\${evidence.directory} and verified (${evidence.byteSize} bytes, SHA-256 ${evidence.sha256.slice(0, 16)}…). Telegram attachment delivery is pending the worker's same-chat acknowledgement.`
+            : `${evidence.filename} was created in %TEMP%\\${evidence.directory} and verified (${evidence.byteSize} bytes, SHA-256 ${evidence.sha256.slice(0, 16)}…) and saved to the owner's file store. Telegram delivery was not attempted because this request originated from the dashboard, so the Telegram acceptance criterion is not met.`;
           skillDomain = "files";
         } else if (action === "generate_note") {
           const content = makeGeneratedNote(task.prompt, task.id);
@@ -311,7 +332,7 @@ export async function runSafeDemo(
             "Nerd generated a Markdown note and saved it to the local file store.";
           skillDomain = "files";
         }
-        return { summary, skillDomain, fileId: artifactFileId };
+        return { summary, skillDomain, fileId: artifactFileId, fileCaption: tempFileCaption, fileCreation: tempFileCreation };
       },
       async event => {
         await addTaskLog(
@@ -341,35 +362,96 @@ export async function runSafeDemo(
       `Attempt ${execution.attempts}/3 completed.`
     );
 
-    await addMemory(userId, {
-      scope: "evolving",
-      kind: "task_summary",
-      category: "experience",
-      memoryType: "episodic",
-      createdBy: "system_process",
-      sourceRef: task.id,
-      content: summary,
-      tags: [action, skillDomain],
-      outcome: "SUCCESS",
-    });
-    await awardSkill(userId, skillDomain, true);
+    if (action === "create_temp_text_file") {
+      // The bounded smoke-test contract forbids persistent-memory, skill, and configuration changes.
+      await addTaskLog(userId, task.id, "ryze", "info", "No persistent memory, skill, or configuration changes were made for this bounded smoke-test action.");
+    } else {
+      await addMemory(userId, {
+        scope: "evolving",
+        kind: "task_summary",
+        category: "experience",
+        memoryType: "episodic",
+        createdBy: "system_process",
+        sourceRef: task.id,
+        content: summary,
+        tags: [action, skillDomain],
+        outcome: "SUCCESS",
+      });
+      await awardSkill(userId, skillDomain, true);
+    }
     await addTaskLog(userId, task.id, "nerd", "success", summary);
-    await addTaskLog(
-      userId,
-      task.id,
-      "ryze",
-      "success",
-      "Verified safe completion and persisted learning to the sandbox."
-    );
-    const deliveryPending = action === "create_temp_text_file" && !task.telegramOrigin;
+    if (action !== "create_temp_text_file") {
+      await addTaskLog(
+        userId,
+        task.id,
+        "ryze",
+        "success",
+        "Verified safe completion and persisted learning to the sandbox."
+      );
+    }
+    if (action === "create_temp_text_file") {
+      // File creation/verification and Telegram delivery stay separate evidence fields and milestones.
+      const creation = { ...execution.value.fileCreation!, fileId: execution.value.fileId, ownerId: userId, taskId: task.id, telegramOrigin: task.telegramOrigin ?? null };
+      if (task.telegramOrigin) {
+        const delivery: TempTextFileDeliveryEvidence = {
+          kind: "temp_text_file_delivery", attempted: false, status: "queued", filename: creation.filename, sha256: creation.sha256,
+          fileId: execution.value.fileId, chatId: task.telegramOrigin.chatId, senderId: task.telegramOrigin.senderId, sourceMessageId: task.telegramOrigin.messageId,
+        };
+        await updateTask(userId, task.id, {
+          status: "IN_PROGRESS",
+          summary,
+          completedSteps: 1,
+          totalSteps: 2,
+          actionCompletedAt: new Date(),
+          lifecycleState: "CONTINUING",
+          executionEvidence: mergeTaskEvidence(null, { fileCreation: creation, telegramDelivery: delivery }),
+          nextAction: "Await the Telegram same-chat send_file acknowledgement for the exact verified file.",
+          stopReason: "File creation and verification succeeded; Telegram delivery is not yet acknowledged.",
+        });
+        return { summary, success: true, fileId: execution.value.fileId, fileCaption: execution.value.fileCaption, fileCreation: execution.value.fileCreation, deliveryStatus: "queued" };
+      }
+      const delivery: TempTextFileDeliveryEvidence = { kind: "temp_text_file_delivery", attempted: false, status: "not_attempted", reason: "dashboard_origin", filename: creation.filename, sha256: creation.sha256, fileId: execution.value.fileId };
+      await updateTask(userId, task.id, {
+        status: "IN_PROGRESS",
+        summary,
+        completedSteps: 1,
+        totalSteps: 2,
+        actionCompletedAt: new Date(),
+        lifecycleState: "ACTION_COMPLETED",
+        executionEvidence: mergeTaskEvidence(null, { fileCreation: creation, telegramDelivery: delivery }),
+        nextAction: "Telegram delivery was not attempted. Resend this exact prompt from the owner's private Telegram chat to complete the Telegram attachment acceptance.",
+        stopReason: "telegram_delivery_not_attempted:dashboard_origin",
+      });
+      return { summary, success: true, fileId: execution.value.fileId, fileCreation: execution.value.fileCreation, deliveryStatus: "not_attempted" };
+    }
     await updateTask(userId, task.id, {
-      status: deliveryPending ? "IN_PROGRESS" : "COMPLETED",
+      status: "COMPLETED",
       summary,
       completedSteps: 1,
-      ...(deliveryPending ? {} : { completedAt: new Date() }),
+      completedAt: new Date(),
     });
     return { summary, success: true, fileId: execution.value.fileId };
   } catch (error) {
+    if (action === "create_temp_text_file") {
+      const boundary = error instanceof TempTextFileBoundaryError ? error : null;
+      const detail = boundary ? boundary.message : "The temporary file could not be created or verified.";
+      const summary = boundary?.code === "existing_file_conflict"
+        ? `File creation was refused: ${detail}`
+        : `File creation did not complete: ${detail}`;
+      await addTaskLog(userId, task.id, "system", "error", summary);
+      await updateTask(userId, task.id, {
+        status: "FAILED",
+        summary,
+        lifecycleState: "BLOCKED",
+        executionEvidence: mergeTaskEvidence(null, { fileCreation: { verified: false, code: boundary?.code ?? "create_failed", reason: detail.slice(0, 300) } }),
+        nextAction: boundary?.code === "existing_file_conflict"
+          ? "An existing file with different content occupies the target. The owner must remove or rename it manually, then resend the prompt. Ryze never overwrites it."
+          : "Inspect the host temporary directory permissions and resend the prompt from the owner's private Telegram chat.",
+        stopReason: `file_creation_failed:${boundary?.code ?? "unknown"}`,
+        completedAt: new Date(),
+      });
+      return { summary, success: false };
+    }
     const summary =
       error instanceof Error
         ? `The safe workflow stopped after its bounded retry policy: ${error.message}`
@@ -908,7 +990,9 @@ export const ryzeRouter = router({
         mode: useOpenCode ? ("opencode" as const) : ("demo" as const),
         success: chatResult.success,
         ...(generatedFileId ? { fileId: generatedFileId } : {}),
-        ...(generatedFileId && /\btelegram\b/i.test(input.prompt)
+        ...(action === "create_temp_text_file"
+          ? { deliveryNote: "Telegram delivery was not attempted because this request originated from the dashboard. The file was created and verified locally and saved to the owner's file store; the Telegram attachment acceptance criterion requires resending the exact prompt from the owner's private Telegram chat." }
+          : generatedFileId && /\btelegram\b/i.test(input.prompt)
           ? { deliveryNote: "The file was created and saved in the owner's dashboard file store. Telegram delivery was not attempted because this request originated from the dashboard." }
           : {}),
       };

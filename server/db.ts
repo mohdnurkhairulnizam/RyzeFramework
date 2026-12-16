@@ -70,6 +70,7 @@ export async function getDb() {
     ensureGovernedActionJournalSchema(_sqlite);
     ensureCapabilitySnapshotSchema(_sqlite);
     ensureTaskLifecycleSchema(_sqlite);
+    ensureFileContentHashSchema(_sqlite);
     ensureExternalConsultationSchema(_sqlite);
     ensureResearchRunSchema(_sqlite);
     ensureExecutableSkillsSchema(_sqlite);
@@ -160,6 +161,12 @@ export function ensureTaskLifecycleSchema(sqlite: Database.Database) {
   for (const [name, definition] of additions) {
     if (!columns.some(column => column.name === name)) sqlite.exec(`ALTER TABLE ryze_tasks ADD COLUMN \`${name}\` ${definition}`);
   }
+}
+
+/** Migration 0029: persist the verified SHA-256 of each stored file (used by exact-file delivery acknowledgement). */
+export function ensureFileContentHashSchema(sqlite: Database.Database) {
+  const columns = sqlite.pragma("table_info('ryze_files')") as Array<{ name: string }>;
+  if (!columns.some(column => column.name === "contentHash")) sqlite.exec("ALTER TABLE `ryze_files` ADD COLUMN `contentHash` text");
 }
 
 export function migrateRyzeDatabase(db: ReturnType<typeof drizzle>, sqlite: Database.Database, migrationsFolder: string) {
@@ -884,15 +891,21 @@ export async function updateTask(userId: number, taskId: string, values: Partial
   } else if (values.status === "IN_PROGRESS" && values.lifecycleState !== undefined && values.lifecycleState !== "COMPLETED") {
     // A non-terminal lifecycle write must never leave a stale action-completion mark behind
     // (e.g. a task resumed for a new turn must not look like its action was already completed).
-    normalized.actionCompletedAt = null as unknown as Date;
-    normalized.taskCompletedAt = null as unknown as Date;
-    normalized.completedAt = null as unknown as Date;
+    if (values.actionCompletedAt === undefined) normalized.actionCompletedAt = null as unknown as Date;
+    if (values.taskCompletedAt === undefined) normalized.taskCompletedAt = null as unknown as Date;
+    if (values.completedAt === undefined) normalized.completedAt = null as unknown as Date;
   } else if (values.status === "FAILED" && values.lifecycleState === undefined) {
     normalized.lifecycleState = "BLOCKED";
     normalized.stopReason ??= typeof values.summary === "string" ? values.summary.slice(0, 1000) : "Task failed before verified completion.";
     normalized.nextAction ??= "Inspect the recorded failure and retry only through an authorized recovery path.";
   }
   await db.update(ryzeTasks).set({ ...normalized, updatedAt: now }).where(and(eq(ryzeTasks.id, taskId), eq(ryzeTasks.userId, userId)));
+}
+
+export async function getTask(userId: number, taskId: string) {
+  const db = await requireDb();
+  const [task] = await db.select().from(ryzeTasks).where(and(eq(ryzeTasks.id, taskId), eq(ryzeTasks.userId, userId))).limit(1);
+  return task ?? null;
 }
 
 export async function createOwnerContinuation(input: {
@@ -1542,10 +1555,10 @@ export async function listActiveSkillGuidance(userId: number) {
     .map(row => ({ skillId: row.skillId, name: row.name, description: row.description, instructionContent: row.instructionContent, contentHash: row.contentHash }));
 }
 
-export async function saveFileMetadata(userId: number, input: { taskId?: string; storageKey: string; originalName: string; mimeType: string; byteSize: number; category: string; source: "upload" | "generated"; telegramOrigin?: { chatId: string; senderId: string; messageId: string }; sourceFileId?: string; sourceContentHash?: string; generatorLabel?: string }) {
+export async function saveFileMetadata(userId: number, input: { taskId?: string; storageKey: string; originalName: string; mimeType: string; byteSize: number; category: string; source: "upload" | "generated"; telegramOrigin?: { chatId: string; senderId: string; messageId: string }; sourceFileId?: string; sourceContentHash?: string; generatorLabel?: string; contentHash?: string }) {
   const db = await requireDb();
   const id = `file_${nanoid(14)}`;
-  const file = { id, userId, taskId: input.taskId ?? null, storageKey: input.storageKey, url: `/api/files/${id}/download`, originalName: input.originalName, mimeType: input.mimeType, byteSize: input.byteSize, category: input.category, source: input.source, telegramChatId: input.telegramOrigin?.chatId ?? null, telegramSenderId: input.telegramOrigin?.senderId ?? null, telegramMessageId: input.telegramOrigin?.messageId ?? null, sourceFileId: input.sourceFileId ?? null, sourceContentHash: input.sourceContentHash ?? null, generatorLabel: input.generatorLabel ?? null };
+  const file = { id, userId, taskId: input.taskId ?? null, storageKey: input.storageKey, url: `/api/files/${id}/download`, originalName: input.originalName, mimeType: input.mimeType, byteSize: input.byteSize, category: input.category, source: input.source, telegramChatId: input.telegramOrigin?.chatId ?? null, telegramSenderId: input.telegramOrigin?.senderId ?? null, telegramMessageId: input.telegramOrigin?.messageId ?? null, sourceFileId: input.sourceFileId ?? null, sourceContentHash: input.sourceContentHash ?? null, generatorLabel: input.generatorLabel ?? null, contentHash: input.contentHash ?? null };
   await db.insert(ryzeFiles).values(file);
   return file;
 }

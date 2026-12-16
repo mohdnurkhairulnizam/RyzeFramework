@@ -384,7 +384,7 @@ class Worker:
                             message_id = str(getattr(sent, "id", ""))
                             if actual_chat != chat_id or not message_id or not getattr(sent, "file", None):
                                 raise RuntimeError("Telegram did not confirm the expected file in the originating chat")
-                            await asyncio.to_thread(self.api.acknowledge, command_id, "completed", "Authorized same-chat file sent", chatId=actual_chat, messageId=message_id, contentHash=expected_hash, fileId=file_id, byteSize=expected_size, mimeType=mime_type)
+                            await asyncio.to_thread(self.api.acknowledge, command_id, "completed", "Authorized same-chat file sent", chatId=actual_chat, senderId=chat_id, messageId=message_id, contentHash=expected_hash, fileId=file_id, originalName=filename, byteSize=expected_size, mimeType=mime_type)
                             continue
                         await asyncio.to_thread(self.api.acknowledge, command_id, "completed", "Command completed")
                     except Exception as exc:

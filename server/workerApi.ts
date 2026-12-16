@@ -17,6 +17,7 @@ import {
   ensureTelegramGroupSession,
   ensureTelegramSubadminSession,
   getFileForUser,
+  getTask,
   getLatestGeneratedTelegramFile,
   getLatestTelegramFile,
   getTelegramFileByOrigin,
@@ -39,6 +40,7 @@ import {
   upsertWorkerHeartbeat,
 } from "./db";
 import { determineDemoAction, parseTempTextFileRequest } from "./ryzeDemo";
+import { mergeTaskEvidence, readTaskEvidence, sha256Hex, type TempTextFileCreationEvidence, type TempTextFileDeliveryEvidence } from "./tempTextFileContract";
 import { runOpenCodeChat, runSafeDemo } from "./routers/ryze";
 import { handleConversationalTeaching } from "./conversationalTeaching";
 import { buildRetrievalContext } from "./memoryGovernance";
@@ -549,19 +551,70 @@ export function registerWorkerRoutes(app: Express) {
       const payload = parsed.success ? parsed.data : null;
       const worker = await getWorkerForUser(userId, workerId.data);
       if (!payload || !worker || worker.status !== "online" || worker.automationPaused) return void jsonError(res, 409, "FILE_SEND_PAUSED", "File sending is paused or the worker is not online.");
-      if (input.data.chatId !== payload.chatId || input.data.fileId !== payload.fileId || input.data.contentHash !== payload.contentHash || input.data.byteSize !== payload.byteSize || input.data.mimeType !== payload.mimeType || !input.data.messageId) return void jsonError(res, 409, "FILE_SEND_VALIDATION_FAILED", "Telegram did not confirm the expected file, content, and originating chat.");
+      // Acknowledgement must match the originating chat, sender, file ID, filename, byte size, MIME type, and content hash.
+      if (input.data.chatId !== payload.chatId || input.data.senderId !== payload.senderId || input.data.originalName !== payload.originalName
+        || input.data.fileId !== payload.fileId || input.data.contentHash !== payload.contentHash || input.data.byteSize !== payload.byteSize
+        || input.data.mimeType !== payload.mimeType || !input.data.messageId) return void jsonError(res, 409, "FILE_SEND_VALIDATION_FAILED", "Telegram did not confirm the exact file, content, sender, and originating chat.");
       if (await hasTelegramReplyBeenSent(userId, payload.replyKey)) return void jsonError(res, 409, "DUPLICATE_FILE_SEND", "This Telegram file delivery was already recorded as sent.");
       const file = await getFileForUser(payload.fileId, userId);
-      if (!file || file.telegramChatId !== payload.chatId || file.telegramSenderId !== payload.senderId || file.byteSize !== payload.byteSize || file.mimeType !== payload.mimeType) return void jsonError(res, 409, "FILE_ORIGIN_VALIDATION_FAILED", "The file is not bound to this authorized private chat.");
-      await addTelegramLog(userId, { direction: "outgoing", telegramUserId: payload.senderId, chatId: payload.chatId, messagePreview: `File sent (${file.mimeType}; ${file.byteSize} bytes).`, status: `sent:${payload.replyKey}` });
-      if (payload.taskId) await updateTask(userId, payload.taskId, { status: "COMPLETED", summary: "File delivered to the originating private chat.", completedSteps: 1, completedAt: new Date() });
+      if (!file || file.telegramChatId !== payload.chatId || file.telegramSenderId !== payload.senderId || file.originalName !== payload.originalName || file.byteSize !== payload.byteSize || file.mimeType !== payload.mimeType) return void jsonError(res, 409, "FILE_ORIGIN_VALIDATION_FAILED", "The file is not bound to this authorized private chat.");
+      if (file.contentHash && file.contentHash !== payload.contentHash) return void jsonError(res, 409, "FILE_CONTENT_HASH_MISMATCH", "The acknowledged content hash does not match the stored verified file.");
+      let storedHash = "";
+      try {
+        storedHash = sha256Hex(await readFile(await getStoredFilePath(file.storageKey)));
+      } catch {
+        return void jsonError(res, 409, "FILE_INTEGRITY_FAILED", "The stored file could not be re-verified against the acknowledgement.");
+      }
+      if (storedHash !== payload.contentHash) return void jsonError(res, 409, "FILE_INTEGRITY_FAILED", "The stored file bytes do not match the acknowledged content hash.");
+      await addTelegramLog(userId, { direction: "outgoing", telegramUserId: payload.senderId, chatId: payload.chatId, messagePreview: `File sent (${file.originalName}; ${file.mimeType}; ${file.byteSize} bytes).`, status: `sent:${payload.replyKey}` });
+      if (payload.taskId) {
+        const ackTask = await getTask(userId, payload.taskId);
+        const creation = readTaskEvidence(ackTask?.executionEvidence).fileCreation as (TempTextFileCreationEvidence & { fileId?: string }) | undefined;
+        if (ackTask?.action === "create_temp_text_file") {
+          if (!creation || creation.sha256 !== payload.contentHash || creation.filename !== payload.originalName || creation.fileId !== file.id) {
+            return void jsonError(res, 409, "TEMP_FILE_ACK_MISMATCH", "The acknowledgement does not match the verified temporary file bound to this task.");
+          }
+          const delivery: TempTextFileDeliveryEvidence = {
+            kind: "temp_text_file_delivery", attempted: true, status: "delivered", filename: creation.filename, sha256: creation.sha256,
+            fileId: file.id, chatId: input.data.chatId, senderId: input.data.senderId, sourceMessageId: payload.sourceMessageId,
+            replyKey: payload.replyKey, telegramMessageId: input.data.messageId, byteSize: payload.byteSize, mimeType: payload.mimeType,
+            acknowledgedAt: new Date().toISOString(),
+          };
+          const summary = `${creation.filename} was created in %TEMP%\\${creation.directory}, verified (${creation.byteSize} bytes, SHA-256 ${creation.sha256.slice(0, 16)}…), and delivered as a Telegram attachment to the originating private chat.`;
+          await updateTask(userId, payload.taskId, {
+            status: "COMPLETED", lifecycleState: "COMPLETED", summary, completedSteps: 2, totalSteps: 2,
+            completedAt: new Date(), taskCompletedAt: new Date(), nextAction: null,
+            stopReason: "verified_file_creation_and_telegram_delivery",
+            executionEvidence: mergeTaskEvidence(ackTask.executionEvidence, { telegramDelivery: delivery }),
+          });
+          await addTaskLog(userId, payload.taskId, "system", "success", `Telegram acknowledged the exact file ${creation.filename} (${payload.byteSize} bytes, SHA-256 ${creation.sha256.slice(0, 16)}…) in the originating private chat.`);
+        } else {
+          await updateTask(userId, payload.taskId, { status: "COMPLETED", summary: "File delivered to the originating private chat.", completedSteps: 1, completedAt: new Date() });
+        }
+      }
     }
 
     if ((command.command === "send_message" || command.command === "send_file") && input.data.status === "failed") {
       const payload = command.payload ? JSON.parse(command.payload) as { taskId?: string; originalName?: string; fileId?: string; chatId?: string; sourceMessageId?: string; replyKey?: string } : {};
       const detail = command.command === "send_file" ? "Telegram file delivery failed." : "Authorized Telegram reply failed.";
       await addTelegramLog(userId, { direction: "system", chatId: payload.chatId, messagePreview: `${detail} ${input.data.message || "Worker reported a failure."}`.slice(0, 500), status: `send-failed:${payload.taskId ?? "unbound"}:${payload.sourceMessageId ?? "unknown"}:${payload.replyKey ?? commandId}` });
-      if (payload.taskId) await updateTask(userId, payload.taskId, { status: "FAILED", summary: detail, completedAt: new Date() });
+      if (payload.taskId) {
+        const failedTask = command.command === "send_file" ? await getTask(userId, payload.taskId) : null;
+        const creation = readTaskEvidence(failedTask?.executionEvidence).fileCreation as (TempTextFileCreationEvidence & { fileId?: string }) | undefined;
+        if (failedTask?.action === "create_temp_text_file" && creation) {
+          const summary = `${creation.filename} was created and verified, but Telegram delivery failed. The verified file remains in the owner's file store.`;
+          const delivery: TempTextFileDeliveryEvidence = {
+            kind: "temp_text_file_delivery", attempted: true, status: "failed", reason: String(input.data.message || detail).slice(0, 200),
+            filename: creation.filename, sha256: creation.sha256, fileId: payload.fileId, chatId: payload.chatId, sourceMessageId: payload.sourceMessageId,
+          };
+          await updateTask(userId, payload.taskId, {
+            status: "FAILED", lifecycleState: "BLOCKED", summary, completedAt: new Date(),
+            stopReason: "telegram_delivery_failed",
+            nextAction: "Check the Telegram worker connection and resend the smoke-test prompt from the owner's private Telegram chat; the verified file is retained.",
+            executionEvidence: mergeTaskEvidence(failedTask.executionEvidence, { telegramDelivery: delivery }),
+          });
+        } else await updateTask(userId, payload.taskId, { status: "FAILED", summary: detail, completedAt: new Date() });
+      }
     }
 
     await updateWorkerCommand(userId, workerId.data, commandId, input.data.status);
@@ -1060,6 +1113,14 @@ export function registerWorkerRoutes(app: Express) {
       ? await getLatestGeneratedTelegramFile(userId, input.data.chatId, input.data.senderId)
       : null;
     const action = fileContext || wantsGeneratedSummaryFile ? "safe_analysis" : determineDemoAction(input.data.text);
+    if (action === "create_temp_text_file") {
+      // A redelivered Telegram message never creates a second task, file, or send_file command.
+      const already = await getTelegramFileByOrigin(userId, input.data.chatId, input.data.messageId);
+      if (already?.taskId && already.originalName.endsWith(".txt") && already.source === "generated") {
+        await addTelegramLog(userId, { direction: "system", chatId: input.data.chatId, messagePreview: "Duplicate temp-text-file smoke-test delivery ignored; the existing task and file are unchanged.", status: `duplicate-inbound:${input.data.messageId}` });
+        return void res.status(202).json({ taskId: already.taskId, accepted: true, duplicate: true, replyQueued: false, fileQueued: false });
+      }
+    }
     const task = await createTask(userId, session.id, input.data.text, action);
     await addTaskLog(userId, task.id, "system", "info", isGroup ? "Task accepted from an authorized Telegram group; context is isolated to this chat and reply destination is bound to it." : "Task accepted from an authorized private Telegram chat; reply destination is bound to that chat.");
 
@@ -1138,7 +1199,7 @@ export function registerWorkerRoutes(app: Express) {
       return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false, governedImageProposal: true });
     }
 
-    let result: { summary: string; success: boolean; fileId?: string };
+    let result: { summary: string; success: boolean; fileId?: string; fileCaption?: string; fileCreation?: TempTextFileCreationEvidence; deliveryStatus?: TempTextFileDeliveryEvidence["status"] };
     if (fileContext || conversationContext) {
       if (!ENV.localMode || !ENV.freeLlmApiKey) {
         result = { summary: "File content was not sent for analysis because OpenCode and the configured model gateway are unavailable.", success: false };
@@ -1197,14 +1258,50 @@ export function registerWorkerRoutes(app: Express) {
       }
     }
 
-    const replyText = `Ryze: ${result.summary}`.slice(0, 4000);
-    const textQueued = await queueTextReply(userId, replyInput, replyText, task.id);
     let fileQueued = false;
     if (result.success && result.fileId) {
-      const delivery = await queueTelegramFile(userId, { workerId: input.data.workerId, chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId }, result.fileId, task.id, "Here is the Markdown note you requested.");
+      const isTempTextFile = action === "create_temp_text_file" && Boolean(result.fileCreation);
+      const caption = isTempTextFile ? result.fileCaption! : "Here is the Markdown note you requested.";
+      const delivery = await queueTelegramFile(userId, { workerId: input.data.workerId, chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId }, result.fileId, task.id, caption);
       fileQueued = delivery === "queued" || delivery === "existing";
-      if (!fileQueued) await addTaskLog(userId, task.id, "system", "warning", "Generated file remains available in the dashboard; Telegram file delivery was suppressed by a same-chat or pause check.");
+      if (isTempTextFile) {
+        // The exact generated file is queued; delivery is only "delivered" after a strict same-chat acknowledgement.
+        const creation = result.fileCreation!;
+        const current = await getTask(userId, task.id);
+        if (fileQueued) {
+          const deliveryEvidence: TempTextFileDeliveryEvidence = {
+            kind: "temp_text_file_delivery", attempted: true, status: "queued", filename: creation.filename, sha256: creation.sha256,
+            fileId: result.fileId, chatId: input.data.chatId, senderId: input.data.senderId, sourceMessageId: input.data.messageId,
+            byteSize: creation.byteSize, mimeType: creation.mimeType,
+          };
+          await updateTask(userId, task.id, { executionEvidence: mergeTaskEvidence(current?.executionEvidence, { telegramDelivery: deliveryEvidence }) });
+          await addTaskLog(userId, task.id, "system", "info", `Exact file ${creation.filename} (${creation.byteSize} bytes, SHA-256 ${creation.sha256.slice(0, 16)}…) queued for same-chat Telegram delivery (${delivery}). Not yet delivered.`);
+        } else {
+          result = {
+            ...result,
+            success: false,
+            deliveryStatus: "suppressed",
+            summary: `${creation.filename} was created and verified, but Telegram delivery could not be queued because the worker is offline or paused, or a same-chat/integrity check failed. The verified file remains in the owner's file store. The Telegram acceptance criterion is not met.`,
+          };
+          const deliveryEvidence: TempTextFileDeliveryEvidence = {
+            kind: "temp_text_file_delivery", attempted: true, status: "suppressed", reason: "worker_unavailable_or_integrity_check", filename: creation.filename, sha256: creation.sha256,
+            fileId: result.fileId, chatId: input.data.chatId, senderId: input.data.senderId, sourceMessageId: input.data.messageId,
+          };
+          await updateTask(userId, task.id, {
+            status: "FAILED",
+            lifecycleState: "BLOCKED",
+            summary: result.summary,
+            executionEvidence: mergeTaskEvidence(current?.executionEvidence, { telegramDelivery: deliveryEvidence }),
+            nextAction: "Bring the Telegram worker online and unpause automation, then resend the smoke-test prompt from the owner's private Telegram chat.",
+            stopReason: "telegram_delivery_not_queued",
+            completedAt: new Date(),
+          });
+          await addTaskLog(userId, task.id, "system", "warning", "The verified file could not be queued for Telegram delivery; it remains available in the dashboard file store.");
+        }
+      } else if (!fileQueued) await addTaskLog(userId, task.id, "system", "warning", "Generated file remains available in the dashboard; Telegram file delivery was suppressed by a same-chat or pause check.");
     }
+    const replyText = `Ryze: ${result.summary}`.slice(0, 4000);
+    const textQueued = await queueTextReply(userId, replyInput, replyText, task.id);
     if (!textQueued && !fileQueued) await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Reply suppressed because Telegram sending is paused or unavailable.", status: "reply-suppressed" });
     res.status(202).json({ taskId: task.id, accepted: true, replyQueued: textQueued, fileQueued });
   }));

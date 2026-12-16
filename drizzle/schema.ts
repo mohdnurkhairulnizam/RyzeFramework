@@ -339,6 +339,7 @@ export const ryzeFiles = sqliteTable("ryze_files", {
   sourceFileId: text("sourceFileId"),
   sourceContentHash: text("sourceContentHash"),
   generatorLabel: text("generatorLabel"),
+  contentHash: text("contentHash"),
   createdAt: timestampMs("createdAt"),
 }, (table) => [uniqueIndex("ryze_files_telegram_origin_uq").on(table.userId, table.telegramChatId, table.telegramMessageId)]);
 

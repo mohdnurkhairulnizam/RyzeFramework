@@ -59,6 +59,14 @@ class WorkerSafetyTests(unittest.TestCase):
         self.assertIn('ignored-not-addressed', source)
         self.assertIn('group-file-private-only', source)
 
+    def test_send_file_completion_ack_matches_sender_filename_size_mime_and_hash(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        ack = '"Authorized same-chat file sent", chatId=actual_chat, senderId=chat_id, messageId=message_id, contentHash=expected_hash, fileId=file_id, originalName=filename, byteSize=expected_size, mimeType=mime_type'
+        self.assertIn(ack, source)
+        self.assertIn("header_file_id != file_id or header_name != filename or header_mime != mime_type", source)
+        self.assertIn("or header_size != expected_size or header_hash != expected_hash", source)
+        self.assertIn("not validate_file_bytes(data, mime_type, filename, expected_size, expected_hash)", source)
+
     def test_inbound_payload_omits_absent_file_id_but_preserves_caption_file_id(self):
         inbound = load_method("RuntimeApi", "inbound")
 
