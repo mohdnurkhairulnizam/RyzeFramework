@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ENV } from "./_core/env";
@@ -33,6 +33,38 @@ export type WorkspaceManifest = {
 const idPattern = /^[A-Za-z0-9_-]{8,100}$/;
 const relativePathPattern = /^(?![A-Za-z]:)(?![\\/])(?!.*(?:^|[\\/])\.\.(?:[\\/]|$))[A-Za-z0-9._/-]{1,240}$/;
 const forbiddenNames = new Set([".env", ".git", "node_modules", "secrets", "credentials", "data", "files"]);
+
+type WindowsAclDiagnostic = {
+  phase: string;
+  path: string;
+  args: string[];
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  error?: string;
+};
+
+function invokeIcacls(target: string, args: string[], diagnostics: WindowsAclDiagnostic[], phase: string) {
+  const result = spawnSync("icacls.exe", [target, ...args], { encoding: "utf8", windowsHide: true });
+  const entry: WindowsAclDiagnostic = {
+    phase,
+    path: target,
+    args: [target, ...args],
+    exitCode: result.status,
+    stdout: sanitizeEvidence(result.stdout ?? "", 4096),
+    stderr: sanitizeEvidence(result.stderr ?? "", 4096),
+    ...(result.error ? { error: sanitizeEvidence(result.error.message, 1024) } : {}),
+  };
+  diagnostics.push(entry);
+  if (result.error || result.status !== 0) {
+    throw new Error(`icacls failed during ${phase}.`);
+  }
+  return entry.stdout;
+}
+
+function captureEffectiveAcl(target: string, diagnostics: WindowsAclDiagnostic[], phase: string) {
+  return invokeIcacls(target, [], diagnostics, phase);
+}
 
 export function assertWorkspaceId(value: string, label = "workspace identifier") {
   if (!idPattern.test(value)) throw new Error(`Invalid ${label}.`);
@@ -94,7 +126,7 @@ export function cleanupWorkspace(workspaceId: string) {
   const root = workspaceRoot(workspaceId);
   if (root === path.parse(root).root || !root.includes(`${path.sep}governed-workspaces${path.sep}`)) throw new Error("Refusing unsafe workspace cleanup.");
   if (fs.existsSync(root) && process.platform === "win32") {
-    try { execFileSync("icacls.exe", [root, "/reset", "/T", "/C"], { stdio: "ignore" }); } catch { /* best effort before guarded removal */ }
+    try { invokeIcacls(root, ["/reset", "/T", "/C"], [], "cleanup-reset"); } catch { /* best effort before guarded removal */ }
   }
   if (fs.existsSync(root) && process.platform !== "win32") {
     const restorePermissions = (current: string) => {
@@ -124,14 +156,19 @@ export function applyResearchSecurityBoundary(root: string) {
   } catch {
     throw new Error("Windows researcher security boundary requires the current user identity.");
   }
+  const diagnostics: WindowsAclDiagnostic[] = [];
   try {
-    execFileSync("icacls.exe", [resolved, "/inheritance:r", "/grant:r", `${userSid}:(OI)(CI)(RX)`, "/deny", `${userSid}:(OI)(CI)(W,D)`, "/T", "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+    captureEffectiveAcl(resolved, diagnostics, "before-root-policy");
+    invokeIcacls(resolved, ["/inheritance:r", "/grant:r", `${userSid}:(OI)(CI)(RX)`, "/deny", `${userSid}:(OI)(CI)(W,D)`, "/T", "/C"], diagnostics, "root-policy");
+    captureEffectiveAcl(resolved, diagnostics, "after-root-policy");
     const grantExistingFiles = (current: string) => {
       for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
         const child = path.join(current, entry.name);
         if (entry.isDirectory()) grantExistingFiles(child);
         else if (entry.isFile()) {
-          execFileSync("icacls.exe", [child, "/grant:r", `${userSid}:(R)`, "/deny", `${userSid}:(W,D)`, "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+          captureEffectiveAcl(child, diagnostics, "before-file-policy");
+          invokeIcacls(child, ["/grant:r", `${userSid}:(R)`, "/deny", `${userSid}:(W,D)`, "/C"], diagnostics, "file-policy");
+          captureEffectiveAcl(child, diagnostics, "after-file-policy");
         }
       }
     };
@@ -139,11 +176,13 @@ export function applyResearchSecurityBoundary(root: string) {
     for (const protectedName of [".env"]) {
       const protectedPath = path.join(resolved, protectedName);
       if (fs.existsSync(protectedPath)) {
-        execFileSync("icacls.exe", [protectedPath, "/deny", `${userSid}:(R)`, "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+        captureEffectiveAcl(protectedPath, diagnostics, "before-protected-file-policy");
+        invokeIcacls(protectedPath, ["/deny", `${userSid}:(R)`, "/C"], diagnostics, "protected-file-policy");
+        captureEffectiveAcl(protectedPath, diagnostics, "after-protected-file-policy");
       }
     }
   } catch {
-    throw new Error("Windows researcher workspace ACL could not be enforced.");
+    throw new Error(`Windows researcher workspace ACL could not be enforced. Diagnostic evidence: ${sanitizeEvidence(JSON.stringify(diagnostics), 32 * 1024)}`);
   }
   return { platform: "win32", enforced: true, mechanism: "windows-icacls-read-execute-deny-write-delete-filesystem-only" } as const;
 }
