@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -57,7 +58,7 @@ describe("managed Windows OpenCode configuration", () => {
         "index.mjs"
       );
       const pluginModule = await import(
-        `${pathToFileURL(pluginPath).href}?test=${Date.now()}`
+        `${pathToFileURL(realpathSync(pluginPath)).href}?test=${Date.now()}`
       );
       const tools: Array<{
         name: string;
