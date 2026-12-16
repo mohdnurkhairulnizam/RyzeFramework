@@ -406,8 +406,8 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
                 if not isinstance(payload, dict):
                     return self.send_json(400, {"error": "invalid request"})
                 is_group = payload.get("isGroup", False)
-                store = TimerStore(database)
                 if self.path == TIMER_ACK_PATH:
+                    store = TimerStore(database)
                     try:
                         allowed = {"timerId", "taskId", "idempotencyKey", "messageId", "contentHash"}
                         if set(payload) != allowed:
@@ -419,6 +419,14 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
                 if type(is_group) is not bool:
                     return self.send_json(400, {"error": "invalid request"})
                 chat_id, sender_id = validate_target(str(payload.get("chatId", "")), str(payload.get("senderId", "")), is_group)
+                if self.path.endswith("/cancel"):
+                    cancel_allowed = {"chatId", "senderId", "timerId", "isGroup", "timerSubadminId", "timerSubadminVersion"}
+                    has_subadmin_id = "timerSubadminId" in payload
+                    has_subadmin_version = "timerSubadminVersion" in payload
+                    if set(payload) - cancel_allowed or not {"chatId", "senderId", "timerId"}.issubset(payload) or has_subadmin_id != has_subadmin_version:
+                        return self.send_json(400, {"error": "invalid request"})
+                # Open the database only after request validation so every 400 path releases it (Windows file locks).
+                store = TimerStore(database)
                 try:
                     if self.path.endswith("/schedule"):
                         allowed = {"workerId", "chatId", "senderId", "after", "at", "prompt", "isGroup", "timerId", "taskId", "idempotencyKey", "timerSubadminId", "timerSubadminVersion"}

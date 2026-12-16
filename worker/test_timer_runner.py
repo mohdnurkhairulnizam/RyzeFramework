@@ -229,6 +229,46 @@ class TimerRunnerTests(unittest.TestCase):
         self.assertEqual(json.loads(request.data)["isPrivate"], True)
         self.assertEqual(request.get_header("Authorization"), "Bearer local-test-token")
 
+    def test_invalid_timer_api_requests_never_open_or_leak_the_database(self):
+        """Invalid 400 paths must not open the timer DB (Windows file locks make leaks fail cleanup)."""
+        import ryze_timer_runner
+        token = "local-api-test-token"
+        api = create_timer_api_server(self.db_path, token, port=0)
+        thread = threading.Thread(target=api.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{api.server_address[1]}/api/timers/v1"
+        opened = []
+        real_store = ryze_timer_runner.TimerStore
+
+        def counting_store(*args, **kwargs):
+            opened.append(args)
+            return real_store(*args, **kwargs)
+
+        ryze_timer_runner.TimerStore = counting_store
+        try:
+            def post(path, payload):
+                request = urllib.request.Request(
+                    base + "/" + path, data=json.dumps(payload).encode(),
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, method="POST",
+                )
+                return urllib.request.urlopen(request, timeout=2)
+
+            for path, payload in [
+                ("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "isGroup": True, "after": "10s", "prompt": "No group ID", "timerId": "t1", "taskId": "k1", "idempotencyKey": "i1"}),
+                ("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "isGroup": "yes", "after": "10s", "prompt": "x", "timerId": "t2", "taskId": "k2", "idempotencyKey": "i2"}),
+                ("list", {"chatId": "not-a-chat", "senderId": "123456"}),
+                ("cancel", {"chatId": "123456", "senderId": "123456"}),
+            ]:
+                with self.assertRaises(urllib.error.HTTPError) as rejected:
+                    post(path, payload)
+                self.assertEqual(rejected.exception.code, 400)
+        finally:
+            api.shutdown()
+            api.server_close()
+            thread.join(timeout=2)
+            ryze_timer_runner.TimerStore = real_store
+        self.assertEqual(opened, [])
+
     def test_group_timer_api_is_scoped_to_originating_sender_and_group(self):
         token = "local-api-test-token"
         api = create_timer_api_server(self.db_path, token, port=0)
