@@ -329,9 +329,6 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
       } catch (error) {
         if (storageKey) await storageDelete(storageKey).catch(() => undefined);
         throw error;
-      } finally {
-        // The requested file remains at its verified TEMP path; Ryze also keeps
-        // a managed copy for integrity-checked Telegram delivery.
       }
     },
     validateResult: value => createTextFileResult.parse(value),
