@@ -356,6 +356,14 @@ elseif ($request.env -and $request.env.PSObject) {
 }
 if ($envDict -and -not $envDict.ContainsKey('PATH')) { $envDict['PATH'] = "$env:SystemRoot\system32;$env:SystemRoot" }
 if ($envDict -and -not $envDict.ContainsKey('SystemRoot')) { $envDict['SystemRoot'] = $env:SystemRoot }
+# Windows locates the AppContainer package folder under %LOCALAPPDATA%\Packages and fails CreateProcess
+# with ERROR_ENVVAR_NOT_FOUND (203) when it is absent. Point it at the sandbox-private writable root.
+if ($envDict -and -not $envDict.ContainsKey('LOCALAPPDATA')) {
+  $local = @($request.writablePaths | Where-Object { $_ } | Select-Object -First 1)
+  if (-not $local.Count) { Fail 'LOCALAPPDATA is required for an AppContainer launch and no writable root was provided.' }
+  $envDict['LOCALAPPDATA'] = [System.IO.Path]::GetFullPath([string]$local[0])
+  if (-not $envDict.ContainsKey('USERPROFILE')) { $envDict['USERPROFILE'] = $envDict['LOCALAPPDATA'] }
+}
 
 $maxProcesses = 0
 if ($request.maxProcesses) { $maxProcesses = [uint32]$request.maxProcesses }

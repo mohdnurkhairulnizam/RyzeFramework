@@ -72,7 +72,7 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
     command: request.command,
     args: request.args,
     cwd: path.resolve(request.cwd),
-    env: request.env,
+    env: withWindowsBaselineEnv(request.env, path.resolve(request.writablePaths[0] ?? path.resolve(request.cwd))),
     readOnlyPaths: request.readOnlyPaths.map(p => path.resolve(p)),
     writablePaths: request.writablePaths.map(p => path.resolve(p)),
     timeoutMs: Math.min(Math.max(1, Math.floor(request.timeoutMs)), 1_800_000),
@@ -128,4 +128,21 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
       resolve({ status: finalStatus, exitCode: Number.isFinite(childExit) ? childExit : null, stdout, stderr, durationMs: Date.now() - started, processId: launcher.pid ? Number.parseInt(launcher.pid, 10) : null });
     });
   });
+}
+
+/** AppContainer launches require non-secret Windows profile variables; point them at the sandbox-private root. */
+export function withWindowsBaselineEnv(env: Record<string, string | undefined>, sandboxRoot: string): Record<string, string> {
+  const systemRoot = env.SystemRoot ?? process.env.SystemRoot ?? "C:\\Windows";
+  const base: Record<string, string> = {
+    SystemRoot: systemRoot,
+    SystemDrive: env.SystemDrive ?? process.env.SystemDrive ?? "C:",
+    ComSpec: env.ComSpec ?? `${systemRoot}\\System32\\cmd.exe`,
+    PATH: env.PATH ?? `${systemRoot}\\System32;${systemRoot}`,
+    TEMP: sandboxRoot, TMP: sandboxRoot, LOCALAPPDATA: sandboxRoot, USERPROFILE: sandboxRoot, APPDATA: sandboxRoot,
+    ProgramData: env.ProgramData ?? process.env.ProgramData ?? "C:\\ProgramData",
+  };
+  const merged: Record<string, string> = {};
+  for (const [key, value] of Object.entries(base)) if (value !== undefined) merged[key] = value;
+  for (const [key, value] of Object.entries(env)) if (value !== undefined) merged[key] = value;
+  return merged;
 }
