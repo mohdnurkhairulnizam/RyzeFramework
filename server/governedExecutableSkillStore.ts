@@ -5,7 +5,7 @@ import path from "node:path";
 import { getSqliteDatabase } from "./db";
 import { ENV } from "./_core/env";
 import {
-  assertOwnerId, assertSkillId, canonicalJson, digest, sha256,
+  assertOwnerId, assertSkillId, canonicalJson, digest, sha256, skillFindingsDigest,
   type ExecutableSkillInspection, type ExecutableSkillManifest,
 } from "./governedExecutableSkillInspection";
 
@@ -172,7 +172,7 @@ function parseRevision(row: Record<string, unknown>, ownerId: number): Executabl
     sandboxProbeDigest: row.sandboxProbeDigest ? String(row.sandboxProbeDigest) : null,
     createdAt: Number(row.createdAt), updatedAt: Number(row.updatedAt),
   };
-  if (manifestDigest(manifest) !== record.manifestDigest || digest(record.fileListing) !== record.contentDigest) throw new Error("Executable skill stored digest does not match its immutable metadata.");
+  if (manifestDigest(manifest) !== record.manifestDigest || digest(record.fileListing) !== record.contentDigest || record.findingsDigest !== skillFindingsDigest(record.contentDigest, record.manifestDigest, record.findings as unknown as import("./governedExecutableSkillInspection").ExecutableSkillFinding[], record.provenance)) throw new Error("Executable skill stored digest does not match its immutable metadata/provenance.");
   if (!EXECUTABLE_SKILL_STATUSES.includes(record.status)) throw new Error("Executable skill revision has an invalid lifecycle state.");
   return record;
 }

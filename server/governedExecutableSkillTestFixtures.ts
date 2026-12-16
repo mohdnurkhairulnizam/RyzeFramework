@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { canonicalJson, digest, permissionsDigest, sha256, type ExecutableSkillInspection } from "./governedExecutableSkillInspection";
+import { canonicalJson, digest, permissionsDigest, sha256, skillFindingsDigest, type ExecutableSkillInspection } from "./governedExecutableSkillInspection";
 import { persistInspection, type ExecutableSkillRevision } from "./governedExecutableSkillStore";
 
 export const benignEntrySource = `import * as fs from "node:fs";
@@ -28,11 +28,11 @@ export function benignManifest(version = "1.0.0") {
     outputSchema: { type: "object", properties: { sum: { type: "integer" } }, required: ["sum"], additionalProperties: false },
   };
 }
-export function fixtureSkill(options: { source?: string; manifest?: Record<string, unknown>; extraFiles?: Record<string, string> } = {}) {
+export function fixtureSkill(options: { source?: string; testSource?: string; manifest?: Record<string, unknown>; extraFiles?: Record<string, string> } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-executable-skill-fixture-"));
   fs.writeFileSync(path.join(dir, "skill.json"), `${JSON.stringify(options.manifest ?? benignManifest(), null, 2)}\n`);
   fs.writeFileSync(path.join(dir, "index.mjs"), options.source ?? benignEntrySource);
-  fs.writeFileSync(path.join(dir, "test.mjs"), benignTestSource);
+  fs.writeFileSync(path.join(dir, "test.mjs"), options.testSource ?? benignTestSource);
   for (const [name, content] of Object.entries(options.extraFiles ?? {})) fs.writeFileSync(path.join(dir, name), content);
   return dir;
 }
@@ -50,7 +50,7 @@ export function seedRevision(input: {
   inspection.contentDigest = digest(inspection.fileListing);
   inspection.manifestDigest = digest(inspection.manifest);
   inspection.permissionsDigest = permissionsDigest(input.permissions);
-  inspection.findingsDigest = digest({ content: inspection.contentDigest, findings: inspection.findings, manifest: inspection.manifestDigest });
+  inspection.findingsDigest = skillFindingsDigest(inspection.contentDigest, inspection.manifestDigest, inspection.findings, inspection.provenance);
   const stagedDir = persistInspection(input.id, input.root, inspection);
   return { revisionId: `skill_revision_${input.id.slice(-24)}`, ownerId: input.ownerId, ownerScope: `owner:${input.ownerId}`, skillId: input.skillId,
     revisionLabel: "1.0.0+synthetic", stageId: input.id, status: "TESTED", manifest: inspection.manifest,

@@ -5,7 +5,7 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import { getVerifiedSandboxProvider, inspectSandboxBoundary, type SandboxBoundary, type SandboxRunResult, type VerifiedSandboxProvider } from "./sandboxBoundary";
 import {
-  assertOwnerId, assertSkillId, canonicalJson, digest, inspectExecutableSkillSource, permissionSubset,
+  assertOwnerId, assertSkillId, canonicalJson, digest, inspectExecutableSkillSource, skillFindingsDigest, permissionSubset,
   permissionsDigest, sha256, validateSkillJsonSchema,
   type ExecutableSkillFinding, type ExecutableSkillInspection,
 } from "./governedExecutableSkillInspection";
@@ -141,6 +141,7 @@ async function networkAttempt(provider: VerifiedSandboxProvider, stagedDir: stri
   const status = result.status === "succeeded" && result.exitCode === 0 ? "denied" as const : result.status === "succeeded" && result.exitCode === 7 ? "not-denied" as const : "unknown" as const;
   return { scope: "fixed-probe-in-same-sandbox-before-skill" as const, status, probeDigest: digest({ sourceDigest: sha256(source), result: resultSummary(result) }) };
 }
+type NetworkAttempt = Awaited<ReturnType<typeof networkAttempt>>;
 async function runSkillCommand(input: {
   ownerId: number; revision: ExecutableSkillRevision; root: string; phase: "test" | "run";
   command: string[]; input: Record<string, unknown>; signal: AbortSignal; timeoutMs: number; maxOutputBytes: number; port?: number;
@@ -154,10 +155,11 @@ async function runSkillCommand(input: {
   const runDir = path.join(path.dirname(input.revision.stagedDir), ".runs", input.revision.stageId, `run_${crypto.randomBytes(12).toString("base64url")}`);
   fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
   if (fs.realpathSync(runDir) !== path.resolve(runDir)) throw new Error("Executable skill run directory is not a real owner-managed workspace.");
-  for (const file of [...manifest.readPaths, ...manifest.writePaths]) {
+  try {
+  for (const file of Array.from(new Set(manifest.readPaths.concat(manifest.writePaths)))) {
     const target = path.join(runDir, file);
-    if (file === manifest.outputFile || file === "input.json") continue;
     fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+    if (file === manifest.outputFile || file === "input.json") continue;
     if (manifest.readPaths.includes(file)) fs.writeFileSync(target, "", { flag: "wx", mode: 0o400 });
   }
   const jsonInput = safeInput(input.input);
@@ -166,7 +168,7 @@ async function runSkillCommand(input: {
   const network = input.phase === "test" ? await networkAttempt(verified.provider, input.revision.stagedDir, runDir, input.signal, input.timeoutMs, input.port) : undefined;
   if (network && network.status !== "denied") {
     const after = collectStagedFiles(runDir);
-    return { output: null, evidence: null, reason: `Network-attempt probe was ${network.status}; skill testing failed closed.`, result: null, fileChanges: fileChanges(before, after) };
+    return { output: null, evidence: null, networkAttempt: network, reason: `Network-attempt probe was ${network.status}; skill testing failed closed.`, result: null, fileChanges: fileChanges(before, after) };
   }
   assertSignal(input.signal);
   verifyStagedFiles(input.revision, input.root);
@@ -217,7 +219,8 @@ async function runSkillCommand(input: {
   };
   const accepted = reason.startsWith("Active executable skill returned") && !changed.removed;
   if (!accepted && output !== null) output = null;
-  return { output: accepted ? output : null, evidence, reason: accepted ? reason : `${reason} No raw stdout/stderr or unvalidated output was persisted.`, result, fileChanges: changed };
+  return { output: accepted ? output : null, evidence, networkAttempt: network, reason: accepted ? reason : `${reason} No raw stdout/stderr or unvalidated output was persisted.`, result, fileChanges: changed };
+  } finally { fs.rmSync(runDir, { recursive: true, force: true }); }
 }
 function saveEvidence(revision: ExecutableSkillRevision, evidence: ExecutableSkillEvidence) {
   const bytes = Buffer.from(`${canonicalJson(evidence)}\n`, "utf8");
@@ -258,8 +261,10 @@ export async function discoverExecutableSkills(input: { ownerId: number; sourceP
   const { browseSkillCatalog } = await import("./skillCatalog");
   const results: Array<Record<string, unknown>> = [];
   if (input.sourcePath) {
-    const inspection = inspectExecutableSkillSource(input.sourcePath);
-    results.push({ kind: "owner-local-executable", sourcePathProvided: true, sourceLabel: inspection.sourceLabel, name: inspection.manifest.name, version: inspection.manifest.version, skillId: slug(inspection.manifest.name), permissions: inspection.manifest.permissions, riskVerdict: inspection.riskVerdict, manifestDigest: inspection.manifestDigest, contentDigest: inspection.contentDigest, stagingEligible: inspection.riskVerdict === "allowed", note: "Local source only; no package installation or remote code loading." });
+    try {
+      const inspection = inspectExecutableSkillSource(input.sourcePath);
+      results.push({ kind: "owner-local-executable", sourcePathProvided: true, sourceLabel: inspection.sourceLabel, name: inspection.manifest.name, version: inspection.manifest.version, skillId: slug(inspection.manifest.name), permissions: inspection.manifest.permissions, riskVerdict: inspection.riskVerdict, manifestDigest: inspection.manifestDigest, contentDigest: inspection.contentDigest, stagingEligible: inspection.riskVerdict === "allowed", note: "Local source only; no package installation or remote code loading." });
+    } catch { /* Missing/unsupported/remote-looking paths are not fetched. */ }
   }
   if (input.catalogSource) {
     const page = await browseSkillCatalog({ source: input.catalogSource, search: input.search?.slice(0, 160), pageSize: 20 });
@@ -287,7 +292,6 @@ async function stageLocked(input: ExecutableSkillStageInput): Promise<Executable
   catch { return { stageId: stageId(), revisionId: null, skillId: null, status: "blocked", revisionStatus: null, evidenceDigest: null, testEvidenceDigest: null, riskVerdict: "unknown", findings: [{ code: "source_inspection_blocked", severity: "high", message: "Owner-local source inspection failed safely; no code ran." }], approvalRequirement: null, reason: "Executable skill source inspection failed safely; no code ran." }; }
   const skillId = slug(inspection.manifest.name);
   return withSkillLock(input.ownerId, skillId, async () => {
-    const id = stageId(); const revId = revisionId(); const stagedDir = persistInspection(id, executableSkillsDataRoot(input.options), inspection);
     let catalog: Record<string, unknown> | null = null;
     if (input.catalogItemId || input.catalogSource) {
       if (!input.catalogSource || !input.catalogItemId || input.catalogItemId.length > 240) throw new Error("Catalog binding requires source and exact catalog item id; no URL was fetched.");
@@ -297,6 +301,8 @@ async function stageLocked(input: ExecutableSkillStageInput): Promise<Executable
       catalog = { id: entry.id, source: entry.source, sourceVersion: entry.sourceVersion, sourceHash: entry.sourceHash, sourceUrl: entry.sourceUrl, activationMode: entry.activationMode, requiresNetwork: entry.requiresNetwork, catalogMetadataDigest: digest({ id: entry.id, source: entry.source, sourceVersion: entry.sourceVersion, sourceHash: entry.sourceHash, sourceUrl: entry.sourceUrl }) };
     }
     inspection.provenance.catalog = catalog;
+    inspection.findingsDigest = skillFindingsDigest(inspection.contentDigest, inspection.manifestDigest, inspection.findings, inspection.provenance);
+    const id = stageId(); const revId = revisionId(); const stagedDir = persistInspection(id, executableSkillsDataRoot(input.options), inspection);
     const baseline = baselinePermissions(store, input.ownerId, skillId);
     const escalation = baseline.length > 0 && !permissionSubset(inspection.manifest.permissions, baseline);
     const revision: ExecutableSkillRevision = {
@@ -315,7 +321,7 @@ async function stageLocked(input: ExecutableSkillStageInput): Promise<Executable
       store.sqlite.transaction(() => { store.saveRevision(revision); store.event(input.ownerId, skillId, revId, "STAGED", { stageId: id, contentDigest: inspection.contentDigest, manifestDigest: inspection.manifestDigest, permissionsDigest: inspection.permissionsDigest, riskVerdict: inspection.riskVerdict }); })();
     } catch (error) { unfreezeTree(stagedDir); fs.rmSync(stagedDir, { recursive: true, force: true }); throw error; }
     const resultBase: ExecutableSkillStageResult = { status: "blocked", reason: "", stageId: id, revisionId: revId, skillId, evidenceDigest: null, testEvidenceDigest: null, riskVerdict: inspection.riskVerdict, findings: findingSummary(inspection.findings), approvalRequirement: null, revisionStatus: revision.status };
-    if (inspection.riskVerdict === "rejected") return { ...resultBase, status: "rejected", reason: "Deterministic static evaluation rejected malicious, unsafe, or irrelevant skill source. No test, activation, or permission grant was performed." };
+    if (inspection.riskVerdict === "rejected") { store.updateRevision(input.ownerId, revId, { status: "REJECTED" }, ["STAGED", "REJECTED"]); store.event(input.ownerId, skillId, revId, "REJECTED", { findingsDigest: inspection.findingsDigest, riskVerdict: inspection.riskVerdict, noExecution: true }); return { ...resultBase, revisionStatus: "REJECTED", status: "rejected", reason: "Deterministic static evaluation rejected malicious, unsafe, or irrelevant skill source. No test, activation, or permission grant was performed." }; }
     const boundary = await inspectSandboxBoundary();
     if (boundary.status !== "enforced") {
       const evidence = { version: "ryze-skill-staging-blocked-v1", stageId: id, status: "blocked", contentDigest: inspection.contentDigest, manifestDigest: inspection.manifestDigest, boundaryDigest: digest(boundary), reasonCode: "verified-sandbox-unavailable" };
@@ -348,7 +354,7 @@ async function testRevision(store: ExecutableSkillStore, ownerId: number, revId:
     if (!outcome.evidence || controller.signal.aborted || outcome.result?.status !== "succeeded" || outcome.result.exitCode !== 0 || outcome.fileChanges.removed) {
       const evidenceDigest = outcome.evidence ? digest(outcome.evidence) : digest({ contentDigest: revision.contentDigest, status: "failed", reason: "test-failed-or-cancelled" });
       store.updateRevision(ownerId, revId, { status: "FAILED", evidenceDigest }, ["EVALUATED"]);
-      store.event(ownerId, revision.skillId, revId, "FAILED", { phase: "test", evidenceDigest, reasonCode: "test-failed-or-cancelled" });
+      store.event(ownerId, revision.skillId, revId, "FAILED", { phase: "test", evidenceDigest, reasonCode: "test-failed-or-cancelled", ...(outcome.networkAttempt ? { networkAttempt: outcome.networkAttempt } : {}) });
       return { ...resultBase, status: controller.signal.aborted ? "failed" : "failed", evidenceDigest, revisionStatus: "FAILED", reason: outcome.reason };
     }
     const evidence = outcome.evidence; const saved = saveEvidence(revision, evidence);
@@ -465,7 +471,7 @@ export async function runActiveExecutableSkill(ownerId: number, skillId: string,
     const controller = new AbortController();
     const relay = () => controller.abort();
     if (options.signal?.aborted) controller.abort(); else options.signal?.addEventListener("abort", relay, { once: true });
-    const timer = setTimeout(() => controller.abort(), 10_000);
+    const timer = setTimeout(() => controller.abort(), Math.min(30_000, boundedNumber(options.timeoutMs, 6000, 10_000) + 5000));
     const journal = store.event(ownerId, skillId, revision.revisionId, "RUN_STARTED", { contentDigest: revision.contentDigest, approvalId: revision.approvalId, permissionsDigest: revision.permissionsDigest, idempotencyKey: options.idempotencyKey ?? null, networkGranted: false });
     try {
       assertSignal(controller.signal); verifyStagedFiles(revision, root);

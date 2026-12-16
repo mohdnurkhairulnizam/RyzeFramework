@@ -29,7 +29,7 @@ describe("deterministic executable skill security evaluation", () => {
     ["eval", 'eval("1+1");', "dangerous_capability_rejected"],
     ["Function", 'new Function("return 1")();', "dangerous_capability_rejected"],
     ["dynamic require", 'require("node:fs");', "dangerous_capability_rejected"],
-    ["dynamic import", 'import("https://example.com/skill.js");', "dependency_rejected"],
+    ["dynamic import", 'import("https://example.com/skill.js");', "dynamic_import_rejected"],
     ["remote static import", 'import fs from "https://example.com/skill.js";', "dependency_rejected"],
     ["network import", 'import net from "node:net";', "dangerous_capability_rejected"],
     ["fetch", 'fetch("https://example.com");', "dangerous_capability_rejected"],
@@ -38,11 +38,18 @@ describe("deterministic executable skill security evaluation", () => {
     ["absolute filesystem", 'import * as fs from "node:fs"; fs.readFileSync("/etc/passwd", "utf8");', "dynamic_filesystem_path_rejected"],
     ["workspace traversal", 'import * as fs from "node:fs"; import * as path from "node:path"; fs.readFileSync(path.join(__dirname, "../secret"), "utf8");', "dynamic_filesystem_path_rejected"],
     ["dynamic path", 'import * as fs from "node:fs"; fs.readFileSync(name, "utf8");', "dynamic_filesystem_path_rejected"],
-    ["long encoded payload", `const payload = "${"A".repeat(600)}";`, "obfuscated_payload"],
+    ["long encoded payload", `const payload = "${"A".repeat(600)}";`, "obfuscated_or_secret_payload"],
     ["template obfuscation", "const name = `pro${'cess'}${'env'}`;", "source_parse_rejected"],
     ["unicode escape obfuscation", 'const name = "pro\\x63ess";', "source_parse_rejected"],
     ["character construction", "const name = String.fromCharCode(102,101,116,99,104);", "obfuscation_rejected"],
-    ["filesystem alias", 'const fs = { readFileSync: fake }; fs.readFileSync("input.json", "utf8");', "alias_access_rejected"],
+    ["filesystem alias", 'import { readFileSync } from "node:fs"; readFileSync("/etc/passwd", "utf8");', "import_binding_rejected"],
+    ["default filesystem alias", 'import fs from "node:fs"; fs.readFileSync("/etc/passwd", "utf8");', "import_binding_rejected"],
+    ["namespace alias bypass", 'import * as fsx from "node:fs"; fsx.readFileSync("/etc/passwd", "utf8");', "dynamic_filesystem_path_rejected"],
+    ["dynamic local import", 'import("./test.mjs");', "dynamic_import_rejected"],
+    ["import meta", 'const location = import.meta.url;', "dynamic_import_rejected"],
+    ["regex quote parser bypass", 'const expression = /["\x27]/; process.env.API_TOKEN;', "source_parse_rejected"],
+    ["concatenated encoded payload", 'const payload = "' + "A".repeat(40) + '" + "' + "B".repeat(40) + '";', "obfuscation_rejected"],
+    ["array join obfuscation", 'const name = ["f", "e", "t", "c", "h"].join("");', "obfuscation_rejected"],
   ])("rejects %s", (_label, source, code) => {
     const inspection = rejected(source);
     expect(inspection.riskVerdict).toBe("rejected");
@@ -79,7 +86,7 @@ describe("deterministic executable skill security evaluation", () => {
     const inspection = rejected('import * as fs from "node:fs"; fs.writeFileSync("input.json", "{}", "utf8");');
     expect(inspection.findings.map(finding => finding.code)).toContain("filesystem_path_outside_workspace");
     const manifest = { ...benignManifest(), permissions: ["L0_READ", "L2_EXECUTE_SANDBOXED"] };
-    expect(rejected('import * as fs from "node:fs"; fs.writeFileSync("output.json", "{}", "utf8");', manifest).findings.map(finding => finding.code)).toContain("write_permission_missing");
+    expect(() => rejected('import * as fs from "node:fs"; fs.writeFileSync("output.json", "{}", "utf8");', manifest)).toThrow(/explicit L1_LOCAL_WRITE/);
   });
 });
 
@@ -112,6 +119,19 @@ describe("durable executable skill schema and no silent scope escalation", () =>
     } finally { sqlite.close(); }
   });
 });
+  it("retains revisions and events in a real SQLite file across reopen", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-skill-persistent-test-")); dirs.push(root); const dbPath = path.join(root, "skills.sqlite");
+    let sqlite: Database.Database | undefined;
+    try {
+      sqlite = new Database(dbPath); const revision = seedRevision({ ownerId: 1, skillId: "bounded-math", root, id: "skill_stage_persistent00000000", permissions: ["L2_EXECUTE_SANDBOXED"] });
+      const store = new ExecutableSkillStore(sqlite); store.saveRevision(revision); store.event(1, revision.skillId, revision.revisionId, "STAGED", { contentDigest: revision.contentDigest });
+      sqlite.close(); sqlite = new Database(dbPath); const reopened = new ExecutableSkillStore(sqlite);
+      expect(reopened.getRevision(1, revision.revisionId)?.contentDigest).toBe(revision.contentDigest);
+      expect(reopened.listSkills(1)).toHaveLength(1); expect(reopened.listRevisions(1, revision.skillId)).toHaveLength(1);
+      expect(reopened.listEvents(1, revision.skillId).map(event => event.action)).toContain("STAGED");
+      expect(reopened.getSkill(2, revision.skillId)).toBeNull(); expect(reopened.getRevision(2, revision.revisionId)).toBeNull();
+    } finally { sqlite?.close(); }
+  });
 describe("owner-private executable skill Telegram syntax", () => {
   it("parses exactly the requested commands without executing anything", () => {
     expect(parseExecutableSkillTelegramCommand("/skills executable status")).toEqual({ action: "status" });

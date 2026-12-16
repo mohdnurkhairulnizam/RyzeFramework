@@ -67,15 +67,18 @@ export function assertSafeRelative(value: string, label = "path") {
   if (normalized === ".." || normalized.startsWith("../") || normalized.includes("/../")) throw new Error(`${label} cannot escape its workspace.`);
   return normalized;
 }
+export function skillFindingsDigest(contentDigest: string, manifestDigestValue: string, findings: ExecutableSkillFinding[], provenance: Record<string, unknown>) { return digest({ contentDigest, manifestDigest: manifestDigestValue, findings, provenance }); }
 export function permissionSubset(declared: readonly string[], approved: readonly string[]) {
   return declared.every(permission => approved.includes(permission));
 }
 function sortedPermissions(permissions: readonly string[]) { return Array.from(new Set(permissions)).sort(); }
 export function permissionsDigest(permissions: readonly string[]) { return digest(sortedPermissions(permissions)); }
 
+const encodedOrSecretPattern = /(?:ghp_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{10,})/;
 function metadataString(record: Record<string, unknown>, key: string, max: number) {
   const value = record[key];
   if (typeof value !== "string" || !value.trim() || value.length > max) throw new Error(`Skill manifest ${key} must be a bounded non-empty string.`);
+  if (encodedOrSecretPattern.test(value) || /^[A-Za-z0-9+/=]{256,}$/.test(value)) throw new Error(`Skill manifest ${key} contains credential-like or encoded metadata.`);
   return value;
 }
 function strings(record: Record<string, unknown>, key: string, fallback: string[], max = 16) {
@@ -92,13 +95,14 @@ function schemaValue(value: unknown, depth = 0): void {
   const types = ["object", "string", "number", "integer", "boolean", "array"];
   if (record.type !== undefined && (typeof record.type !== "string" || !types.includes(record.type))) throw new Error("Skill schema type is unsupported.");
   if (record.properties !== undefined) {
-    if (!record.properties || typeof record.properties !== "object" || Array.isArray(record.properties) || Object.keys(record.properties).length > 32) throw new Error("Skill schema properties are invalid.");
+    if (!record.properties || typeof record.properties !== "object" || Array.isArray(record.properties) || Object.keys(record.properties).length > 32 || Object.keys(record.properties).some(key => !/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(key))) throw new Error("Skill schema properties are invalid.");
     for (const child of Object.values(record.properties)) schemaValue(child, depth + 1);
   }
   if (record.items !== undefined) schemaValue(record.items, depth + 1);
-  if (record.required !== undefined && (!Array.isArray(record.required) || record.required.length > 32 || record.required.some(item => typeof item !== "string" || item.length > 100))) throw new Error("Skill schema required fields are invalid.");
+  if (record.required !== undefined && (!Array.isArray(record.required) || record.required.length > 32 || record.required.some(item => typeof item !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(item)))) throw new Error("Skill schema required fields are invalid.");
   if (record.enum !== undefined && (!Array.isArray(record.enum) || record.enum.length > 32 || record.enum.some(item => typeof item !== "string" && typeof item !== "number" && typeof item !== "boolean"))) throw new Error("Skill schema enum is invalid.");
   if (record.additionalProperties !== undefined && typeof record.additionalProperties !== "boolean") throw new Error("Skill schema additionalProperties is invalid.");
+  if (record.type === "object" && record.additionalProperties !== false) throw new Error("Skill object schemas must declare additionalProperties:false.");
   for (const key of ["minLength", "maxLength", "minimum", "maximum", "minItems", "maxItems"]) {
     if (record[key] !== undefined && (typeof record[key] !== "number" || !Number.isFinite(record[key]))) throw new Error("Skill schema numeric bound is invalid.");
   }
@@ -145,6 +149,7 @@ function parseManifest(raw: Record<string, unknown>): ExecutableSkillManifest {
   const writePaths = strings(raw, "writePaths", ["output.json"], 8).map(value => assertSafeRelative(value, "write path"));
   const outputFile = assertSafeRelative(raw.outputFile === undefined ? "output.json" : metadataString(raw, "outputFile", 180), "output file");
   if (outputFile === "input.json" || outputFile === "manifest.json" || outputFile.startsWith(".ryze-")) throw new Error("Skill output file uses a reserved path.");
+  if (!writePaths.includes(outputFile) || !permissions.includes("L1_LOCAL_WRITE")) throw new Error("Declared output requires writePaths to include the output file and an explicit L1_LOCAL_WRITE permission.");
   if (raw.outputSchema === undefined || !raw.outputSchema || typeof raw.outputSchema !== "object" || Array.isArray(raw.outputSchema)) throw new Error("Executable skill requires a bounded outputSchema.");
   const outputSchema = raw.outputSchema as Record<string, unknown>;
   schemaValue(outputSchema);
@@ -203,6 +208,7 @@ function lex(source: string): Token[] {
       continue;
     }
     if (/[0-9]/.test(c)) { let value = c; i++; while (i < source.length && /[A-Za-z0-9_.]/.test(source[i])) value += source[i++]; tokens.push({ kind: "number", value, line }); continue; }
+    if (c === "/") throw new Error("Regular expressions and division are outside the deterministic safe-source subset.");
     if (punctuation.has(c)) { tokens.push({ kind: "punct", value: c, line }); i++; continue; }
     throw new Error("Unsupported source character; obfuscated or non-JavaScript input is rejected.");
   }
@@ -218,13 +224,13 @@ function closeIndex(tokens: Token[], index: number, opener: string, closer: stri
   }
   throw new Error("Unbalanced skill source delimiters.");
 }
-function staticPath(tokens: Token[], start: number, end: number): { root: boolean; value: string } | null {
+function staticPath(tokens: Token[], start: number, end: number, pathNames: Set<string>): { root: boolean; value: string } | null {
   if (end <= start) return null;
   if (end - start === 1 && tokens[start].kind === "string") {
     try { return { root: false, value: assertSafeRelative(tokens[start].value) }; } catch { return null; }
   }
   if (end - start === 1 && tokens[start].kind === "id" && tokens[start].value === "__dirname") return { root: true, value: "." };
-  if (tokens[start].kind !== "id" || !["path", "fsPath"].includes(tokens[start].value) || tokens[start + 1]?.value !== "." || !openParen(tokens, start + 3)) return null;
+  if (tokens[start].kind !== "id" || !pathNames.has(tokens[start].value) || tokens[start + 1]?.value !== "." || !openParen(tokens, start + 3)) return null;
   const method = tokens[start + 2]?.value;
   if (!["join", "resolve"].includes(method)) return null;
   const close = closeIndex(tokens, start + 3, "(", ")");
@@ -235,7 +241,7 @@ function staticPath(tokens: Token[], start: number, end: number): { root: boolea
   while (i < close) {
     let comma = i;
     while (comma < close && !(tokens[comma].kind === "punct" && tokens[comma].value === ",")) comma++;
-    const part = staticPath(tokens, i, comma);
+    const part = staticPath(tokens, i, comma, pathNames);
     if (!part) return null;
     root ||= part.root; parts.push(part.value); i = comma + 1;
   }
@@ -250,54 +256,51 @@ function analyzeFile(file: string, source: string, manifest: ExecutableSkillMani
   try { tokens = lex(source); } catch (error) { add("source_parse_rejected", error instanceof Error ? error.message : "Source parsing failed.", "critical"); return []; }
   const forbidden = new Set(["eval", "Function", "require", "process", "global", "globalThis", "window", "WebSocket", "XMLHttpRequest", "fetch", "WebAssembly", "Atomics", "SharedArrayBuffer", "Buffer", "atob", "btoa", "exec", "execSync", "spawn", "spawnSync", "execFile", "execFileSync", "fork", "child_process", "net", "http", "https", "dns", "tls", "http2", "dgram", "worker_threads", "cluster", "vm", "node:child_process", "node:net", "node:http", "node:https", "node:dns", "node:tls", "node:http2", "node:dgram", "node:worker_threads", "node:cluster", "node:vm", "node:test"]);
   const imported = new Map<string, string>();
+  const fsNames = new Set<string>(); const pathNames = new Set<string>();
   const readPaths = new Set(["input.json", ...manifest.readPaths]);
   const writePaths = new Set(manifest.writePaths);
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
-    if (token.kind === "string" && /^[A-Za-z0-9+/=]{256,}$/.test(token.value)) add("obfuscated_payload", "Long encoded payloads are not permitted in executable skill source.", "critical", token.line);
+    if (token.kind === "string" && (/^[A-Za-z0-9+/=]{256,}$/.test(token.value) || /(?:ghp_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{10,})/.test(token.value))) add("obfuscated_or_secret_payload", "Long encoded or credential-like payloads are not permitted in executable skill source.", "critical", token.line);
+    if (token.kind === "string" && tokens[i + 1]?.value === "+" && tokens[i + 2]?.kind === "string") add("obfuscation_rejected", "Concatenated encoded/string payloads are forbidden.", "critical", token.line);
     if (token.kind !== "id") continue;
     if (forbidden.has(token.value)) {
       if (token.value === "import" && openParen(tokens, i + 1)) add("dynamic_import_rejected", "Dynamic import/URL loading is forbidden.", "critical", token.line);
       else add(token.value === "process" ? "environment_access_rejected" : "dangerous_capability_rejected", `Forbidden capability/identifier: ${token.value}.`, "critical", token.line);
     }
     if (token.value === "import") {
-      // Only the bounded static import forms below are accepted; import.meta,
-      // dynamic imports and arbitrary imported dependencies are rejected.
-      let end = i + 1;
-      while (end < tokens.length && tokens[end].kind !== "string") { if (tokens[end].value === ";") break; end++; }
-      if (tokens[end]?.kind !== "string") add("dynamic_import_rejected", "Static imports must name a literal dependency.", "critical", token.line);
-      else {
-        const name = tokens[end].value;
-        const allowed = name === "node:fs" || name === "fs" || name === "node:path" || name === "path";
-        const relative = /^\.\.?\/.*\.(?:js|mjs|cjs)$/.test(name);
-        if (!allowed && !relative) add("dependency_rejected", "Only local JavaScript or Node fs/path imports are supported; no network/package installation.", "critical", token.line);
-        else if (relative) {
-          try { imported.set(assertSafeRelative(name), name); } catch { add("dependency_path_rejected", "Imported dependency escapes the skill directory.", "critical", token.line); }
-        }
+      if (openParen(tokens, i + 1) || tokens[i + 1]?.value === ".") {
+        add("dynamic_import_rejected", "Dynamic imports and import.meta are forbidden, including local paths.", "critical", token.line); continue;
       }
+      if (tokens[i + 1]?.value !== "*" || tokens[i + 2]?.value !== "as" || tokens[i + 3]?.kind !== "id" || tokens[i + 4]?.value !== "from" || tokens[i + 5]?.kind !== "string") {
+        add("import_binding_rejected", "Only namespace imports of local JavaScript or Node fs/path modules are supported; default/named/reexported aliases are forbidden.", "critical", token.line); continue;
+      }
+      const name = tokens[i + 5].value; const alias = tokens[i + 3].value;
+      const fsModule = name === "node:fs" || name === "fs"; const pathModule = name === "node:path" || name === "path";
+      const relative = /^\.\.?\/.*\.(?:js|mjs|cjs)$/.test(name);
+      if (fsModule) fsNames.add(alias);
+      if (pathModule) pathNames.add(alias);
+      if (relative) { try { imported.set(assertSafeRelative(name), name); } catch { add("dependency_path_rejected", "Imported dependency escapes the skill directory.", "critical", token.line); } }
+      if (!fsModule && !pathModule && !relative) add("dependency_rejected", "Only local JavaScript or Node fs/path imports are supported; no network/package installation.", "critical", token.line);
     }
     if (token.value === "from" && tokens[i + 1]?.kind === "string") {
       const name = tokens[i + 1].value;
       if (!["node:fs", "fs", "node:path", "path"].includes(name) && !/^\.\.?\/.*\.(?:js|mjs|cjs)$/.test(name)) add("dependency_rejected", "Unsupported imported dependency.", "critical", token.line);
       else if (/^\.\.?\//.test(name)) imported.set(assertSafeRelative(name), name);
     }
-    if ((token.value === "fs" || token.value === "fsPath") && !tokens.slice(0, i).some(previous => previous.value === "as" && tokens[tokens.indexOf(previous) + 1]?.value === token.value)) {
-      // fs/path are namespace imports in this contract; declarations that shadow
-      // them are rejected. fsPath is a fixed benign alias for the path module.
-    }
-    if (token.value === "fs" && !["from", "as"].includes(tokens[i - 1]?.value) && !(tokens[i + 1]?.value === ".")) add("alias_access_rejected", "Filesystem namespace aliases are forbidden.", "critical", token.line);
+    if (fsNames.has(token.value) && !["from", "as"].includes(tokens[i - 1]?.value) && tokens[i + 1]?.value !== ".") add("alias_access_rejected", "Filesystem namespace aliases are forbidden.", "critical", token.line);
     if (openParen(tokens, i + 1)) {
       const method = token.value;
       const previous = tokens[i - 1]?.value;
       if (previous === ".") {
-        if (method === "fromCharCode" || method === "fromCodePoint" || method === "decode" || method === "toString") add("obfuscation_rejected", "Decoding/character-construction capabilities are forbidden.", "critical", token.line);
-        if (tokens[i - 2]?.value === "fs") {
+        if (method === "fromCharCode" || method === "fromCodePoint" || method === "decode" || method === "toString" || method === "join" || method === "raw" || method === "reverse") add("obfuscation_rejected", "Decoding/character-construction capabilities are forbidden.", "critical", token.line);
+        if (fsNames.has(tokens[i - 2]?.value)) {
           const allowed = new Set(["readFileSync", "writeFileSync", "mkdirSync", "existsSync", "readdirSync", "statSync", "unlinkSync", "rmSync"]);
           if (!allowed.has(method)) add("filesystem_method_rejected", "Filesystem method is not in the v1 deterministic safe subset.", "critical", token.line);
           const close = closeIndex(tokens, i + 1, "(", ")");
           let comma = i + 2; let depth = 0;
           while (comma < close) { if (tokens[comma].value === "(" || tokens[comma].value === "[" || tokens[comma].value === "{") depth++; if (tokens[comma].value === ")" || tokens[comma].value === "]" || tokens[comma].value === "}") depth--; if (depth === 0 && tokens[comma].value === ",") break; comma++; }
-          const location = staticPath(tokens, i + 2, comma);
+          const location = staticPath(tokens, i + 2, comma, pathNames);
           if (!location) add("dynamic_filesystem_path_rejected", "Filesystem paths must be statically declared, workspace-relative path expressions.", "critical", token.line);
           else if (!(method === "writeFileSync" || method === "mkdirSync" || method === "unlinkSync" || method === "rmSync" ? writePaths.has(location.value) : readPaths.has(location.value))) add("filesystem_path_outside_workspace", "Filesystem access exceeds declared workspace paths.", "critical", token.line);
           if (method === "writeFileSync" && !manifest.permissions.includes("L1_LOCAL_WRITE")) add("write_permission_missing", "A write requires L1_LOCAL_WRITE.", "critical", token.line);
@@ -380,11 +383,12 @@ export function inspectExecutableSkillSource(sourcePath: string): ExecutableSkil
   const manifestDigest = digest(manifest);
   const permissionsDigestValue = permissionsDigest(manifest.permissions);
   findings.push({ code: "static_analysis_v1", severity: "info", message: "Deterministic bounded Node.js static inspection; not a proof of semantic safety." });
-  const findingsDigestValue = digest({ contentDigest, findings, manifestDigest });
+  const provenance = { kind: "owner-provided-local-source", sourceLabel: `owner-local:${path.basename(sourceRoot).slice(0, 80)}`, author: { declared: manifest.author, verified: false }, licence: { declared: manifest.licence, verified: false }, origin: { declared: manifest.origin, verified: false }, catalog: null, inspectedAt: new Date().toISOString(), limitations: ["Declared author/licence/origin are untrusted metadata.", "No URLs fetched; no package installation performed.", "Static analysis does not establish semantic safety."] };
+  const findingsDigestValue = skillFindingsDigest(contentDigest, manifestDigest, findings, provenance);
   return {
     sourceRoot, sourceLabel: `owner-local:${path.basename(sourceRoot).slice(0, 80)}`, manifest, files, fileListing,
     contentDigest, manifestDigest, permissionsDigest: permissionsDigestValue, findings, findingsDigest: findingsDigestValue,
     riskVerdict: findings.some(finding => finding.severity === "high" || finding.severity === "critical") ? "rejected" : "allowed",
-    provenance: { kind: "owner-provided-local-source", sourceLabel: `owner-local:${path.basename(sourceRoot).slice(0, 80)}`, author: { declared: manifest.author, verified: false }, licence: { declared: manifest.licence, verified: false }, origin: { declared: manifest.origin, verified: false }, catalog: null, inspectedAt: new Date().toISOString(), limitations: ["Declared author/licence/origin are untrusted metadata.", "No URLs fetched; no package installation performed.", "Static analysis does not establish semantic safety."] },
+    provenance,
   };
 }

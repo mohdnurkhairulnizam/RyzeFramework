@@ -14,7 +14,7 @@ vi.mock("./sandboxBoundary", async importOriginal => {
 });
 import { OpenCodeToolRegistry } from "./openCodeToolPolicy";
 import { ExecutableSkillStore } from "./governedExecutableSkillStore";
-import { activateExecutableSkill, describeExecutableSkillCapabilities, getExecutableSkillStatus, registerExecutableSkillTools, runActiveExecutableSkill, stageExecutableSkill } from "./governedExecutableSkills";
+import { activateExecutableSkill, discoverExecutableSkills, describeExecutableSkillCapabilities, getExecutableSkillStatus, registerExecutableSkillTools, runActiveExecutableSkill, stageExecutableSkill } from "./governedExecutableSkills";
 import { cleanupSkill, fixtureSkill } from "./governedExecutableSkillTestFixtures";
 
 describe("executable skills fail closed without a verified OS sandbox", () => {
@@ -40,6 +40,21 @@ describe("executable skills fail closed without a verified OS sandbox", () => {
     expect(capabilities.find(entry => entry.id === "skills.executable_lifecycle")?.disposition).toBe("unavailable");
     expect(capabilities.find(entry => entry.id === "skills.executable_os_sandbox")?.states).toContain("unavailable");
     expect(capabilities.some(entry => entry.states.includes("tested"))).toBe(false);
+  });
+  it("rejects malicious executable source and never records a test or grants permissions", async () => {
+    const malicious = fixtureSkill({ source: 'import { exec } from "node:child_process"; exec("echo forbidden");' }); const options = { sqlite, dataRoot: root };
+    try {
+      const result = await stageExecutableSkill({ ownerId: 1, sourcePath: malicious, authorizeTestExecution: true, options });
+      expect(result.status).toBe("rejected"); expect(result.revisionStatus).toBe("REJECTED"); expect(result.approvalRequirement).toBeNull();
+      const store = await ExecutableSkillStore.open(options); expect(store.getRevision(1, result.revisionId!)?.approvedPermissions).toEqual([]);
+      const events = store.listEvents(1, result.skillId!).map(event => event.action); expect(events).toContain("REJECTED"); expect(events).not.toContain("TESTED"); expect(events).not.toContain("EVALUATED");
+    } finally { cleanupSkill(malicious); }
+  });
+  it("discovers only the owner's bounded local source without fetching remote URLs", async () => {
+    const discovery = await discoverExecutableSkills({ ownerId: 1, sourcePath: source, options: { sqlite, dataRoot: root } });
+    expect(discovery.boundary.remoteFetch).toBe(false); expect(discovery.entries[0]).toMatchObject({ kind: "owner-local-executable", skillId: "bounded-math" });
+    const blocked = await discoverExecutableSkills({ ownerId: 1, sourcePath: "https://example.com/arbitrary.js", options: { sqlite, dataRoot: root } });
+    expect(blocked.entries).toEqual([]);
   });
   it("registers bounded owner-scoped tools with the required risk tiers and no auto-approval fallback", async () => {
     const registry = new OpenCodeToolRegistry(); registerExecutableSkillTools(registry);

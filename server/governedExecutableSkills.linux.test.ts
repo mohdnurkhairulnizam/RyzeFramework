@@ -10,7 +10,7 @@ import {
   approveExecutableSkillPermissionSet, activateExecutableSkill, getExecutableSkillStatus,
   rollbackExecutableSkill, runActiveExecutableSkill, stageExecutableSkill,
 } from "./governedExecutableSkills";
-import { benignEntrySource, benignManifest, cleanupSkill, fixtureSkill } from "./governedExecutableSkillTestFixtures";
+import { benignEntrySource, benignTestSource, benignManifest, cleanupSkill, fixtureSkill } from "./governedExecutableSkillTestFixtures";
 
 const provider = process.platform === "linux" ? await getVerifiedSandboxProvider() : null;
 describe.skipIf(!provider)("verified Linux executable skill lifecycle (real OS sandbox evidence)", () => {
@@ -73,7 +73,10 @@ describe.skipIf(!provider)("verified Linux executable skill lifecycle (real OS s
     await expect(runActiveExecutableSkill(1, "bounded-math", { value: 7 }, options())).rejects.toThrow(/evidence.*digest/);
     unfreezeTree(revision1.stagedDir); fs.writeFileSync(evidenceFile, originalEvidence); freezeTree(revision1.stagedDir);
 
-    const second = await stage(skill("2.0.0", `${benignEntrySource}\n// version two immutable content\n`));
+    const secondManifest = { ...benignManifest("2.0.0"), writePaths: ["output.json", "results/output.json"], readPaths: ["input.json", "output.json", "results/output.json"], outputFile: "results/output.json" };
+    const secondSource = `${benignEntrySource.replaceAll("output.json", "results/output.json")}\n// version two immutable nested output content\n`;
+    const secondDirectory = fixtureSkill({ manifest: secondManifest, source: secondSource, testSource: benignTestSource.replaceAll("output.json", "results/output.json") }); sourceDirs.push(secondDirectory);
+    const second = await stage(secondDirectory);
     expect(second.status).toBe("tested");
     await expect(activate(second.revisionId!, "approval_first")).rejects.toThrow(/used/);
     expect((await activate(second.revisionId!, "approval_second")).previousActiveRevisionId).toBe(first.revisionId);
