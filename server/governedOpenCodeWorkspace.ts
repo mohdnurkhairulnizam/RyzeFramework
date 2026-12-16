@@ -168,7 +168,7 @@ export function applyResearchSecurityBoundary(root: string) {
         if (entry.isDirectory()) applyExistingFilePolicies(child);
         else if (entry.isFile()) {
           captureEffectiveAcl(child, diagnostics, "before-file-policy");
-          invokeIcacls(child, ["/grant:r", `${userSid}:(R)`, "/deny", `${userSid}:(W,D)`, "/C"], diagnostics, "file-policy");
+          invokeIcacls(child, ["/grant:r", `${userSid}:(R)`, "/deny", `${userSid}:(WD,AD,WA,WEA,DC,DE)`, "/C"], diagnostics, "file-policy");
           captureEffectiveAcl(child, diagnostics, "after-file-policy");
         }
       }
@@ -179,7 +179,7 @@ export function applyResearchSecurityBoundary(root: string) {
         if (entry.isDirectory()) denyDirectoryMutations(path.join(current, entry.name));
       }
       captureEffectiveAcl(current, diagnostics, "before-directory-policy");
-      invokeIcacls(current, ["/deny", `${userSid}:(WD,AD,DC,DE)`, "/C"], diagnostics, "directory-mutation-policy");
+      invokeIcacls(current, ["/deny", `${userSid}:(WD,AD,WA,WEA,DC,DE)`, "/C"], diagnostics, "directory-mutation-policy");
       captureEffectiveAcl(current, diagnostics, "after-directory-policy");
     };
     denyDirectoryMutations(resolved);
