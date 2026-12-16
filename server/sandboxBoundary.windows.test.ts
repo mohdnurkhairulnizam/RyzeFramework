@@ -15,7 +15,7 @@ describe.skipIf(process.platform !== "win32")("Windows AppContainer + Job Object
 
   it("independently demonstrates network, filesystem and descendant isolation", async () => {
     const boundary = await inspectSandboxBoundary({ force: true });
-    expect(boundary.status, JSON.stringify(boundary.evidence?.checks ?? boundary.reason)).toBe("enforced");
+    expect(boundary.status, `${boundary.reason ?? ""} | ${JSON.stringify(boundary.evidence?.checks)}`).toBe("enforced");
     expect(boundary.provider).toBe("windows-appcontainer-job");
     expect(boundary.childProcessCoverage).toBe("verified");
     expect(boundary.filesystemIsolation).toBe("verified");
