@@ -4,7 +4,7 @@ const MAX_GOAL_BYTES = 16 * 1024;
 const MAX_RESPONSE_BYTES = 128 * 1024;
 const MAX_TIMEOUT_MS = 30_000;
 const secretLike = /(api[-_]?key|access[-_]?token|refresh[-_]?token|password|secret|credential|authorization|bearer)\s*[:=]/i;
-type ProviderPayload = { answer?: unknown; limitations?: unknown; sources?: unknown };
+type ProviderPayload = { answer?: unknown; limitations?: unknown; claims?: unknown; disagreements?: unknown; evidence?: unknown; sources?: unknown };
 function fail(message: string): never { throw new Error(`Governed external consultation: ${message}`); }
 function boundedString(value: unknown, maxBytes: number, label: string) { if (typeof value !== "string" || !value.trim() || Buffer.byteLength(value, "utf8") > maxBytes) fail(`${label} is missing or exceeds the limit.`); return value.trim(); }
 function normalizeSources(value: unknown) {
@@ -35,6 +35,26 @@ async function readBoundedBody(response: Response, signal: AbortSignal) {
     }
   } finally { reader.releaseLock(); }
   return Buffer.concat(chunks.map(chunk => Buffer.from(chunk))).toString("utf8");
+}
+
+function normalizeList(value: unknown, label: string) {
+  if (value === undefined) return [] as string[];
+  if (!Array.isArray(value) || value.length > 20) fail(`provider returned invalid ${label}.`);
+  return value.map(item => boundedString(item, 500, `${label} item`));
+}
+
+function normalizeEvidence(value: unknown) {
+  if (value === undefined) return [] as Array<{ kind: "test" | "source" | "ci" | "claim"; summary: string; locator?: string }>;
+  if (!Array.isArray(value) || value.length > 30) fail("provider returned invalid evidence.");
+  return value.map(item => {
+    if (!item || typeof item !== "object") fail("provider returned an invalid evidence item.");
+    const raw = item as Record<string, unknown>;
+    if (raw.kind !== "test" && raw.kind !== "source" && raw.kind !== "ci" && raw.kind !== "claim") fail("provider returned an unsupported evidence kind.");
+    const kind = raw.kind as "test" | "source" | "ci" | "claim";
+    const summary = boundedString(raw.summary, 500, "evidence summary");
+    const locator = raw.locator === undefined ? undefined : boundedString(raw.locator, 500, "evidence locator");
+    return { kind, summary, ...(locator ? { locator } : {}) };
+  });
 }
 
 export async function consultGovernedExternalProvider(input: {
@@ -75,7 +95,7 @@ export async function consultGovernedExternalProvider(input: {
     }
     const answer = boundedString(payload.answer, 8_000, "provider answer");
     const limitations = Array.isArray(payload.limitations) ? payload.limitations.slice(0, 12).map(value => boundedString(value, 500, "provider limitation")) : ["Provider response was bounded by Ryze; independent verification remains required."];
-    try { return validateConsultantResult(input.contract, { ownerScope: input.contract.ownerScope, parentTaskId: input.contract.parentTaskId, consultantId: input.consultantId, goalDigest: input.contract.goalDigest, answer, limitations, sources: normalizeSources(payload.sources) }); } catch { return fail("provider result failed the immutable contract validation."); }
+    try { return validateConsultantResult(input.contract, { ownerScope: input.contract.ownerScope, parentTaskId: input.contract.parentTaskId, consultantId: input.consultantId, goalDigest: input.contract.goalDigest, answer, limitations, claims: normalizeList(payload.claims, "claims"), disagreements: normalizeList(payload.disagreements, "disagreements"), evidence: normalizeEvidence(payload.evidence), sources: normalizeSources(payload.sources) }); } catch { return fail("provider result failed the immutable contract validation."); }
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("Governed external consultation:")) throw error;
     if (error instanceof Error && error.name === "AbortError") fail("provider request timed out or was cancelled.");

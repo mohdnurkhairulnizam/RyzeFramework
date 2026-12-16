@@ -39,25 +39,25 @@ export function configuredExternalConsultationProfile() {
   return profile ? { consultantId: profile.consultantId, endpointOrigin: new URL(profile.endpoint).origin, timeoutMs: profile.timeoutMs } : null;
 }
 
-async function independentlyVerify(input: { contract: ConsultationContract; result: ConsultantResult; round: number }) {
+export async function independentlyVerify(input: { contract: ConsultationContract; result: ConsultantResult; round: number }) {
   const result = input.result;
-  if (!result.answer.trim() || !result.limitations.length) return { accepted: false, reason: "Independent verification rejected the adviser result because claims or limitations were not both present." };
+  if (!result.answer.trim() || !result.claims.length || !result.limitations.length) return { accepted: false, reason: "Independent verification rejected the adviser result because claims, answer, and limitations were not all present as structured fields." };
   if (result.sources.length > MAX_VERIFIER_SOURCES || result.sources.some(source => !/^https:\/\//i.test(source.locator))) {
     return { accepted: false, reason: "Independent verification rejected the adviser result because source evidence was missing or not HTTPS." };
   }
-  const answer = result.answer.toLowerCase();
-  const limitationText = result.limitations.join(" ").toLowerCase();
-  const hasEvidenceLanguage = /claim|evidence|test|source|ci|verification|assumption/.test(answer);
-  const hasUncertainty = /limit|uncertain|cannot|not verified|assumption|risk/.test(limitationText);
-  if (!hasEvidenceLanguage || !hasUncertainty) return { accepted: false, reason: `Independent verification rejected round ${input.round}: the bounded answer did not expose structured evidence language and explicit uncertainty.` };
-  return { accepted: true, reason: "Independent verifier checked immutable provenance, bounded HTTPS source locators, explicit limitations, and evidence/uncertainty disclosures." };
+  const evidenceKinds = new Set(result.evidence.map(item => item.kind));
+  if (!evidenceKinds.has("claim") || (!evidenceKinds.has("test") && !evidenceKinds.has("ci")) || !evidenceKinds.has("source")) {
+    return { accepted: false, reason: `Independent verification rejected round ${input.round}: structured claim, source, and test/CI evidence are all required.` };
+  }
+  if (!result.disagreements.length) return { accepted: false, reason: "Independent verification rejected the adviser result because the provider did not state disagreements or that none were found." };
+  return { accepted: true, reason: "Independent verifier checked immutable provenance, structured claims, explicit disagreements, bounded HTTPS sources, and test/CI evidence with limitations." };
 }
 
 function formatOutcome(record: ConsultationRecord) {
   const last = record.rounds[record.rounds.length - 1];
   if (record.status === "accepted" && last?.result) {
     const sources = last.result.sources.length ? ` Sources: ${last.result.sources.map(source => `${source.title} (${source.locator})`).join("; ")}` : " Sources: none supplied.";
-    return `Consultation ${record.contract.consultationId} was independently verified and accepted.\n\n${last.result.answer}\n\nLimitations: ${last.result.limitations.join("; ")}.${sources}\nEvidence digest: ${last.result.evidenceDigest}`.slice(0, 3900);
+    return `Consultation ${record.contract.consultationId} was independently verified and accepted.\n\n${last.result.answer}\n\nClaims: ${last.result.claims.join("; ")}\nDisagreements: ${last.result.disagreements.join("; ")}\nLimitations: ${last.result.limitations.join("; ")}.${sources}\nEvidence: ${last.result.evidence.map(item => `${item.kind}: ${item.summary}${item.locator ? ` (${item.locator})` : ""}`).join("; ")}\nEvidence digest: ${last.result.evidenceDigest}`.slice(0, 3900);
   }
   return `Consultation ${record.contract.consultationId} was not accepted (${record.status}). ${record.stopReason ?? "No verified adviser result was available."} No execution, approval, promotion, or automatic retry was performed.`.slice(0, 3900);
 }
@@ -98,7 +98,7 @@ export async function startGovernedExternalConsultation(input: {
       if (decision !== "accepted") return;
       await addMemory(input.ownerId, {
         scope: "evolving", category: "experience", memoryType: "project", kind: "external_consultation_evidence",
-        content: `Consultation ${memoryContract.consultationId} round ${round}: ${result.answer}\nLimitations: ${result.limitations.join("; ")}\nSources: ${result.sources.map(source => `${source.title} ${source.locator}`).join("; ")}\nEvidence digest: ${result.evidenceDigest}`,
+        content: `Consultation ${memoryContract.consultationId} round ${round}: ${result.answer}\nClaims: ${result.claims.join("; ")}\nDisagreements: ${result.disagreements.join("; ")}\nLimitations: ${result.limitations.join("; ")}\nEvidence: ${result.evidence.map(item => `${item.kind}: ${item.summary}`).join("; ")}\nSources: ${result.sources.map(source => `${source.title} ${source.locator}`).join("; ")}\nEvidence digest: ${result.evidenceDigest}`,
         tags: ["external-consultation", "adviser", "independently-verified"], sourceRef: `consultation:${memoryContract.consultationId}`, derivedFrom: result.evidenceDigest, createdBy: "system_process", status: "active",
       });
     },

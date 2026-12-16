@@ -14,10 +14,11 @@ describe("governed external consultation provider", () => {
       expect((init?.headers as Record<string, string>).authorization).toBe("Bearer synthetic-token");
       const body = JSON.parse(String(init?.body));
       expect(body.goalDigest).toBe(contract().goalDigest);
-      return new Response(JSON.stringify({ answer: "Use a staged migration.", limitations: ["Synthetic provider."], sources: [{ title: "Design note", locator: "https://consultant.example/note", retrievedAt: "2026-12-16T00:00:00Z" }] }), { status: 200 });
+      return new Response(JSON.stringify({ answer: "Use a staged migration.", claims: ["A staged migration limits rollback scope."], disagreements: ["The provider did not validate production latency."], evidence: [{ kind: "claim", summary: "Claim derived from the migration design." }, { kind: "test", summary: "Synthetic migration test passed.", locator: "https://ci.example/run/1" }, { kind: "source", summary: "Design note supports the claim.", locator: "https://consultant.example/note" }], limitations: ["Synthetic provider."], sources: [{ title: "Design note", locator: "https://consultant.example/note", retrievedAt: "2026-12-16T00:00:00Z" }] }), { status: 200 });
     });
     const result = await consultGovernedExternalProvider({ contract: contract(), consultantId: "approved-provider", endpoint: "https://consultant.example/v1/consult", allowedOrigins: ["https://consultant.example"], bearerToken: "synthetic-token", fetchImpl });
-    expect(result).toMatchObject({ consultantId: "approved-provider", externalSideEffects: false, answer: "Use a staged migration." });
+    expect(result).toMatchObject({ consultantId: "approved-provider", externalSideEffects: false, answer: "Use a staged migration.", claims: ["A staged migration limits rollback scope."], disagreements: ["The provider did not validate production latency."] });
+    expect(result.evidence.map(item => item.kind)).toEqual(["claim", "test", "source"]);
     expect(result.evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
   });
 

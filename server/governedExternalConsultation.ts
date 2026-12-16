@@ -5,6 +5,9 @@ export type ConsultantResult = {
   goalDigest: string;
   answer: string;
   limitations: string[];
+  claims: string[];
+  disagreements: string[];
+  evidence: Array<{ kind: "test" | "source" | "ci" | "claim"; summary: string; locator?: string }>;
   sources: Array<{ title: string; locator: string; retrievedAt: string }>;
   externalSideEffects: false;
   evidenceDigest: string;
@@ -55,7 +58,7 @@ export function consultationContractDigest(contract: ConsultationContract) {
   });
 }
 
-export function consultantEvidenceDigest(contract: ConsultationContract, result: Pick<ConsultantResult, "consultantId" | "goalDigest" | "answer" | "limitations" | "sources" | "externalSideEffects">) {
+export function consultantEvidenceDigest(contract: ConsultationContract, result: Pick<ConsultantResult, "consultantId" | "goalDigest" | "answer" | "limitations" | "claims" | "disagreements" | "evidence" | "sources" | "externalSideEffects">) {
   return digest({
     consultationId: contract.consultationId,
     ownerScope: contract.ownerScope,
@@ -64,6 +67,9 @@ export function consultantEvidenceDigest(contract: ConsultationContract, result:
     goalDigest: result.goalDigest,
     answer: result.answer,
     limitations: [...result.limitations],
+    claims: [...result.claims],
+    disagreements: [...result.disagreements],
+    evidence: result.evidence.map(item => ({ ...item })),
     sources: result.sources.map(source => ({ ...source })),
     permissions: [...contract.permissions],
     externalSideEffects: result.externalSideEffects,
@@ -124,6 +130,9 @@ export function validateConsultantResult(contract: ConsultationContract, input: 
   goalDigest: string;
   answer: string;
   limitations: string[];
+  claims?: string[];
+  disagreements?: string[];
+  evidence?: Array<{ kind: "test" | "source" | "ci" | "claim"; summary: string; locator?: string }>;
   sources?: Array<{ title: string; locator: string; retrievedAt: string }>;
 }): ConsultantResult {
   if (contract.ownerScope !== input.ownerScope || contract.parentTaskId !== input.parentTaskId) throw new Error("Consultation binding mismatch.");
@@ -132,10 +141,13 @@ export function validateConsultantResult(contract: ConsultationContract, input: 
   const answer = input.answer.trim().slice(0, 8000);
   if (!answer) throw new Error("Consultant returned no bounded answer.");
   const limitations = Array.from(new Set(input.limitations.map(value => value.trim()).filter(Boolean))).slice(0, 12);
+  const claims = Array.from(new Set((input.claims ?? []).map(value => value.trim()).filter(Boolean))).slice(0, 20);
+  const disagreements = Array.from(new Set((input.disagreements ?? []).map(value => value.trim()).filter(Boolean))).slice(0, 20);
+  const evidence = (input.evidence ?? []).slice(0, 30).map(item => ({ kind: item.kind, summary: item.summary.trim().slice(0, 500), ...(item.locator ? { locator: item.locator.trim().slice(0, 500) } : {}) }));
   const sources = (input.sources ?? []).slice(0, 20).map(source => ({
     title: source.title.trim().slice(0, 240), locator: source.locator.trim().slice(0, 500), retrievedAt: source.retrievedAt.trim().slice(0, 80),
   }));
-  const resultWithoutDigest = { consultantId: input.consultantId, goalDigest: contract.goalDigest, answer, limitations, sources, externalSideEffects: false as const };
+  const resultWithoutDigest = { consultantId: input.consultantId, goalDigest: contract.goalDigest, answer, limitations, claims, disagreements, evidence, sources, externalSideEffects: false as const };
   const evidenceDigest = consultantEvidenceDigest(contract, resultWithoutDigest);
-  return { consultantId: input.consultantId, goalDigest: contract.goalDigest, answer, limitations, sources, externalSideEffects: false, evidenceDigest };
+  return { consultantId: input.consultantId, goalDigest: contract.goalDigest, answer, limitations, claims, disagreements, evidence, sources, externalSideEffects: false, evidenceDigest };
 }
