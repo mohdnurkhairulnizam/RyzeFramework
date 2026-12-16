@@ -52,3 +52,14 @@ jobs:
             Get-Content "$d\out.txt" -ErrorAction SilentlyContinue
             Get-Content "$d\err.txt" -ErrorAction SilentlyContinue
           }
+      - name: Run node inside AppContainer (inherit env)
+        shell: pwsh
+        run: |
+          $node = (Get-Command node).Source; "NODE: $node"; Get-ChildItem (Split-Path $node) | Select-Object Name | Format-Table -HideTableHeaders | Out-String
+          $d = Join-Path $env:RUNNER_TEMP 'rn'; New-Item -ItemType Directory -Force $d | Out-Null
+          $req = @{ command = $node; args = @('-e',"console.log('node-ok', process.env.LOCALAPPDATA)"); cwd = $d; env = $null; readOnlyPaths = @((Split-Path $node)); writablePaths = @($d); timeoutMs = 20000; stdoutFile = "$d\out.txt"; stderrFile = "$d\err.txt"; appContainerName = 'ryze.sandbox.research.v1' }
+          $req | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 "$d\req.json"
+          $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/sandbox/ryze-sandbox-launcher.ps1 -RequestFile "$d\req.json" 2>&1 | Out-String
+          "NODE EXIT: $LASTEXITCODE OUTPUT: $output"
+          Get-Content "$d\out.txt" -ErrorAction SilentlyContinue
+          Get-Content "$d\err.txt" -ErrorAction SilentlyContinue
