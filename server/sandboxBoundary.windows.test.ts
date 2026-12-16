@@ -27,7 +27,11 @@ describe.skipIf(process.platform !== "win32")("Windows AppContainer + Job Object
     if (!provider) return;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-win-sandbox-run-"));
     try {
-      const result = await provider.run({ command: process.execPath, args: ["-e", "console.log('inside');require('node:fs').writeFileSync(process.env.TEMP+'/out.txt','ok')"], cwd: dir, env: { TEMP: dir, TMP: dir }, readOnlyPaths: [path.dirname(process.execPath)], writablePaths: [dir], timeoutMs: 60_000 });
+      // Node.js cannot start inside an AppContainer (V8 aborts), so the granted command is PowerShell.
+    const script = path.join(dir, "granted.ps1");
+    fs.writeFileSync(script, `Write-Output "inside"\n[System.IO.File]::WriteAllText("${path.join(dir, "out.txt").replaceAll("\\", "\\\\")}", "ok")\n`);
+    const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const result = await provider.run({ command: powershell, args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], cwd: dir, env: {}, readOnlyPaths: [], writablePaths: [dir], timeoutMs: 60_000 });
       expect(result.status, result.stderr).toBe("succeeded");
       expect(result.stdout).toContain("inside");
       expect(fs.readFileSync(path.join(dir, "out.txt"), "utf8")).toBe("ok");
