@@ -6,6 +6,7 @@ import { ENV } from "./_core/env";
 import { executeOpenCodeToolRequest } from "./openCodeToolIntegration";
 import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
 import { approvalInputDigest } from "./approvalRequests";
+import { getOpenCodeTaskContext } from "./openCodeTaskContext";
 import { bindResearchSession, createResearchToolRegistry, findActiveResearchRunByToken, researchBroker, reserveResearchToolCall } from "./governedResearchRuns";
 
 const requestSchema = z.object({
@@ -91,10 +92,19 @@ export function registerOpenCodeToolBridge(app: Express): void {
       }
       const inputDigest = approvalInputDigest(parsed.data.input);
       const approved = await consumeApprovedApprovalRequest({ userId: owner.id, sessionId: parsed.data.sessionId, toolName: parsed.data.toolName, inputDigest });
+      const taskContext = getOpenCodeTaskContext(parsed.data.sessionId);
+      if (taskContext && taskContext.ownerId !== owner.id) {
+        res.status(403).json({ error: "OpenCode task context is not bound to the authenticated owner." });
+        return;
+      }
+      const origin = taskContext?.telegramOrigin
+        ? { kind: "telegram" as const, ownerId: owner.id, ...taskContext.telegramOrigin }
+        : { kind: "dashboard" as const, ownerId: owner.id, senderId: "opencode" };
       const result = await executeOpenCodeToolRequest(createOpenCodeLiveToolRegistry(), {
         ...parsed.data,
         ownerId: owner.id,
-        origin: { kind: "dashboard", ownerId: owner.id, senderId: "opencode" },
+        origin,
+        taskId: taskContext?.taskId,
         ownerConfirmed: Boolean(approved),
         maximumRisk: "L2_CONTROLLED_EXECUTION",
       }, "enabled");
