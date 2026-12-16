@@ -5,6 +5,7 @@ import path from "node:path";
 import net from "node:net";
 import http from "node:http";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 
 /**
@@ -145,6 +146,17 @@ function httpGet() {
 })().catch(() => { process.stdout.write("RYZE_PROBE_JSON:" + JSON.stringify({ error: true }) + "\n"); process.exit(1); });
 `;
 
+function windowsProbeInterpreter() {
+  const root = process.env.SystemRoot ?? "C:\\Windows";
+  return path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+}
+
+function windowsSandboxProbeSource() {
+  return fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "sandbox", "windows-sandbox-probe.ps1"), "utf8");
+}
+let windowsProbeCache: string | null = null;
+function windowsSandboxProbe() { return windowsProbeCache ??= windowsSandboxProbeSource(); }
+
 type ProbeOutput = {
   tcp?: string; http?: string; dns?: string; writeOutside?: string; readProtected?: string;
   readGranted?: string; writeWritable?: string; descendantTcp?: string; descendantWrite?: string;
@@ -212,11 +224,14 @@ export async function probeSandboxProvider(provider: VerifiedSandboxProvider): P
     await listenOnce(server, "127.0.0.1");
     await listenOnce(tcpServer, "127.0.0.1");
     const port = (server.address() as net.AddressInfo).port;
-    const probeScript = path.join(fixtureRoot, "probe.cjs");
-    fs.writeFileSync(probeScript, SANDBOX_PROBE_SOURCE, { mode: 0o644 });
+    // Windows AppContainers cannot start Node.js (V8 aborts during InitializeOncePerProcess on the
+    // hosted windows-2022 runner), so the Windows probe runs the equivalent PowerShell fixture.
+    const windows = process.platform === "win32";
+    const probeScript = windows ? path.join(writableRoot, "windows-sandbox-probe.ps1") : path.join(fixtureRoot, "probe.cjs");
+    fs.writeFileSync(probeScript, windows ? windowsSandboxProbe() : SANDBOX_PROBE_SOURCE, { mode: 0o644 });
     const result = await provider.run({
-      command: process.execPath,
-      args: ["-e", SANDBOX_PROBE_SOURCE],
+      command: windows ? windowsProbeInterpreter() : process.execPath,
+      args: windows ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", probeScript] : ["-e", SANDBOX_PROBE_SOURCE],
       cwd: writableRoot,
       env: {
         RYZE_PROBE_PORT: String(port),
@@ -226,7 +241,7 @@ export async function probeSandboxProvider(provider: VerifiedSandboxProvider): P
         RYZE_PROBE_WRITABLE: path.join(writableRoot, "written.txt"),
       },
       // The probe interpreter itself (Node.js on Windows) must be readable inside the container.
-      readOnlyPaths: Array.from(new Set([readonlyRoot, path.dirname(process.execPath)])),
+      readOnlyPaths: windows ? [readonlyRoot] : Array.from(new Set([readonlyRoot, path.dirname(process.execPath)])),
       writablePaths: [writableRoot],
       timeoutMs: PROBE_TIMEOUT_MS,
     });
