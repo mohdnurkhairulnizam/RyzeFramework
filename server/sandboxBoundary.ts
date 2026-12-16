@@ -50,6 +50,8 @@ export type SandboxProbeEvidence = {
   exitCode: number | null;
   checks: SandboxProbeCheck[];
   passed: boolean;
+  /** Truncated probe diagnostics (no secrets); used to explain blocked boundaries. */
+  diagnostics?: string;
 };
 
 export type SandboxBoundary = {
@@ -248,6 +250,7 @@ export async function probeSandboxProvider(provider: VerifiedSandboxProvider): P
       exitCode: result.exitCode,
       checks,
       passed: passed && networkDenied && descendantWriteDenied,
+      diagnostics: `status=${result.status}; exit=${result.exitCode ?? "none"}; stdout=${result.stdout.slice(0, 300)}; stderr=${result.stderr.slice(0, 400)}`,
     };
   } finally {
     await new Promise(resolve => server.close(resolve));
@@ -303,7 +306,7 @@ export function boundaryFromEvidence(evidence: SandboxProbeEvidence): SandboxBou
     return { status: "enforced", provider: evidence.provider, mechanism: evidence.mechanism, providerEgress: "broker-required", childProcessCoverage: "verified", filesystemIsolation: "verified", evidence };
   }
   const failed = evidence.checks.filter(check => !check.passed).map(check => `${check.id}=${check.observed}`);
-  return { status: "blocked", provider: evidence.provider, mechanism: evidence.mechanism, providerEgress: "broker-required", childProcessCoverage: "not-verified", filesystemIsolation: "not-verified", evidence, reason: `Sandbox probe did not demonstrate isolation: ${failed.join(", ") || "probe output missing"}.` };
+  return { status: "blocked", provider: evidence.provider, mechanism: evidence.mechanism, providerEgress: "broker-required", childProcessCoverage: "not-verified", filesystemIsolation: "not-verified", evidence, reason: `Sandbox probe did not demonstrate isolation: ${failed.join(", ") || "probe output missing"}${evidence.diagnostics ? `. Diagnostics: ${evidence.diagnostics}` : ""}.` };
 }
 
 /** Returns the verified provider or null. Callers must fail closed on null. */
