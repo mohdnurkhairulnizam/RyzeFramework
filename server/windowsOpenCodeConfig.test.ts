@@ -133,6 +133,11 @@ describe("managed Windows OpenCode configuration", () => {
           ?.description
       ).toContain("fixed local POST /browse endpoint");
       expect(config.permissions).toContainEqual({
+        action: "ryze_create_text_file",
+        resource: "*",
+        effect: "allow",
+      });
+      expect(config.permissions).toContainEqual({
         action: "ryze_browser_bridge_browse",
         resource: "*",
         effect: "allow",
