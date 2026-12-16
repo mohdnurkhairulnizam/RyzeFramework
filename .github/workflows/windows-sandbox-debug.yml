@@ -35,9 +35,10 @@ jobs:
       - name: Run launcher with env variants
         shell: pwsh
         run: |
-          foreach ($variant in @('inherit','systemroot-only','full')) {
+          foreach ($variant in @('inherit','systemroot-only','full','profile-vars')) {
             $d = Join-Path $env:RUNNER_TEMP "rv-$variant"; New-Item -ItemType Directory -Force $d | Out-Null
             $envh = @{}
+            if ($variant -eq 'profile-vars') { $envh = @{ SystemRoot = $env:SystemRoot; SystemDrive = $env:SystemDrive; PATH = "$env:SystemRoot\system32;$env:SystemRoot"; TEMP = $d; TMP = $d; USERPROFILE = $d; LOCALAPPDATA = $d; APPDATA = $d; HOMEDRIVE = $env:HOMEDRIVE; HOMEPATH = $env:HOMEPATH; ProgramData = $env:ProgramData; ALLUSERSPROFILE = $env:ALLUSERSPROFILE; PUBLIC = $env:PUBLIC; ComSpec = $env:ComSpec } }
             if ($variant -eq 'full') { $envh = @{ SystemRoot = $env:SystemRoot; PATH = "$env:SystemRoot\system32;$env:SystemRoot"; TEMP = $d; TMP = $d } }
             if ($variant -eq 'inherit') { $envh = $null }
             if ($variant -eq 'systemroot-only') { $envh = @{ SystemRoot = $env:SystemRoot } }
