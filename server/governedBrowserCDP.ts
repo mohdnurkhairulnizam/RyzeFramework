@@ -11,7 +11,7 @@ export type BrowserCDPEvent = { method: string; params: Record<string, unknown>;
 type PendingCall = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
 export const BROWSER_CDP_MAX_FRAME_BYTES = 8 * 1024 * 1024;
 /** Node 22's global WebSocket is the production transport; tests inject a fake endpoint. */
-export function defaultBrowserWebSocketFactory(url: string): BrowserWebSocket { return new WebSocket(url) as unknown as BrowserWebSocket; }
+export function defaultBrowserWebSocketFactory(url: string): BrowserWebSocket { return new WebSocket(url, { maxPayload: BROWSER_CDP_MAX_FRAME_BYTES + 1024 } as any) as unknown as BrowserWebSocket; }
 export class GovernedCDPClient {
   private readonly pending = new Map<number, PendingCall>();
   private readonly listeners = new Map<string, Set<(event: BrowserCDPEvent) => void>>();
@@ -65,12 +65,12 @@ export class GovernedCDPClient {
     this.listeners.clear();
   }
   send<T = any>(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<T> {
-    if (this.closed || !this.socket) return Promise.reject(new Error("CDP client is not connected."));
-    if (!/^[A-Za-z]+\.[A-Za-z]+$/.test(method) || method.length > 100) return Promise.reject(new Error("Invalid CDP method."));
+    if (this.closed || !this.socket) throw new Error("CDP client is not connected.");
+    if (!/^[A-Za-z]+\.[A-Za-z]+$/.test(method) || method.length > 100) throw new Error("Invalid CDP method.");
     const bytes = canonicalSize(params);
-    if (!Number.isFinite(bytes) || bytes > 6 * 1024 * 1024) return Promise.reject(new Error("CDP parameters exceed bounds."));
+    if (!Number.isFinite(bytes) || bytes > 6 * 1024 * 1024) throw new Error("CDP parameters exceed bounds.");
     const id = ++this.sequence;
-    if (id > 1_000_000) return Promise.reject(new Error("CDP call budget exhausted."));
+    if (id > 1_000_000) throw new Error("CDP call budget exhausted.");
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("CDP method timed out.")); }, this.callTimeoutMs);
       this.pending.set(id, { resolve, reject, timer });

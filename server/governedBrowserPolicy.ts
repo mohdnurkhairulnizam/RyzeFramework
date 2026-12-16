@@ -20,7 +20,7 @@ export function isPublicBrowserAddress(address: string): boolean {
   if (!family) return false;
   if (family === 4) {
     const parts = address.split(".").map(Number);
-    return !(parts[0] === 0 || parts[0] === 10 || parts[0] === 127 || (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) || (parts[0] === 169 && parts[1] === 254) || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) || (parts[0] === 192 && parts[1] === 0 && [0, 2, 168].includes(parts[2])) || (parts[0] === 192 && parts[1] === 88 && parts[2] === 99) || (parts[0] === 198 && [18, 19, 51].includes(parts[1])) || (parts[0] === 203 && parts[1] === 0 && parts[2] === 113) || parts[0] >= 224);
+    return !(parts[0] === 0 || parts[0] === 10 || parts[0] === 127 || (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) || (parts[0] === 169 && parts[1] === 254) || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) || (parts[0] === 192 && parts[1] === 168) || (parts[0] === 192 && parts[1] === 0 && [0, 2].includes(parts[2])) || (parts[0] === 192 && parts[1] === 88 && parts[2] === 99) || (parts[0] === 198 && [18, 19, 51].includes(parts[1])) || (parts[0] === 203 && parts[1] === 0 && parts[2] === 113) || parts[0] >= 224);
   }
   const normalized = address.toLowerCase().replace(/^\[|\]$/g, "");
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(normalized)?.[1];
@@ -44,7 +44,7 @@ export function parseBrowserAllowedOrigins(value: string | undefined): string[] 
 export function isBrowserLoopbackHost(hostname: string): boolean { return ["127.0.0.1", "::1", "[::1]", "localhost"].includes(hostname.toLowerCase()); }
 export type BrowserUrlPolicy = { allowLoopbackForTests?: boolean; allowedOrigins?: readonly string[] };
 export function validateBrowserUrl(raw: string, policy: BrowserUrlPolicy = {}): URL {
-  if (typeof raw !== "string" || !raw.trim() || raw.length > 2048) throw new Error("Browser URL is empty or too long.");
+  if (typeof raw !== "string" || !raw.trim() || raw !== raw.trim() || /[\r\n\0]/.test(raw) || raw.length > 2048) throw new Error("Browser URL is empty or too long.");
   let url: URL;
   try { url = new URL(raw.trim()); } catch { throw new Error("Browser URL is invalid."); }
   if (url.username || url.password) throw new Error("Browser URLs must not contain credentials.");

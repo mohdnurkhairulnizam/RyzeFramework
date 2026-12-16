@@ -15,22 +15,22 @@ export function createBrowserProfileLayout(ownerId: number, taskId: string, envi
   const profileDir = assertBrowserSafePath(path.join(rootDir, `owner-${ownerId}`, `task-${taskId}`),rootDir);
   return { rootDir, profileDir, downloadDir: assertBrowserSafePath(path.join(profileDir, "downloads"),profileDir) };
 }
-async function executableAt(candidate: string | undefined): Promise<string | null> {
-  if (!candidate || !path.isAbsolute(candidate)) return null;
-  try { await access(candidate,constants.X_OK); return path.resolve(candidate); } catch { return null; }
+async function executableAt(candidate: string | undefined, options: { platform?: NodeJS.Platform } = {}): Promise<string | null> {
+  if (!candidate || !(options.platform===undefined || options.platform===process.platform ? path.isAbsolute(candidate) : path.win32.isAbsolute(candidate))) return null;
+  try { await access(candidate,constants.X_OK); return options.platform===undefined || options.platform===process.platform ? path.resolve(candidate) : path.win32.normalize(candidate); } catch { return null; }
 }
 export function browserExecutableCandidates(options: { platform?: NodeJS.Platform; environment?: NodeJS.ProcessEnv; pathValue?: string } = {}): string[] {
   const platform = options.platform ?? process.platform; const environment = options.environment ?? process.env;
-  if (environment.RYZE_BROWSER_BINARY) return [path.resolve(environment.RYZE_BROWSER_BINARY)];
+  if (environment.RYZE_BROWSER_BINARY) return [platform==="win32"?path.win32.normalize(environment.RYZE_BROWSER_BINARY):path.resolve(environment.RYZE_BROWSER_BINARY)];
   if (platform === "win32") {
     const roots = [environment.ProgramFiles,environment["ProgramFiles(x86)"],environment.LOCALAPPDATA].filter((value): value is string => Boolean(value));
-    return [...roots.map(root => path.join(root,"Microsoft","Edge","Application","msedge.exe")),...roots.map(root => path.join(root,"Google","Chrome","Application","chrome.exe"))].slice(0,8);
+    return [...roots.map(root => path.win32.join(root,"Microsoft","Edge","Application","msedge.exe")),...roots.map(root => path.win32.join(root,"Google","Chrome","Application","chrome.exe"))].slice(0,8);
   }
   const pathValue = options.pathValue ?? environment.PATH ?? "";
   return pathValue.split(path.delimiter).filter(item => path.isAbsolute(item)).flatMap(directory => ["chromium","chromium-browser","google-chrome"].map(name => path.join(directory,name))).slice(0,64);
 }
 export async function discoverBrowserBinary(options: { platform?: NodeJS.Platform; environment?: NodeJS.ProcessEnv; pathValue?: string } = {}): Promise<string | null> {
-  for (const candidate of browserExecutableCandidates(options)) { const found = await executableAt(candidate); if (found) return found; }
+  for (const candidate of browserExecutableCandidates(options)) { const found = await executableAt(candidate,{platform:options.platform}); if (found) return found; }
   return null;
 }
 export async function prepareBrowserProfile(layout: BrowserProfileLayout) {

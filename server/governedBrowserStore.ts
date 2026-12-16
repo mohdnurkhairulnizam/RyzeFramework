@@ -29,6 +29,7 @@ function sanitizeSummary(summary: Record<string, unknown>): Record<string, unkno
 }
 /** Additive, idempotent bootstrap; no Drizzle or shared migration files are touched. */
 export function ensureBrowserSchema(sqlite: Database.Database) {
+  sqlite.pragma("recursive_triggers = ON");
   sqlite.exec(`CREATE TABLE IF NOT EXISTS ryze_browser_sessions (
     sessionId TEXT PRIMARY KEY NOT NULL, ownerId INTEGER NOT NULL, taskId TEXT NOT NULL,
     chatId TEXT NOT NULL, senderId TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('CREATED','RUNNING','CLOSED','INTERRUPTED','FAILED')),
