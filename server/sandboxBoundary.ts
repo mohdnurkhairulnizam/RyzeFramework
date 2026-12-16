@@ -223,7 +223,8 @@ export async function probeSandboxProvider(provider: VerifiedSandboxProvider): P
         RYZE_PROBE_GRANTED: grantedFile,
         RYZE_PROBE_WRITABLE: path.join(writableRoot, "written.txt"),
       },
-      readOnlyPaths: [readonlyRoot],
+      // The probe interpreter itself (Node.js on Windows) must be readable inside the container.
+      readOnlyPaths: Array.from(new Set([readonlyRoot, path.dirname(process.execPath)])),
       writablePaths: [writableRoot],
       timeoutMs: PROBE_TIMEOUT_MS,
     });
