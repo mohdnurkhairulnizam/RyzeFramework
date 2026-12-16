@@ -72,6 +72,19 @@ const writeMemoryResult = z.object({
 const listFilesResult = z.object({ files: z.array(z.object({ id: z.string(), originalName: z.string().max(120), mimeType: z.string().max(120), byteSize: z.number().int().nonnegative(), source: z.string().max(32) })).max(50) }).strict();
 const generateNoteInput = z.object({ prompt: z.string().trim().min(2).max(2000) }).strict();
 const generateNoteResult = z.object({ fileId: z.string().regex(/^file_[A-Za-z0-9_-]{14}$/), originalName: z.string().regex(/^ryze-note-[A-Za-z0-9_-]{1,80}\.md$/), byteSize: z.number().int().positive().max(5 * 1024 * 1024) }).strict();
+const createTextFileInput = z.object({
+  directoryName: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/).optional(),
+  fileName: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(?:txt|md|csv|json)$/i),
+  content: z.string().min(1).max(64 * 1024),
+}).strict();
+const createTextFileResult = z.object({
+  localPath: z.string().max(4096),
+  fileId: z.string().regex(/^file_[A-Za-z0-9_-]{14}$/),
+  originalName: z.string().max(120),
+  byteSize: z.number().int().positive().max(64 * 1024),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  verified: z.literal(true),
+}).strict();
 const publicApiCatalogInput = z.object({ query: z.string().trim().max(160).default(""), category: z.string().trim().max(100).optional(), auth: z.string().trim().max(80).optional(), https: z.enum(["Yes", "No", "Unknown"]).optional(), cors: z.enum(["Yes", "No", "Unknown"]).optional() }).strict();
 const publicApiCatalogResult = z.object({ entries: z.array(z.object({ name: z.string().max(160), description: z.string().max(500), auth: z.string().max(80), https: z.enum(["Yes", "No", "Unknown"]), cors: z.enum(["Yes", "No", "Unknown"]), documentationUrl: z.string().url(), category: z.string().max(100), status: z.literal("catalog-only") })).max(100), note: z.string().max(300) }).strict();
 const weatherResult = z.object({
