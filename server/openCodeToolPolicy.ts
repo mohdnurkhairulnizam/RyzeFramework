@@ -34,7 +34,10 @@ export type OpenCodeToolCallContext = {
     ownerId: number;
     chatId?: string;
     senderId?: string;
+    messageId?: string;
   };
+  /** Current owner task bound by the Ryze prompt runtime; never supplied by the model. */
+  taskId?: string;
   requestedBy: "model" | "owner" | "system";
   ownerConfirmed: boolean;
   runtime: "disabled" | "synthetic" | "enabled";
