@@ -1,0 +1,34 @@
+name: Windows sandbox launcher diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/**']
+
+jobs:
+  diagnose:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check .NET Framework compiler availability
+        shell: pwsh
+        run: |
+          Get-ChildItem 'C:\Windows\Microsoft.NET\Framework64' -Directory | Select-Object Name
+          Test-Path 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+      - name: Run launcher directly
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'rl'; New-Item -ItemType Directory -Force $d | Out-Null
+          $req = @{
+            command = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+            args = @('-NoProfile','-NonInteractive','-Command','whoami /user /fo csv /nh; exit 0')
+            cwd = $d; env = @{}; readOnlyPaths = @(); writablePaths = @($d); timeoutMs = 30000
+            stdoutFile = "$d\out.txt"; stderrFile = "$d\err.txt"; appContainerName = 'ryze.sandbox.research.v1'
+          }
+          $req | ConvertTo-Json | Set-Content -Encoding UTF8 "$d\req.json"
+          $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/sandbox/ryze-sandbox-launcher.ps1 -RequestFile "$d\req.json" 2>&1 | Out-String
+          "LAUNCHER EXIT: $LASTEXITCODE"
+          "LAUNCHER OUTPUT: $output"
+          Get-Content "$d\out.txt" -ErrorAction SilentlyContinue
+          Get-Content "$d\err.txt" -ErrorAction SilentlyContinue
+          icacls $d
