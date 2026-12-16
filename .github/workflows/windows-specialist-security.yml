@@ -1,4 +1,4 @@
-name: Windows specialist security acceptance
+name: Windows specialist security acceptance # plug-and-play text file regression validation
 
 on:
   workflow_dispatch:
