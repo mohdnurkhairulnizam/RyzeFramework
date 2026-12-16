@@ -11,6 +11,7 @@ import { BROWSER_BRIDGE_PROVIDER_KEY, isFixedBrowserBridgeProposal } from "./bro
 import { getActiveCatalogAdapterProposal, listCatalogAdapterProposals } from "./catalogAdapterPersistence";
 import { readRuntimeIdentity, type RuntimeIdentity } from "./runtimeIdentity";
 import { inspectResearchNetworkBoundary } from "./governedResearchNetworkBoundary";
+import { configuredExternalConsultationProfile } from "./governedExternalConsultationRuntime";
 
 /**
  * Runtime capability inventory (Stage 3 self-awareness).
@@ -359,8 +360,10 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   entries.push(makeEntry({
     id: "governed.external_consultation", label: "Adviser-only external consultation", category: "governed_execution",
     description: "Runs a bounded, immutable-goal adviser loop with provenance validation, independent acceptance, interruption, and Stage 2 memory recording hooks.",
-    states: ["present_in_source", "installed", "registered", "enabled", "tested", "needs_setup"],
-    detail: "The contract, bounded HTTPS provider seam, and three-round coordinator are implemented and tested. A configured approved provider, durable application store, owner approval policy, and Telegram command are still required before owner-facing consultation is available.",
+    states: ["present_in_source", "installed", "registered", "enabled", "tested", ...(configuredExternalConsultationProfile() ? ["configured" as CapabilityState, "authorized" as CapabilityState] : ["needs_setup" as CapabilityState])],
+    detail: configuredExternalConsultationProfile()
+      ? "Immutable contract, bounded HTTPS provider, durable SQLite record, independent verifier, canonical memory recording, owner-private Telegram start/status/cancel, immediate acknowledgement, same-chat final delivery, and active cancellation are wired. Restart reconciliation interrupts running or uncertain records without replay."
+      : "Contract, bounded HTTPS adapter, durable store, verifier, Telegram controls, and dispatcher are implemented and tested, but the exact HTTPS endpoint, allowed origin, consultant token, and consultant id are not configured; consultation start fails closed.",
   }));
   if (proposals.pendingApproval || proposals.ownerApproved || proposals.awaitingProposal || proposals.failed) {
     const states: CapabilityState[] = ["registered"];

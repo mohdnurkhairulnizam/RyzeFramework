@@ -55,6 +55,7 @@ import { inspectConfiguredApprovedGitSnapshot } from "./governedSourceSnapshot";
 import { requestParentSpecialistCancellation } from "./specialistAssignments";
 import { createSQLiteConsultationStore } from "./governedExternalConsultationStore";
 import { handleConsultationTelegramCommand, isConsultationTelegramCommand } from "./governedExternalConsultationTelegram";
+import { requestConsultationCancellation, startGovernedExternalConsultation } from "./governedExternalConsultationRuntime";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ANALYSIS_BYTES = 64 * 1024;
@@ -730,7 +731,26 @@ export function registerWorkerRoutes(app: Express) {
     if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && isConsultationTelegramCommand(input.data.text)) {
       try {
         const store = await createSQLiteConsultationStore();
-        const response = await handleConsultationTelegramCommand({ userId, ownerScope: `owner:${userId}`, text: input.data.text, store });
+        const response = await handleConsultationTelegramCommand({
+          userId, ownerScope: `owner:${userId}`, text: input.data.text, store,
+          onStart: async command => {
+            const idempotencyKey = `telegram-consult:${input.data.workerId}:${input.data.chatId}:${input.data.messageId}`;
+            const existing = store.getByIdempotencyKey(userId, idempotencyKey);
+            if (existing) return `Consultation ${existing.contract.consultationId} already exists for this Telegram start request (${existing.status}); no duplicate provider request was started.`;
+            const session = await ensureSession(userId);
+            const task = await createTask(userId, session.id, input.data.text, "external_consultation");
+            const started = await startGovernedExternalConsultation({
+              ownerId: userId, ownerScope: `owner:${userId}`, parentTaskId: task.id, goal: command.goal, consultantId: command.consultantId,
+              idempotencyKey,
+              delivery: { workerId: input.data.workerId, chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId },
+              store,
+              queueReply: (delivery, text, taskId, purpose) => queueTextReply(userId, delivery, text, taskId, purpose),
+            });
+            await addTaskLog(userId, task.id, "ryze", "info", `External consultation ${started.consultationId} was persisted and dispatched under the immutable adviser-only contract.`);
+            return `Consultation ${started.consultationId} was accepted and dispatched. I will deliver the independently verified result in this private chat; uncertain provider submissions will not be replayed.`;
+          },
+          onCancel: consultationId => requestConsultationCancellation(consultationId),
+        });
         const queued = await queueTextReply(userId, replyInput, `Ryze: ${response}`, undefined, "consultation-command");
         return void res.status(202).json({ accepted: true, replyQueued: queued, consultation: "handled" });
       } catch (error) {

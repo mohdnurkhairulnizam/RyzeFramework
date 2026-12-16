@@ -19,17 +19,25 @@ export function parseConsultationTelegramCommand(text: string): ConsultationTele
 
 export function isConsultationTelegramCommand(text: string) { return /^\/consult(?:@\w+)?(?:\s|$)/i.test(text.trim()); }
 
-export async function handleConsultationTelegramCommand(input: { userId: number; ownerScope: string; text: string; store: SQLiteConsultationStore }) {
+export async function handleConsultationTelegramCommand(input: {
+  userId: number;
+  ownerScope: string;
+  text: string;
+  store: SQLiteConsultationStore;
+  onStart?: (command: Extract<ConsultationTelegramCommand, { action: "start" }>) => Promise<string>;
+  onCancel?: (consultationId: string) => boolean;
+}) {
   const command = parseConsultationTelegramCommand(input.text);
   if (!command) throw new Error("Use `/consult start <bounded goal> --consultant <approved-id>`, `/consult status <consultation-id>`, or `/consult cancel <consultation-id>`.");
   if (command.action === "start") {
-    // Provider credentials and independent verification must be configured before a durable running record is created.
-    throw new Error("External consultation is not started: no permitted provider and independent verification profile is configured for this Ryze installation.");
+    if (!input.onStart) throw new Error("External consultation is not started: the authenticated durable dispatcher is unavailable.");
+    return input.onStart(command);
   }
   const record = input.store.get(input.userId, command.consultationId);
   if (!record) throw new Error("No consultation with that identifier exists for this owner.");
   if (command.action === "status") return `Consultation ${record.contract.consultationId}: ${record.status}; rounds=${record.rounds.length}; evidence=${record.acceptedEvidenceDigest ?? "none"}; stop=${record.stopReason ?? "none"}.`;
   if (["accepted", "stopped", "failed", "interrupted"].includes(record.status)) return `Consultation ${record.contract.consultationId} is already terminal (${record.status}); no duplicate cancellation was performed.`;
+  input.onCancel?.(record.contract.consultationId);
   await input.store.update({ ...record, status: "interrupted", stopReason: "Owner cancellation received through the authenticated private Telegram chat.", updatedAt: new Date().toISOString() });
   return `Consultation ${record.contract.consultationId} was interrupted. Any uncertain provider request will not be replayed automatically.`;
 }
