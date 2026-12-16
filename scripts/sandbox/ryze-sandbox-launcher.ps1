@@ -150,11 +150,20 @@ public static class RyzeSandboxNative
     [DllImport("kernel32.dll")]
     static extern IntPtr LocalFree(IntPtr memory);
 
+    [DllImport("userenv.dll", SetLastError = false, CharSet = CharSet.Unicode)]
+    static extern int CreateAppContainerProfile(string name, string displayName, string description, IntPtr capabilities, uint capabilityCount, out IntPtr sid);
+
     public static string SidForName(string name)
     {
         IntPtr sid;
-        int hr = DeriveAppContainerSidFromAppContainerName(name, out sid);
-        if (hr < 0) throw new Exception("DeriveAppContainerSidFromAppContainerName failed: 0x" + hr.ToString("X8"));
+        // An AppContainer must have a registered profile; CreateProcess otherwise fails with ERROR_FILE_NOT_FOUND.
+        int create = CreateAppContainerProfile(name, "Ryze " + name, "Ryze governed OS sandbox (no capabilities)", IntPtr.Zero, 0, out sid);
+        if (create == unchecked((int)0x800700B7)) { // HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)
+            int hr = DeriveAppContainerSidFromAppContainerName(name, out sid);
+            if (hr < 0) throw new Exception("DeriveAppContainerSidFromAppContainerName failed: 0x" + hr.ToString("X8"));
+        } else if (create < 0) {
+            throw new Exception("CreateAppContainerProfile failed: 0x" + create.ToString("X8"));
+        }
         IntPtr str;
         if (!ConvertSidToStringSid(sid, out str)) throw new Exception("ConvertSidToStringSid failed: " + Marshal.GetLastWin32Error());
         string result = Marshal.PtrToStringUni(str);
