@@ -1,0 +1,131 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import type { SandboxRunRequest, SandboxRunResult, VerifiedSandboxProvider } from "./sandboxBoundary";
+
+/**
+ * Windows verified sandbox provider: AppContainer security capabilities + a
+ * Job Object with KILL_ON_JOB_CLOSE, implemented by the PowerShell/C# launcher
+ * scripts/sandbox/ryze-sandbox-launcher.ps1. Requires no administrator rights.
+ */
+
+const MECHANISM = "windows-appcontainer-security-capabilities+job-object-kill-on-close";
+const APP_CONTAINER_NAME = "ryze.sandbox.research.v1";
+
+export function windowsSandboxLauncherPath() {
+  return path.resolve(process.cwd(), "scripts", "sandbox", "ryze-sandbox-launcher.ps1");
+}
+
+export function windowsSandboxLauncherDigest() {
+  const launcher = fs.readFileSync(windowsSandboxLauncherPath());
+  return crypto.createHash("sha256").update(MECHANISM).update(APP_CONTAINER_NAME).update(launcher).digest("hex");
+}
+
+function powershell() {
+  return path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+}
+
+function launcherAvailable(): boolean {
+  if (process.platform !== "win32") return false;
+  try {
+    if (!fs.existsSync(powershell()) || !fs.existsSync(windowsSandboxLauncherPath())) return false;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-sandbox-check-"));
+    try {
+      const requestFile = path.join(dir, "request.json");
+      fs.writeFileSync(requestFile, JSON.stringify({
+        command: powershell(), args: ["-NoProfile", "-NonInteractive", "-Command", "exit 0"], cwd: dir,
+        env: {}, readOnlyPaths: [], writablePaths: [dir], timeoutMs: 30_000,
+        stdoutFile: path.join(dir, "out.txt"), stderrFile: path.join(dir, "err.txt"), appContainerName: APP_CONTAINER_NAME,
+      }));
+      const result = spawnSync(powershell(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", windowsSandboxLauncherPath(), "-RequestFile", requestFile], { encoding: "utf8", timeout: 60_000, windowsHide: true });
+      return /"ok":"true"/.test(result.stdout ?? "");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  } catch {
+    return false;
+  }
+}
+
+export function createWindowsSandboxProvider(): VerifiedSandboxProvider | null {
+  if (!launcherAvailable()) return null;
+  return {
+    id: "windows-appcontainer-job",
+    mechanism: MECHANISM,
+    launcherDigest: windowsSandboxLauncherDigest,
+    run: request => runInWindowsSandbox(request),
+  };
+}
+
+type LauncherResult = { ok?: string; exitCode?: string; timedOut?: string; pid?: string; error?: string };
+
+async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxRunResult> {
+  const started = Date.now();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-sandbox-run-"));
+  const stdoutFile = path.join(dir, "stdout.txt");
+  const stderrFile = path.join(dir, "stderr.txt");
+  const requestFile = path.join(dir, "request.json");
+  const maxBytes = Math.min(request.maxOutputBytes ?? 1024 * 1024, 4 * 1024 * 1024);
+  fs.writeFileSync(requestFile, JSON.stringify({
+    command: request.command,
+    args: request.args,
+    cwd: path.resolve(request.cwd),
+    env: request.env,
+    readOnlyPaths: request.readOnlyPaths.map(p => path.resolve(p)),
+    writablePaths: request.writablePaths.map(p => path.resolve(p)),
+    timeoutMs: Math.min(Math.max(1, Math.floor(request.timeoutMs)), 1_800_000),
+    stdoutFile,
+    stderrFile,
+    appContainerName: APP_CONTAINER_NAME,
+    maxProcesses: 64,
+  }), { mode: 0o600 });
+  const read = (file: string) => {
+    try {
+      const bytes = fs.readFileSync(file);
+      const text = bytes.subarray(0, maxBytes).toString("utf8");
+      return bytes.length > maxBytes ? `${text}\n[OUTPUT_LIMIT]` : text;
+    } catch { return ""; }
+  };
+  return await new Promise<SandboxRunResult>(resolve => {
+    let child;
+    try {
+      child = spawn(powershell(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", windowsSandboxLauncherPath(), "-RequestFile", requestFile], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    } catch (error) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      resolve({ status: "launch_failed", exitCode: null, stdout: "", stderr: error instanceof Error ? error.message.slice(0, 200) : "launch failed", durationMs: Date.now() - started, processId: null });
+      return;
+    }
+    let launcherStdout = "";
+    let status: SandboxRunResult["status"] | null = null;
+    let settled = false;
+    const kill = () => { try { child.kill(); } catch { /* exited */ } };
+    // The launcher enforces the timeout itself; this is a safety net. Killing the
+    // launcher closes the job handle, so KILL_ON_JOB_CLOSE terminates every child.
+    const timer = setTimeout(() => { status = "timed_out"; kill(); }, Math.max(request.timeoutMs, 1) + 90_000);
+    const onAbort = () => { status = "cancelled"; kill(); };
+    if (request.signal?.aborted) onAbort(); else request.signal?.addEventListener("abort", onAbort, { once: true });
+    child.stdout?.on("data", (chunk: Buffer) => { if (launcherStdout.length < 64_000) launcherStdout += chunk.toString("utf8"); });
+    child.once("error", () => { if (!settled) { settled = true; clearTimeout(timer); fs.rmSync(dir, { recursive: true, force: true }); resolve({ status: "launch_failed", exitCode: null, stdout: "", stderr: "Sandbox launcher could not start.", durationMs: Date.now() - started, processId: null }); } });
+    child.once("close", code => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      request.signal?.removeEventListener("abort", onAbort);
+      const stdout = read(stdoutFile);
+      const stderr = read(stderrFile);
+      fs.rmSync(dir, { recursive: true, force: true });
+      const match = launcherStdout.match(/RYZE_SANDBOX_RESULT:(\{.*\})/);
+      let launcher: LauncherResult | undefined;
+      try { launcher = match ? JSON.parse(match[1]) as LauncherResult : undefined; } catch { launcher = undefined; }
+      if (!launcher || launcher.ok !== "true") {
+        resolve({ status: status ?? "launch_failed", exitCode: null, stdout, stderr: `${stderr}\n[sandbox] ${launcher?.error ?? `launcher exited ${code}`}`.slice(0, maxBytes), durationMs: Date.now() - started, processId: null });
+        return;
+      }
+      const childExit = Number.parseInt(launcher.exitCode ?? "-1", 10);
+      const finalStatus: SandboxRunResult["status"] = status === "cancelled" ? "cancelled" : launcher.timedOut === "true" ? "timed_out" : childExit === 0 ? "succeeded" : "failed";
+      resolve({ status: finalStatus, exitCode: Number.isFinite(childExit) ? childExit : null, stdout, stderr, durationMs: Date.now() - started, processId: launcher.pid ? Number.parseInt(launcher.pid, 10) : null });
+    });
+  });
+}
