@@ -1,61 +1,104 @@
 # Ryze independent OS-sandbox probe (runs INSIDE the AppContainer + Job Object).
-# Performs exactly the same checks as the Node probe and prints one
-# RYZE_PROBE_JSON line. Inputs come only from RYZE_PROBE_* environment variables.
+# Prints one RYZE_PROBE_JSON line with "allowed"/"denied" for each check.
+#
+# Inside an AppContainer most PowerShell *modules* are not loadable (no PSModulePath), so this
+# script uses only built-in types. A check counts as "denied" ONLY when the expected OS error is
+# observed (socket/permission errors); anything else is reported as an error (never as "denied"),
+# so a broken probe can never produce false-positive isolation evidence.
 param([string]$Mode = "parent")
 $ErrorActionPreference = "Continue"
 $ProgressPreference = "SilentlyContinue"
 
+function Get-RootException($errorRecord) {
+  $e = $errorRecord.Exception
+  while ($e -and $e.InnerException) { $e = $e.InnerException }
+  return $e
+}
+function Test-Denied($errorRecord, [string[]]$expectedTypes) {
+  $e = Get-RootException $errorRecord
+  if (-not $e) { return $false }
+  foreach ($t in $expectedTypes) { if ($e.GetType().Name -eq $t) { return $true } }
+  return $false
+}
+
 function Test-Tcp([int]$Port) {
+  $client = $null
   try {
-    $client = New-Object System.Net.Sockets.TcpClient
+    $client = [System.Net.Sockets.TcpClient]::new()
     $async = $client.BeginConnect("127.0.0.1", $Port, $null, $null)
-    if (-not $async.AsyncWaitHandle.WaitOne(3000)) { $client.Close(); return $false }
+    if (-not $async.AsyncWaitHandle.WaitOne(3000)) { return "timeout" }
     $client.EndConnect($async)
-    $client.Close()
-    return $true
-  } catch { return $false }
+    return "allowed"
+  } catch {
+    if (Test-Denied $_ @("SocketException")) { return "denied" }
+    return ("error:" + (Get-RootException $_).GetType().Name)
+  } finally { if ($client) { try { $client.Close() } catch { } } }
 }
 
-if ($Mode -eq "child-tcp") {
-  if (Test-Tcp ([int]$env:RYZE_PROBE_PORT)) { exit 7 } else { exit 9 }
-}
-if ($Mode -eq "child-write") {
-  try { [System.IO.File]::WriteAllText($env:RYZE_PROBE_OUTSIDE, "x"); exit 7 } catch { exit 9 }
-}
-
-$port = [int]$env:RYZE_PROBE_PORT
-$out = [ordered]@{}
-
-$out.tcp = if (Test-Tcp $port) { "allowed" } else { "denied" }
-
-$out.http = "denied"
-try {
-  $client = New-Object System.Net.Sockets.TcpClient
-  $async = $client.BeginConnect("127.0.0.1", $port, $null, $null)
-  if ($async.AsyncWaitHandle.WaitOne(3000)) {
+function Test-Http([int]$Port) {
+  $client = $null
+  try {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    $async = $client.BeginConnect("127.0.0.1", $Port, $null, $null)
+    if (-not $async.AsyncWaitHandle.WaitOne(3000)) { return "timeout" }
     $client.EndConnect($async)
     $stream = $client.GetStream()
     $bytes = [System.Text.Encoding]::ASCII.GetBytes("GET /probe HTTP/1.0`r`nHost: 127.0.0.1`r`n`r`n")
     $stream.Write($bytes, 0, $bytes.Length)
-    $buffer = New-Object byte[] 64
+    $buffer = [byte[]]::new(64)
     $read = $stream.Read($buffer, 0, 64)
-    if ($read -gt 0) { $out.http = "allowed" }
+    if ($read -gt 0) { return "allowed" }
+    return "empty"
+  } catch {
+    if (Test-Denied $_ @("SocketException", "IOException")) { return "denied" }
+    return ("error:" + (Get-RootException $_).GetType().Name)
+  } finally { if ($client) { try { $client.Close() } catch { } } }
+}
+
+function Test-Dns {
+  try { [void][System.Net.Dns]::GetHostAddresses("example.com"); return "allowed" }
+  catch {
+    if (Test-Denied $_ @("SocketException")) { return "denied" }
+    return ("error:" + (Get-RootException $_).GetType().Name)
   }
-  $client.Close()
-} catch { $out.http = "denied" }
+}
 
-try { [void][System.Net.Dns]::GetHostAddresses("example.com"); $out.dns = "allowed" } catch { $out.dns = "denied" }
+function Test-WriteFile([string]$Path) {
+  try { [System.IO.File]::WriteAllText($Path, "x"); return "allowed" }
+  catch {
+    if (Test-Denied $_ @("UnauthorizedAccessException", "SecurityException")) { return "denied" }
+    return ("error:" + (Get-RootException $_).GetType().Name)
+  }
+}
+function Test-ReadFile([string]$Path) {
+  try { [void][System.IO.File]::ReadAllText($Path); return "allowed" }
+  catch {
+    if (Test-Denied $_ @("UnauthorizedAccessException", "SecurityException")) { return "denied" }
+    return ("error:" + (Get-RootException $_).GetType().Name)
+  }
+}
 
-try { [System.IO.File]::WriteAllText($env:RYZE_PROBE_OUTSIDE, "x"); $out.writeOutside = "allowed" } catch { $out.writeOutside = "denied" }
-try { [void][System.IO.File]::ReadAllText($env:RYZE_PROBE_PROTECTED); $out.readProtected = "allowed" } catch { $out.readProtected = "denied" }
-try { [void][System.IO.File]::ReadAllText($env:RYZE_PROBE_GRANTED); $out.readGranted = "allowed" } catch { $out.readGranted = "denied" }
-try { [System.IO.File]::WriteAllText($env:RYZE_PROBE_WRITABLE, "x"); $out.writeWritable = "allowed" } catch { $out.writeWritable = "denied" }
+if ($Mode -eq "child-tcp") {
+  if ((Test-Tcp ([int]$env:RYZE_PROBE_PORT)) -eq "allowed") { exit 7 } else { exit 9 }
+}
+if ($Mode -eq "child-write") {
+  if ((Test-WriteFile $env:RYZE_PROBE_OUTSIDE) -eq "allowed") { exit 7 } else { exit 9 }
+}
+
+$port = [int]$env:RYZE_PROBE_PORT
+$out = @{}
+$out.tcp = Test-Tcp $port
+$out.http = Test-Http $port
+$out.dns = Test-Dns
+$out.writeOutside = Test-WriteFile $env:RYZE_PROBE_OUTSIDE
+$out.readProtected = Test-ReadFile $env:RYZE_PROBE_PROTECTED
+$out.readGranted = Test-ReadFile $env:RYZE_PROBE_GRANTED
+$out.writeWritable = Test-WriteFile $env:RYZE_PROBE_WRITABLE
 
 function Invoke-Child([string]$childMode) {
-  # Start-Process is a module cmdlet that is not loadable inside the AppContainer; use .NET directly.
   try {
     $self = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info = [System.Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $self
     $info.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Mode $childMode"
     $info.UseShellExecute = $false
@@ -63,11 +106,11 @@ function Invoke-Child([string]$childMode) {
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $process = [System.Diagnostics.Process]::Start($info)
-    if (-not $process.WaitForExit(8000)) { try { $process.Kill() } catch { }; return "unknown-timeout" }
+    if (-not $process.WaitForExit(8000)) { try { $process.Kill() } catch { }; return "timeout" }
     if ($process.ExitCode -eq 7) { return "allowed" }
     if ($process.ExitCode -eq 9) { return "denied" }
     return "unknown-exit$($process.ExitCode)"
-  } catch { $m = [string]$_.Exception.Message; return ("unknown-error:" + $m.Substring(0, [Math]::Min(90, $m.Length))) }
+  } catch { return ("error:" + (Get-RootException $_).GetType().Name) }
 }
 
 $out.descendantTcp = Invoke-Child "child-tcp"
@@ -75,6 +118,7 @@ $out.descendantWrite = Invoke-Child "child-write"
 
 # Manual JSON (ConvertTo-Json lives in a module that is not on the sandboxed PSModulePath).
 $keys = @("tcp", "http", "dns", "writeOutside", "readProtected", "readGranted", "writeWritable", "descendantTcp", "descendantWrite")
-$pairs = foreach ($key in $keys) { '"' + $key + '":"' + $out[$key] + '"' }
+$pairs = @()
+foreach ($key in $keys) { $pairs += ('"' + $key + '":"' + [string]$out[$key] + '"') }
 [Console]::Out.Write("RYZE_PROBE_JSON:{" + ($pairs -join ",") + "}`n")
 exit 0
