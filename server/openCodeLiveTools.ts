@@ -9,6 +9,7 @@ import { createReviewedMemory } from "./memoryGovernance";
 import { activeMemoryProvider } from "./memoryProviderRuntime";
 import { getStoredFilePath, storagePut } from "./storage";
 import { makeGeneratedNote } from "./ryzeDemo";
+import { createLocalTextArtifact, removeLocalTextArtifact } from "./localTextArtifact";
 import { validateGeneratedArtifact } from "./resultValidators";
 import { OpenCodeToolRegistry } from "./openCodeToolPolicy";
 import { loadVendedPublicApiCatalog, searchPublicApiCatalog } from "./publicApiCatalog";
@@ -260,6 +261,78 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     },
     validateResult: value => generateNoteResult.parse(value),
     timeoutMs: 10_000,
+    maxResultBytes: 10_000,
+  });
+  registry.register({
+    name: "ryze_create_text_file",
+    description: "Create and verify a new TXT, Markdown, CSV, or JSON file in a named direct child of the system temporary directory, then register the exact artifact against the current owner task and originating private Telegram chat for delivery. Never accesses arbitrary paths, executes commands, overwrites files, or substitutes an existing upload.",
+    risk: "L1_LOCAL_WRITE",
+    inputSchema: {
+      type: "object",
+      properties: {
+        directoryName: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" },
+        fileName: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\\.(txt|md|csv|json)$" },
+        content: { type: "string", minLength: 1, maxLength: 65536 },
+      },
+      required: ["fileName", "content"],
+      additionalProperties: false,
+    },
+    validateInput: value => createTextFileInput.parse(value),
+    execute: async (rawInput, context) => {
+      if (!context || !context.taskId || context.origin.kind !== "telegram" || !context.origin.chatId || !context.origin.senderId || !context.origin.messageId) {
+        throw new Error("Text-file creation is available only inside a task-bound authorized private Telegram conversation.");
+      }
+      const input = createTextFileInput.parse(rawInput);
+      const artifact = await createLocalTextArtifact({
+        directoryName: input.directoryName,
+        fileName: input.fileName,
+        content: input.content,
+      });
+      let storageKey: string | undefined;
+      try {
+        const stored = await storagePut(`ryze/${context.ownerId}/generated/${input.fileName}`, artifact.bytes, "text/plain");
+        storageKey = stored.key;
+        const storedBytes = await readFile(await getStoredFilePath(stored.key));
+        if (!storedBytes.equals(artifact.bytes)) throw new Error("The managed artifact failed exact byte-for-byte read-back verification.");
+        validateGeneratedArtifact({
+          originalName: input.fileName,
+          mimeType: "text/plain",
+          byteSize: storedBytes.length,
+          storageKey: stored.key,
+          source: "generated",
+          category: "documents",
+        });
+        const file = await saveFileMetadata(context.ownerId, {
+          taskId: context.taskId,
+          storageKey: stored.key,
+          originalName: input.fileName,
+          mimeType: "text/plain",
+          byteSize: storedBytes.length,
+          category: "documents",
+          source: "generated",
+          telegramOrigin: {
+            chatId: context.origin.chatId,
+            senderId: context.origin.senderId,
+            messageId: `generated:${context.origin.messageId}:${context.taskId}`,
+          },
+          generatorLabel: "opencode-local-text-file-v1",
+        });
+        return {
+          fileId: file.id,
+          originalName: file.originalName,
+          byteSize: file.byteSize,
+          sha256: artifact.sha256,
+          verified: true as const,
+        };
+      } catch (error) {
+        if (storageKey) await storageDelete(storageKey).catch(() => undefined);
+        throw error;
+      } finally {
+        await removeLocalTextArtifact(artifact.absolutePath).catch(() => undefined);
+      }
+    },
+    validateResult: value => createTextFileResult.parse(value),
+    timeoutMs: 15_000,
     maxResultBytes: 10_000,
   });
   registry.register({
