@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, like, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, lte, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -964,6 +964,10 @@ export async function getLatestTaskForSession(userId: number, sessionId: string)
   const [task] = await db.select().from(ryzeTasks).where(and(
     eq(ryzeTasks.userId, userId),
     eq(ryzeTasks.sessionId, sessionId),
+    // Owner-correction workflow tasks are control records, not owner requests.
+    // Excluding them prevents a later correction from being attached to the
+    // previous correction proposal instead of the latest substantive task.
+    ne(ryzeTasks.action, "owner_correction"),
   )).orderBy(desc(ryzeTasks.createdAt)).limit(1);
   return task ?? null;
 }
