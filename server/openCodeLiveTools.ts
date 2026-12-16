@@ -9,7 +9,7 @@ import { createReviewedMemory } from "./memoryGovernance";
 import { activeMemoryProvider } from "./memoryProviderRuntime";
 import { getStoredFilePath, storageDelete, storagePut } from "./storage";
 import { makeGeneratedNote } from "./ryzeDemo";
-import { createLocalTextArtifact, removeLocalTextArtifact } from "./localTextArtifact";
+import { createLocalTextArtifact } from "./localTextArtifact";
 import { validateGeneratedArtifact } from "./resultValidators";
 import { OpenCodeToolRegistry } from "./openCodeToolPolicy";
 import { loadVendedPublicApiCatalog, searchPublicApiCatalog } from "./publicApiCatalog";
@@ -324,12 +324,14 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
           byteSize: file.byteSize,
           sha256: artifact.sha256,
           verified: true as const,
+          localPath: artifact.absolutePath,
         };
       } catch (error) {
         if (storageKey) await storageDelete(storageKey).catch(() => undefined);
         throw error;
       } finally {
-        await removeLocalTextArtifact(artifact.absolutePath).catch(() => undefined);
+        // The requested file remains at its verified TEMP path; Ryze also keeps
+        // a managed copy for integrity-checked Telegram delivery.
       }
     },
     validateResult: value => createTextFileResult.parse(value),
