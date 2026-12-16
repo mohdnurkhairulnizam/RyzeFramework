@@ -53,6 +53,8 @@ import { handleGovernedTelegramCommand } from "./governedTelegramRuntime";
 import { runTwoSpecialistOwnerTask } from "./twoSpecialistOwnerTask";
 import { inspectConfiguredApprovedGitSnapshot } from "./governedSourceSnapshot";
 import { requestParentSpecialistCancellation } from "./specialistAssignments";
+import { createSQLiteConsultationStore } from "./governedExternalConsultationStore";
+import { handleConsultationTelegramCommand, isConsultationTelegramCommand } from "./governedExternalConsultationTelegram";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ANALYSIS_BYTES = 64 * 1024;
@@ -725,6 +727,18 @@ export function registerWorkerRoutes(app: Express) {
       return void res.status(202).json({ accepted: false, ignored: true, replySent: false });
     }
     const replyInput = { ...input.data, isGroup, displayName: authorization.kind === "subadmin" ? authorization.displayName : undefined };
+    if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && isConsultationTelegramCommand(input.data.text)) {
+      try {
+        const store = await createSQLiteConsultationStore();
+        const response = await handleConsultationTelegramCommand({ userId, ownerScope: `owner:${userId}`, text: input.data.text, store });
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${response}`, undefined, "consultation-command");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, consultation: "handled" });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "The consultation command was rejected safely.";
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, "consultation-command-rejected");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, consultation: "rejected" });
+      }
+    }
     if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && /^\/specialists(?:@\w+)?\s+/i.test(input.data.text)) {
       try {
         const command = parseTwoSpecialistCommand(input.data.text);

@@ -404,3 +404,9 @@ Sources: [Microsoft AppContainer isolation](https://learn.microsoft.com/en-us/wi
 - Corrected the HTTPS adapter so caller cancellation and timeout cover response-body consumption and bounded body reads are enforced while streaming where a response stream is available.
 - Added SQLite migration `0027_governed_external_consultations`, compatibility bootstrap, `SQLiteConsultationStore`, owner/task binding, duplicate prevention, atomic lifecycle transitions, digest-verified retrieval, and restart reconciliation to `INTERRUPTED` without automatic replay. Durable-store tests cover duplicate execution, tamper rejection, terminal transitions, and restart handling.
 - Focused validation after this correction: 4 files / 11 tests passed, TypeScript passed, and `git diff --check` passed. The store factory is available to application code, but owner-private Telegram commands, provider configuration, and a genuine independent repository/test verifier remain to be integrated; WS7 is not complete.
+
+### WS7 owner-private Telegram control slice — 2026-12-16
+
+- Added strict owner-private `/consult` parsing and worker routing for `start`, `status`, and `cancel`. Group, sub-admin, timer, and unauthenticated paths do not enter this command branch because it is placed after existing sender authorization and private-chat checks.
+- `status` and `cancel` use the durable SQLite consultation record. Cancellation records `INTERRUPTED` and explicitly prevents uncertain provider replay. `start` is fail-closed until an approved provider configuration and independent verifier are present; it does not create a misleading running task or expose credentials.
+- Added parser and authenticated durable status/cancellation tests. Focused validation: 4 files / 10 tests passed and TypeScript passed. WS7 still requires a configured permitted provider, real independent verification, and durable start/resume execution wiring.
