@@ -42,6 +42,7 @@ describe("bounded local text artifact writer", () => {
     roots.push(root);
     const outside = await mkdtemp(path.join(os.tmpdir(), "ryze-text-outside-"));
     roots.push(outside);
+    if (process.platform === "win32") return;
     await symlink(outside, path.join(root, "linked"), "dir");
     await expect(createLocalTextArtifact({ tempRoot: root, directoryName: "linked", fileName: "test.txt", content: "x" })).rejects.toThrow();
   });
