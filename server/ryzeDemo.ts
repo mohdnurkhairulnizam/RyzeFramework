@@ -5,11 +5,14 @@ export type TempTextFileRequest = { directory: string; filename: string; content
 
 /** Parse only the bounded %TEMP% text-file contract; prompt text is never executed. */
 export function parseTempTextFileRequest(prompt: string): TempTextFileRequest | null {
-  const path = prompt.match(/%TEMP%[\\/]([A-Za-z0-9][A-Za-z0-9_-]{0,63})[\\/]([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.txt)\b/i);
+  const combinedPath = prompt.match(/%TEMP%[\\/]([A-Za-z0-9][A-Za-z0-9_-]{0,63})[\\/]([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.txt)\b/i);
+  const directoryPath = prompt.match(/%TEMP%[\\/]([A-Za-z0-9][A-Za-z0-9_-]{0,63})\b/i);
+  const namedFile = prompt.match(/\b(?:file\s+named|filename|named)\s*:\s*[`"']?([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.txt)\b/i);
   const fenced = prompt.match(/```text\s*\r?\n([\s\S]*?)\r?\n```/i);
-  if (!path || !fenced) return null;
-  const directory = path[1]!;
-  const filename = path[2]!;
+  if ((!combinedPath && !directoryPath) || !fenced) return null;
+  const directory = (combinedPath ?? directoryPath)![1]!;
+  const filename = combinedPath?.[2] ?? namedFile?.[1];
+  if (!filename) return null;
   const content = fenced[1]!.replace(/\r\n/g, "\n");
   if (!content || content.length > 64 * 1024 || /\0/.test(content)) return null;
   if (!/\b(create|write|make|save)\b/i.test(prompt) || !/\b(verify|exactly|contents?)\b/i.test(prompt)) return null;

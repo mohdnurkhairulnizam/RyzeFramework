@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { boundedDemoAttempts, determineDemoAction, makeGeneratedNote, memoryQuery } from "./ryzeDemo";
 
-const smokeTestPrompt = `Create %TEMP%\\Ryze-Test-002\\ryze-live-test-002.txt and verify its contents exactly.
+const smokeTestPrompt = `Create a new directory: %TEMP%\\Ryze-Test-002.
+Inside it, create a new text file named: ryze-live-test-002.txt and verify its contents exactly.
 \`\`\`text
 RYZE LIVE SMOKE TEST 002
 Revision: 20d3279
