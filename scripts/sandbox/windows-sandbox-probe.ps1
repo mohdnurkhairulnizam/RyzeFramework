@@ -67,7 +67,7 @@ function Invoke-Child([string]$childMode) {
     if ($process.ExitCode -eq 7) { return "allowed" }
     if ($process.ExitCode -eq 9) { return "denied" }
     return "unknown-exit$($process.ExitCode)"
-  } catch { return "unknown-error" }
+  } catch { $m = [string]$_.Exception.Message; return ("unknown-error:" + $m.Substring(0, [Math]::Min(90, $m.Length))) }
 }
 
 $out.descendantTcp = Invoke-Child "child-tcp"
