@@ -7,7 +7,7 @@ import { z } from "zod";
 import { listFiles, saveFileMetadata, searchMemory } from "./db";
 import { createReviewedMemory } from "./memoryGovernance";
 import { activeMemoryProvider } from "./memoryProviderRuntime";
-import { getStoredFilePath, storagePut } from "./storage";
+import { getStoredFilePath, storageDelete, storagePut } from "./storage";
 import { makeGeneratedNote } from "./ryzeDemo";
 import { createLocalTextArtifact, removeLocalTextArtifact } from "./localTextArtifact";
 import { validateGeneratedArtifact } from "./resultValidators";
@@ -290,13 +290,14 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
       });
       let storageKey: string | undefined;
       try {
-        const stored = await storagePut(`ryze/${context.ownerId}/generated/${input.fileName}`, artifact.bytes, "text/plain");
+        const mimeType = /\\.md$/i.test(input.fileName) ? "text/markdown" : /\\.csv$/i.test(input.fileName) ? "text/csv" : /\\.json$/i.test(input.fileName) ? "application/json" : "text/plain";
+        const stored = await storagePut(`ryze/${context.ownerId}/generated/${input.fileName}`, artifact.bytes, mimeType);
         storageKey = stored.key;
         const storedBytes = await readFile(await getStoredFilePath(stored.key));
         if (!storedBytes.equals(artifact.bytes)) throw new Error("The managed artifact failed exact byte-for-byte read-back verification.");
         validateGeneratedArtifact({
           originalName: input.fileName,
-          mimeType: "text/plain",
+          mimeType,
           byteSize: storedBytes.length,
           storageKey: stored.key,
           source: "generated",
@@ -306,7 +307,7 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
           taskId: context.taskId,
           storageKey: stored.key,
           originalName: input.fileName,
-          mimeType: "text/plain",
+          mimeType,
           byteSize: storedBytes.length,
           category: "documents",
           source: "generated",
