@@ -67,8 +67,34 @@ export async function getDb() {
     ensureGovernedActionJournalSchema(_sqlite);
     ensureCapabilitySnapshotSchema(_sqlite);
     ensureTaskLifecycleSchema(_sqlite);
+    ensureExternalConsultationSchema(_sqlite);
   }
   return _db;
+}
+
+export async function getSqliteDatabase() {
+  await getDb();
+  if (!_sqlite) throw new Error("Ryze SQLite database is not initialized.");
+  return _sqlite;
+}
+
+export function ensureExternalConsultationSchema(sqlite: Database.Database) {
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS ryze_external_consultations (
+    consultationId TEXT PRIMARY KEY NOT NULL,
+    ownerId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    parentTaskId TEXT NOT NULL REFERENCES ryze_tasks(id) ON DELETE CASCADE,
+    ownerScope TEXT NOT NULL,
+    contractDigest TEXT NOT NULL,
+    contract TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('running','accepted','stopped','failed','interrupted','uncertain')),
+    rounds TEXT NOT NULL,
+    acceptedEvidenceDigest TEXT,
+    stopReason TEXT,
+    createdAt INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+    updatedAt INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS ryze_external_consultations_owner_task_uq ON ryze_external_consultations(ownerId, parentTaskId, consultationId);
+  CREATE INDEX IF NOT EXISTS ryze_external_consultations_owner_status_idx ON ryze_external_consultations(ownerId, status, updatedAt);`);
 }
 
 export function ensureSelfModificationApprovalSchema(sqlite: Database.Database) {

@@ -37,6 +37,54 @@ function digest(value: unknown) {
   return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+export function consultationContractDigest(contract: ConsultationContract) {
+  return digest({
+    version: contract.version,
+    consultationId: contract.consultationId,
+    ownerScope: contract.ownerScope,
+    parentTaskId: contract.parentTaskId,
+    goal: contract.goal,
+    goalDigest: contract.goalDigest,
+    allowedConsultants: [...contract.allowedConsultants],
+    permissions: [...contract.permissions],
+    externalSideEffects: contract.externalSideEffects,
+    mayExecute: contract.mayExecute,
+    mayApprove: contract.mayApprove,
+    mayPromote: contract.mayPromote,
+    createdAt: contract.createdAt,
+  });
+}
+
+export function consultantEvidenceDigest(contract: ConsultationContract, result: Pick<ConsultantResult, "consultantId" | "goalDigest" | "answer" | "limitations" | "sources" | "externalSideEffects">) {
+  return digest({
+    consultationId: contract.consultationId,
+    ownerScope: contract.ownerScope,
+    parentTaskId: contract.parentTaskId,
+    consultantId: result.consultantId,
+    goalDigest: result.goalDigest,
+    answer: result.answer,
+    limitations: [...result.limitations],
+    sources: result.sources.map(source => ({ ...source })),
+    permissions: [...contract.permissions],
+    externalSideEffects: result.externalSideEffects,
+    mayExecute: contract.mayExecute,
+    mayApprove: contract.mayApprove,
+    mayPromote: contract.mayPromote,
+  });
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
+  }
+  return value;
+}
+
+export function cloneImmutableConsultationContract(contract: ConsultationContract): ConsultationContract {
+  return deepFreeze(JSON.parse(JSON.stringify(contract)) as ConsultationContract);
+}
+
 export function createConsultationContract(input: {
   consultationId: string;
   ownerScope: string;
@@ -52,7 +100,7 @@ export function createConsultationContract(input: {
   const allowedConsultants = Array.from(new Set(input.allowedConsultants.map(value => value.trim()).filter(Boolean))).sort();
   if (!allowedConsultants.length || allowedConsultants.some(value => value.length > 120)) throw new Error("At least one bounded consultant is required.");
   const goalDigest = digest({ ownerScope: input.ownerScope, parentTaskId: input.parentTaskId, goal, allowedConsultants });
-  return {
+  return cloneImmutableConsultationContract({
     version: "ws7-adviser-contract-v1",
     consultationId: input.consultationId,
     ownerScope: input.ownerScope,
@@ -66,7 +114,7 @@ export function createConsultationContract(input: {
     mayApprove: false,
     mayPromote: false,
     createdAt: new Date().toISOString(),
-  };
+  });
 }
 
 export function validateConsultantResult(contract: ConsultationContract, input: {
@@ -85,8 +133,9 @@ export function validateConsultantResult(contract: ConsultationContract, input: 
   if (!answer) throw new Error("Consultant returned no bounded answer.");
   const limitations = Array.from(new Set(input.limitations.map(value => value.trim()).filter(Boolean))).slice(0, 12);
   const sources = (input.sources ?? []).slice(0, 20).map(source => ({
-    title: source.title.trim().slice(0, 240), locator: source.locator.trim().slice(0, 500), retrievedAt: source.retrievedAt,
+    title: source.title.trim().slice(0, 240), locator: source.locator.trim().slice(0, 500), retrievedAt: source.retrievedAt.trim().slice(0, 80),
   }));
-  const evidenceDigest = digest({ consultationId: contract.consultationId, consultantId: input.consultantId, goalDigest: contract.goalDigest, answer, limitations, sources });
+  const resultWithoutDigest = { consultantId: input.consultantId, goalDigest: contract.goalDigest, answer, limitations, sources, externalSideEffects: false as const };
+  const evidenceDigest = consultantEvidenceDigest(contract, resultWithoutDigest);
   return { consultantId: input.consultantId, goalDigest: contract.goalDigest, answer, limitations, sources, externalSideEffects: false, evidenceDigest };
 }
