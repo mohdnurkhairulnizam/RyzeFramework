@@ -125,7 +125,8 @@ export function applyResearchSecurityBoundary(root: string) {
     throw new Error("Windows researcher security boundary requires the current user identity.");
   }
   try {
-    execFileSync("icacls.exe", [resolved, "/inheritance:r", "/grant:r", `${userSid}:(OI)(CI)(RX)`, "/deny", `${userSid}:(OI)(CI)(W,D)`, "/T", "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("icacls.exe", [resolved, "/inheritance:r", "/T", "/C"], { stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("icacls.exe", [resolved, "/grant:r", `${userSid}:(OI)(CI)(RX)`, "/deny", `${userSid}:(OI)(CI)(W,D)`, "/T", "/C"], { stdio: ["ignore", "pipe", "pipe"] });
     for (const protectedName of [".env"]) {
       const protectedPath = path.join(resolved, protectedName);
       if (fs.existsSync(protectedPath)) {
