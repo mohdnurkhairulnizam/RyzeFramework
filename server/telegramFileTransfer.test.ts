@@ -133,7 +133,7 @@ describe("Telegram file transfer boundary", () => {
       const input = tool!.validateInput({
         directoryName: "Ryze-Test-002",
         fileName: "ryze-live-test-002.txt",
-        content: "RYZE LIVE SMOKE TEST 002\\nRevision: 20d3279\\nTask: Standalone task execution\\nFile creation: SUCCESS\\nTelegram delivery: PENDING",
+        content: "RYZE LIVE SMOKE TEST 002\nRevision: 20d3279\nTask: Standalone task execution\nFile creation: SUCCESS\nTelegram delivery: PENDING",
       });
       const value = await tool!.execute(input, {
         ownerId: userId,
@@ -174,7 +174,7 @@ describe("Telegram file transfer boundary", () => {
       telegramSenderId: "12345",
     });
     const actualBytes = await readFile(await storage.getStoredFilePath(generated!.storageKey));
-    expect(actualBytes.toString("utf8")).toBe("RYZE LIVE SMOKE TEST 002\\nRevision: 20d3279\\nTask: Standalone task execution\\nFile creation: SUCCESS\\nTelegram delivery: PENDING");
+    expect(actualBytes.toString("utf8")).toBe("RYZE LIVE SMOKE TEST 002\nRevision: 20d3279\nTask: Standalone task execution\nFile creation: SUCCESS\nTelegram delivery: PENDING");
     const commands = await db.listWorkerCommands(ownerId, "primary", 0);
     const send = commands.find(command => command.command === "send_file" && command.payload?.includes(generated!.id));
     expect(send).toBeTruthy();
