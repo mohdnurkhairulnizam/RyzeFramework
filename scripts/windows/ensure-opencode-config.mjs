@@ -106,6 +106,22 @@ export default {
         execute: (input, context) => callRyze("ryze_generate_note", input, context),
       });
       editor.add({
+        name: "ryze_create_text_file",
+        description: "Create and verify a new owner-requested TXT, Markdown, CSV, or JSON file in a safe direct child of the system temporary directory. Ryze binds it to the current task and originating authorized Telegram chat and handles delivery. Never use this to resend an existing file. No arbitrary paths, shell execution, overwrites, or external network access.",
+        input: {
+          type: "object",
+          properties: {
+            directoryName: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" },
+            fileName: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\\.(txt|md|csv|json)$" },
+            content: { type: "string", minLength: 1, maxLength: 65536 }
+          },
+          required: ["fileName", "content"],
+          additionalProperties: false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_create_text_file", input, context),
+      });
+      editor.add({
         name: "ryze_search_public_api_catalog",
         description: "When an ordinary user task may require current external information or an API capability, search Ryze's local read-only public-apis catalog to discover suitable providers. This returns discovery metadata only and never calls a provider.",
         input: { type: "object", properties: { query: { type: "string", maxLength: 160 }, category: { type: "string", maxLength: 100 }, auth: { type: "string", maxLength: 80 }, https: { type: "string", enum: ["Yes", "No", "Unknown"] }, cors: { type: "string", enum: ["Yes", "No", "Unknown"] } }, additionalProperties: false },
