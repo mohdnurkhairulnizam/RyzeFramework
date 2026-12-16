@@ -75,4 +75,46 @@ describe("two-specialist parent task", () => {
     expect(new Set(calls).size).toBe(3);
     expect((await db.getSessionTaskHistory(owner!.id, session.id)).tasks.find(task => task.id === parent.id)?.lifecycleState).toBe("BLOCKED");
   });
+
+  it("blocks the parent on researcher failure and never launches the implementer", async () => {
+    const owner = await db.getUserByOpenId("two-specialist-owner");
+    const session = await db.createSession(owner!.id, "research failure test");
+    const parent = await db.createTask(owner!.id, session.id, "Research failure", "specialist_workflow");
+    const roles: string[] = [];
+    const promise = runTwoSpecialistOwnerTask({
+      ownerId: owner!.id, ownerScope: `owner:${owner!.id}`, parentTaskId: parent.id, channel: "telegram", deliveryTarget: "telegram:700001",
+      workspaceResearchId: "workspace_research_failure", workspaceImplementerId: "workspace_implementer_failure", allowedPaths: ["src/parser.ts"],
+      sourceSnapshot: "synthetic-source", approvedSourceSnapshot, verificationCommand: { executable: "node", args: ["-e", "process.exit(0)"] },
+      researchGoal: "Inspect parser context safely", implementationGoal: "Implement the bounded parser change",
+      run: async ({ plan }) => { roles.push(plan.specialist); throw new Error("research process exited 17"); },
+    });
+    await expect(promise).rejects.toThrow(/research process exited 17/);
+    expect(roles).toEqual(["researcher"]);
+    expect((await db.getSessionTaskHistory(owner!.id, session.id)).tasks.find(task => task.id === parent.id)?.lifecycleState).toBe("BLOCKED");
+  });
+
+  it("propagates cancellation between researcher completion and implementer launch", async () => {
+    const owner = await db.getUserByOpenId("two-specialist-owner");
+    const session = await db.createSession(owner!.id, "cancellation test");
+    const parent = await db.createTask(owner!.id, session.id, "Cancellation", "specialist_workflow");
+    const controller = new AbortController();
+    const roles: string[] = [];
+    const result = await runTwoSpecialistOwnerTask({
+      ownerId: owner!.id, ownerScope: `owner:${owner!.id}`, parentTaskId: parent.id, channel: "telegram", deliveryTarget: "telegram:700001",
+      workspaceResearchId: "workspace_research_cancel", workspaceImplementerId: "workspace_implementer_cancel", allowedPaths: ["src/parser.ts"],
+      sourceSnapshot: "synthetic-source", approvedSourceSnapshot, verificationCommand: { executable: "node", args: ["-e", "process.exit(0)"] },
+      researchGoal: "Inspect parser context safely", implementationGoal: "Implement the bounded parser change", signal: controller.signal,
+      run: async ({ plan }) => {
+        roles.push(plan.specialist);
+        if (plan.specialist === "researcher") {
+          controller.abort();
+          return { summary: "research verified", evidence: { ok: true }, findings: { findings: ["parser source is bounded"], sourceReferences: ["src/parser.ts"], identifiedIssues: [], uncertainties: [], recommendations: [] } };
+        }
+        throw new Error("implementer must not launch after cancellation");
+      },
+    });
+    expect(result.status).toBe("blocked");
+    expect(roles).toEqual(["researcher"]);
+    expect((await db.getSessionTaskHistory(owner!.id, session.id)).tasks.find(task => task.id === parent.id)?.lifecycleState).toBe("CANCELLED");
+  });
 });

@@ -97,9 +97,15 @@ export function cleanupWorkspace(workspaceId: string) {
     try { execFileSync("icacls.exe", [root, "/reset", "/T", "/C"], { stdio: "ignore" }); } catch { /* best effort before guarded removal */ }
   }
   if (fs.existsSync(root) && process.platform !== "win32") {
-    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-      if (entry.isFile()) fs.chmodSync(path.join(root, entry.name), 0o600);
-    }
+    const restorePermissions = (current: string) => {
+      for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+        const child = path.join(current, entry.name);
+        if (entry.isDirectory()) restorePermissions(child);
+        else if (entry.isFile()) fs.chmodSync(child, 0o600);
+      }
+      fs.chmodSync(current, 0o700);
+    };
+    restorePermissions(root);
     fs.chmodSync(root, 0o700);
   }
   fs.rmSync(root, { recursive: true, force: true });
@@ -108,7 +114,7 @@ export function cleanupWorkspace(workspaceId: string) {
 export function applyResearchSecurityBoundary(root: string) {
   const resolved = path.resolve(root);
   if (resolved === path.parse(resolved).root || !resolved.includes(`${path.sep}governed-workspaces${path.sep}`)) throw new Error("Refusing an unsafe researcher workspace security boundary.");
-  if (process.platform !== "win32") return { platform: process.platform, enforced: true, mechanism: "owner-read-only-mode" } as const;
+  if (process.platform !== "win32") return { platform: process.platform, enforced: true, mechanism: "filesystem-read-only-mode" } as const;
   const user = process.env.USERNAME || process.env.USERPROFILE?.split("\\").pop();
   if (!user) throw new Error("Windows researcher security boundary requires the current user identity.");
   try {
@@ -116,7 +122,7 @@ export function applyResearchSecurityBoundary(root: string) {
   } catch {
     throw new Error("Windows researcher workspace ACL could not be enforced.");
   }
-  return { platform: "win32", enforced: true, mechanism: "icacls-read-execute-deny-write-delete" } as const;
+  return { platform: "win32", enforced: true, mechanism: "windows-icacls-read-execute-deny-write-delete-filesystem-only" } as const;
 }
 
 const secretPattern = /((?:authorization|api[-_]?key|access[-_]?token|refresh[-_]?token|password|secret|credential|confirmation(code)?)\s*[:=]\s*(?:bearer\s+)?|bearer\s+)[^\s,;]+/gi;

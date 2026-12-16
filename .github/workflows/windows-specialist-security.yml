@@ -26,6 +26,9 @@ jobs:
       - name: Run Windows ACL acceptance
         shell: pwsh
         run: pnpm exec vitest run server/governedOpenCodeWorkspace.windows.test.ts
+      - name: Run Windows network-boundary acceptance
+        shell: pwsh
+        run: pnpm exec vitest run server/governedResearchNetworkBoundary.windows.test.ts
       - name: Run Windows TypeScript validation
         shell: pwsh
         run: pnpm exec tsc --noEmit

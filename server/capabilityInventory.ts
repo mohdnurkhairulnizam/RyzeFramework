@@ -10,6 +10,7 @@ import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
 import { BROWSER_BRIDGE_PROVIDER_KEY, isFixedBrowserBridgeProposal } from "./browserBridgeAdapter";
 import { getActiveCatalogAdapterProposal, listCatalogAdapterProposals } from "./catalogAdapterPersistence";
 import { readRuntimeIdentity, type RuntimeIdentity } from "./runtimeIdentity";
+import { inspectResearchNetworkBoundary } from "./governedResearchNetworkBoundary";
 
 /**
  * Runtime capability inventory (Stage 3 self-awareness).
@@ -352,8 +353,8 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   entries.push(makeEntry({
     id: "governed.specialist_delegation", label: "Governed internal specialist delegation", category: "governed_execution",
     description: "Creates owner-bound specialist plans with isolated workspace paths and explicit permissions that are never inherited from a parent task.",
-    states: ["present_in_source", "installed", "registered", "enabled", "needs_setup"],
-    detail: "WS6 can launch eligible build/repair specialists through the governed OpenCode process boundary with journal/evidence binding. Inspect-only specialists are fail-closed; durable multi-specialist persistence, restart reconciliation, Telegram continuation, correction/reassignment, and promotion wiring remain unavailable.",
+    states: ["present_in_source", "installed", "registered", "enabled", "needs_setup", "unavailable"],
+    detail: `Filesystem read-only protection is separate from process execution. Eligible build/repair execution has journal/evidence binding; researcher execution is blocked until an OS network boundary exists (${inspectResearchNetworkBoundary().mechanism}). Provider egress=${inspectResearchNetworkBoundary().providerEgress}; child inheritance=${inspectResearchNetworkBoundary().childProcessCoverage}; durable assignment/restart/cancellation evidence is persisted separately.`,
   }));
   entries.push(makeEntry({
     id: "governed.external_consultation", label: "Adviser-only external consultation", category: "governed_execution",
@@ -386,6 +387,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     entries,
     limitations: [
       "Ordinary chat has no shell, arbitrary-file, or generic network access; those tools exist only inside governed workspaces.",
+      "Researcher filesystem ACL protection is not network isolation. Production researcher launch fails closed until an OS-enforced boundary or narrowly scoped broker verifies provider egress and child-process inheritance.",
       "Browser Bridge retrieves public HTTPS pages only; it is not full browser or computer control.",
       "A registered capability is not proof that its provider or account is healthy.",
       "No credentials, secrets, or private file contents are read for this report.",

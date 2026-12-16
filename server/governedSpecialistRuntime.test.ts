@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 
 const dataRoot = mkdtempSync(path.join(os.tmpdir(), "ryze-specialist-runtime-"));
 vi.stubEnv("RYZE_DATA_DIR", dataRoot);
+vi.stubEnv("RYZE_ALLOW_UNENFORCED_RESEARCH_FOR_TESTS", "true");
 vi.stubEnv("RYZE_LOCAL_OWNER_OPEN_ID", "specialist-runtime-owner");
 const db = await import("./db");
 const { createSpecialistDelegationPlan } = await import("./governedSpecialistDelegation");

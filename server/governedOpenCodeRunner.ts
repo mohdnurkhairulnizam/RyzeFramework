@@ -3,6 +3,7 @@ import { ENV } from "./_core/env";
 import { createWorkspaceManifest, type WorkspaceManifest, type WorkspaceProfile, materializeWorkspace, cleanupWorkspace, sanitizeEvidence, digestEvidence, applyResearchSecurityBoundary } from "./governedOpenCodeWorkspace";
 import { finishJournalAction, journalPreAction, startJournalAction, type FailureCategory } from "./governedActionJournal";
 import { collectGovernedEvidence, type EvidenceArtifact, type EvidenceFile, type EvidenceReport } from "./governedEvidenceCollector";
+import { assertResearchNetworkBoundary } from "./governedResearchNetworkBoundary";
 
 const MAX_PROMPT_BYTES = 16 * 1024;
 const MAX_ARGUMENTS = 8;
@@ -137,13 +138,16 @@ export async function runGovernedOpenCodeProcess(input: GovernedOpenCodeRunInput
   }
   if (!input.workspace.limits.allowExecute) throw new Error("The workspace profile does not permit process execution.");
   const args = buildArgs(prompt);
+  const researchBoundary = input.workspace.profile === "research" ? assertResearchNetworkBoundary() : undefined;
   const maxBytes = input.workspace.limits.maxBytes;
   const maxSeconds = input.workspace.limits.maxSeconds;
-  const action = await journalPreAction({ jobId: input.jobId, proposalId: input.proposalId, ownerScope: input.ownerScope, workspaceId: input.workspace.workspaceId, sequence: input.sequence ?? input.retryOrdinal ?? 0, actionType: "opencode_process", methodKey: "opencode.run.fixed-json-v1", input: { promptDigest: digestEvidence(prompt) }, allowedScope: input.workspace.allowedPaths, checkpointId: input.checkpointId, retryOrdinal: input.retryOrdinal });
+  const action = await journalPreAction({ jobId: input.jobId, proposalId: input.proposalId, ownerScope: input.ownerScope, workspaceId: input.workspace.workspaceId, sequence: input.sequence ?? input.retryOrdinal ?? 0, actionType: "opencode_process", methodKey: "opencode.run.fixed-json-v1", input: { promptDigest: digestEvidence(prompt), researchNetworkBoundary: researchBoundary }, allowedScope: input.workspace.allowedPaths, checkpointId: input.checkpointId, retryOrdinal: input.retryOrdinal });
   if (!await startJournalAction(input.ownerScope, input.jobId, action.id)) throw new Error("Governed OpenCode action could not be started.");
 
   materializeWorkspace(input.workspace);
-  if (input.workspace.profile === "research") applyResearchSecurityBoundary(input.workspace.root);
+  if (input.workspace.profile === "research") {
+    applyResearchSecurityBoundary(input.workspace.root);
+  }
   if (input.signal?.aborted) {
     await finishJournalAction({ ownerScope: input.ownerScope, jobId: input.jobId, id: action.id, status: "failed", failureCategory: "process", evidence: { status: "cancelled-before-start" } });
     cleanupWorkspace(input.workspace.workspaceId);

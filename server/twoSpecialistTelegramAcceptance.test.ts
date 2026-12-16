@@ -39,6 +39,7 @@ vi.stubEnv("RYZE_LOCAL_MODE", "true");
 vi.stubEnv("RYZE_LOCAL_OWNER_OPEN_ID", "specialist-telegram-owner");
 vi.stubEnv("RYZE_WORKER_OWNER_OPEN_ID", "specialist-telegram-owner");
 vi.stubEnv("RYZE_WORKER_TOKEN", "specialist-worker-token");
+vi.stubEnv("RYZE_ALLOW_UNENFORCED_RESEARCH_FOR_TESTS", "true");
 vi.stubEnv("RYZE_GOVERNED_SOURCE_REPOSITORY_ROOT", source);
 vi.stubEnv("RYZE_GOVERNED_SOURCE_COMMIT", commit);
 vi.stubEnv("RYZE_GOVERNED_SOURCE_TREE", tree);
