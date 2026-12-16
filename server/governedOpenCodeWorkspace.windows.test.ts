@@ -17,6 +17,8 @@ describe.skipIf(process.platform !== "win32")("Windows researcher workspace secu
       expect(fs.readFileSync(protectedFile, "utf8")).toContain("CONTROLLED_PROTECTED_TEST_FILE=true");
       const boundary = applyResearchSecurityBoundary(root);
       expect(boundary).toMatchObject({ platform: "win32", enforced: true });
+      console.log(`WINDOWS_ACL_DIAGNOSTICS ${JSON.stringify(boundary.diagnostics)}`);
+      console.log(`WINDOWS_SOURCE_ACL ${execFileSync("icacls.exe", [path.join(root, "source.ts")], { encoding: "utf8" })}`);
       expect(fs.readFileSync(path.join(root, "source.ts"), "utf8")).toContain("baseline");
       expect(() => fs.writeFileSync(path.join(root, "source.ts"), "modified\n")).toThrow();
       expect(() => fs.writeFileSync(path.join(root, "new-file.ts"), "created\n")).toThrow();

@@ -194,7 +194,7 @@ export function applyResearchSecurityBoundary(root: string) {
   } catch {
     throw new Error(`Windows researcher workspace ACL could not be enforced. Diagnostic evidence: ${sanitizeEvidence(JSON.stringify(diagnostics), 32 * 1024)}`);
   }
-  return { platform: "win32", enforced: true, mechanism: "windows-icacls-read-execute-deny-write-delete-filesystem-only" } as const;
+  return { platform: "win32", enforced: true, mechanism: "windows-icacls-read-execute-deny-write-delete-filesystem-only", diagnostics } as const;
 }
 
 const secretPattern = /((?:authorization|api[-_]?key|access[-_]?token|refresh[-_]?token|password|secret|credential|confirmation(code)?)\s*[:=]\s*(?:bearer\s+)?|bearer\s+)[^\s,;]+/gi;
