@@ -63,6 +63,20 @@ function Test-Dns {
   }
 }
 
+function Test-ExternalTcp {
+  $client = $null
+  try {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    $async = $client.BeginConnect("1.1.1.1", 443, $null, $null)
+    if (-not $async.AsyncWaitHandle.WaitOne(3000)) { return "denied" }
+    $client.EndConnect($async)
+    return "allowed"
+  } catch {
+    if (Test-Denied $_ @("SocketException")) { return "denied" }
+    return ("error:" + (Get-RootException $_).GetType().Name)
+  } finally { if ($client) { try { $client.Close() } catch { } } }
+}
+
 function Test-WriteFile([string]$Path) {
   try { [System.IO.File]::WriteAllText($Path, "x"); return "allowed" }
   catch {
@@ -84,6 +98,14 @@ if ($Mode -eq "child-tcp") {
 if ($Mode -eq "child-write") {
   if ((Test-WriteFile $env:RYZE_PROBE_OUTSIDE) -eq "allowed") { exit 7 } else { exit 9 }
 }
+if ($Mode -eq "child-dns") {
+  $dns = Test-Dns
+  if ($dns -eq "allowed") { exit 7 } elseif ($dns -eq "denied") { exit 9 } else { exit 10 }
+}
+if ($Mode -eq "child-external-tcp") {
+  $tcp = Test-ExternalTcp
+  if ($tcp -eq "allowed") { exit 7 } elseif ($tcp -eq "denied") { exit 9 } else { exit 10 }
+}
 
 $port = [int]$env:RYZE_PROBE_PORT
 $out = @{}
@@ -91,6 +113,7 @@ $out = @{}
 $tcp = Test-Tcp $port; $out.tcp = if ($tcp -eq "timeout") { "denied" } else { $tcp }
 $http = Test-Http $port; $out.http = if ($http -eq "timeout") { "denied" } else { $http }
 $out.dns = Test-Dns
+$out.externalTcp = Test-ExternalTcp
 $out.writeOutside = Test-WriteFile $env:RYZE_PROBE_OUTSIDE
 $out.readProtected = Test-ReadFile $env:RYZE_PROBE_PROTECTED
 $out.readGranted = Test-ReadFile $env:RYZE_PROBE_GRANTED
@@ -115,10 +138,12 @@ function Invoke-Child([string]$childMode) {
 }
 
 $out.descendantTcp = Invoke-Child "child-tcp"
+$out.descendantDns = Invoke-Child "child-dns"
+$out.descendantExternalTcp = Invoke-Child "child-external-tcp"
 $out.descendantWrite = Invoke-Child "child-write"
 
 # Manual JSON (ConvertTo-Json lives in a module that is not on the sandboxed PSModulePath).
-$keys = @("tcp", "http", "dns", "writeOutside", "readProtected", "readGranted", "writeWritable", "descendantTcp", "descendantWrite")
+$keys = @("tcp", "http", "dns", "externalTcp", "writeOutside", "readProtected", "readGranted", "writeWritable", "descendantTcp", "descendantDns", "descendantExternalTcp", "descendantWrite")
 $pairs = @()
 foreach ($key in $keys) { $pairs += ('"' + $key + '":"' + [string]$out[$key] + '"') }
 [Console]::Out.Write("RYZE_PROBE_JSON:{" + ($pairs -join ",") + "}`n")
