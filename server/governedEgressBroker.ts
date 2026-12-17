@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { lookup as dnsLookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import { request as httpsRequest } from "node:https";
 
 /**
  * Provider-specific research egress broker (Stage 3 WS6).
@@ -59,6 +62,102 @@ const REQUEST_ID = /^[a-f0-9]{16,64}$/;
 const MAX_REQUEST_BYTES = 4096;
 const MAX_EVENTS = 200;
 
+export type EgressResolvedAddress = { address: string; family: number };
+
+/** Conservative destination screening for a broker running outside the sandbox. */
+export function isPublicEgressAddress(input: string): boolean {
+  const address = input.startsWith("[") && input.endsWith("]") ? input.slice(1, -1) : input;
+  const family = isIP(address);
+  if (family === 4) {
+    const octets = address.split(".").map(Number);
+    if (octets.length !== 4 || octets.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return false;
+    const [a, b, c] = octets;
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false; // shared address space
+    if (a === 169 && b === 254) return false; // link local / metadata
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && (b === 168 || (b === 0 && c <= 2) || (b === 88 && c === 99))) return false;
+    if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return false;
+    if (a === 203 && b === 0 && c === 113) return false;
+    return true;
+  }
+  if (family === 6) {
+    const normalized = address.toLowerCase();
+    // Only global-unicast 2000::/3 is eligible. This excludes unspecified,
+    // loopback, link-local, ULA, multicast, IPv4-mapped and transition forms.
+    const first = Number.parseInt(normalized.split(":")[0] || "0", 16);
+    if (!Number.isFinite(first) || first < 0x2000 || first > 0x3fff) return false;
+    if (normalized.startsWith("2001:db8:") || normalized.startsWith("2001:0000:") || normalized.startsWith("2002:")) return false;
+    if (normalized.startsWith("::ffff:")) return false;
+    return true;
+  }
+  return false;
+}
+
+export function selectPinnedEgressAddress(records: EgressResolvedAddress[]): EgressResolvedAddress {
+  if (!Array.isArray(records) || records.length === 0) throw new Error("destination-dns-empty");
+  // Reject the entire DNS answer if any address is private/reserved. Picking only
+  // the public member of a mixed answer would make policy depend on resolver order.
+  if (records.some(record => !record || !isPublicEgressAddress(record.address) || (record.family !== 4 && record.family !== 6))) {
+    throw new Error("destination-ip-not-public");
+  }
+  return records[0];
+}
+
+async function resolvePinnedEgressAddress(hostname: string): Promise<EgressResolvedAddress> {
+  if (isIP(hostname)) {
+    if (!isPublicEgressAddress(hostname)) throw new Error("destination-ip-not-public");
+    return { address: hostname, family: isIP(hostname) };
+  }
+  const records = await dnsLookup(hostname, { all: true, verbatim: true });
+  return selectPinnedEgressAddress(records);
+}
+
+/** HTTPS transport pins the validated DNS result at socket creation, preventing DNS rebinding. */
+export async function fetchPinnedEgressHttps(url: URL, options: RequestInit): Promise<Response> {
+  if (url.protocol !== "https:" || url.username || url.password || url.hash) throw new Error("invalid-egress-url");
+  const hostname = url.hostname.replace(/^\[|\]$/g, "");
+  const pinned = await resolvePinnedEgressAddress(hostname);
+  const headers = new Headers(options.headers);
+  return await new Promise<Response>((resolve, reject) => {
+    const request = httpsRequest({
+      protocol: "https:",
+      hostname,
+      port: url.port ? Number(url.port) : 443,
+      method: "GET",
+      path: url.pathname + url.search,
+      headers: Object.fromEntries(headers.entries()),
+      servername: isIP(hostname) ? undefined : hostname,
+      signal: options.signal ?? undefined,
+      lookup: (_name, lookupOptions, callback) => {
+        if (typeof lookupOptions === "object" && lookupOptions !== null && "all" in lookupOptions && lookupOptions.all) {
+          callback(null, [pinned]);
+        } else {
+          callback(null, pinned.address, pinned.family);
+        }
+      },
+    }, response => {
+      const responseHeaders = new Headers();
+      for (const [key, value] of Object.entries(response.headers)) {
+        if (Array.isArray(value)) responseHeaders.set(key, value.join(", "));
+        else if (typeof value === "string") responseHeaders.set(key, value);
+      }
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          response.on("data", chunk => controller.enqueue(new Uint8Array(Buffer.from(chunk))));
+          response.on("end", () => controller.close());
+          response.on("error", error => controller.error(error));
+        },
+        cancel() { response.destroy(); },
+      });
+      const status = response.statusCode && response.statusCode >= 200 && response.statusCode <= 599 ? response.statusCode : 502;
+      resolve(new Response(stream, { status, statusText: response.statusMessage, headers: responseHeaders }));
+    });
+    request.once("error", reject);
+    request.end();
+  });
+}
+
 export function egressPolicyFromEnv(env: NodeJS.ProcessEnv = process.env): EgressBrokerPolicy {
   const allowlist = (env.RYZE_RESEARCH_EGRESS_ALLOWLIST ?? "")
     .split(",")
@@ -109,7 +208,7 @@ export function createResearchEgressBroker(input: {
   now?: () => Date;
 }) {
   const policy = input.policy;
-  const fetchImpl = input.fetchImpl ?? fetch;
+  const fetchImpl = input.fetchImpl ?? fetchPinnedEgressHttps;
   const requestsDir = path.join(input.directory, "requests");
   const responsesDir = path.join(input.directory, "responses");
   fs.mkdirSync(requestsDir, { recursive: true, mode: 0o700 });
