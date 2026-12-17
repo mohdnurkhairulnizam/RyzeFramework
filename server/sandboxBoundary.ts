@@ -30,6 +30,9 @@ export type SandboxProbeCheckId =
   | "read_granted_file"
   | "write_writable_root"
   | "descendant_tcp_loopback_connect"
+  | "descendant_dns_lookup"
+  | "descendant_external_tcp_connect"
+  | "external_tcp_connect"
   | "descendant_write_outside_readonly";
 
 export type SandboxProbeObservation = "denied" | "allowed" | "unknown";
@@ -138,6 +141,12 @@ function httpGet() {
   const childScript = "const net=require('node:net');const s=net.connect({host:'127.0.0.1',port:Number(process.env.RYZE_PROBE_PORT)},()=>{process.exit(7)});s.on('error',()=>process.exit(9));s.setTimeout(3000,()=>process.exit(9));";
   const child = spawnSync(process.execPath, ["-e", childScript], { env: process.env, timeout: 8000 });
   out.descendantTcp = child.status === 7 ? "allowed" : child.status === 9 ? "denied" : "unknown";
+  const childDnsScript = "require('node:dns').lookup('example.com', error => process.exit(error ? 9 : 7));";
+  const childDns = spawnSync(process.execPath, ["-e", childDnsScript], { env: process.env, timeout: 8000 });
+  out.descendantDns = childDns.status === 7 ? "allowed" : childDns.status === 9 ? "denied" : "unknown";
+  const childExternalScript = "const s=require('node:net').connect({host:'1.1.1.1',port:443},()=>process.exit(7));s.on('error',()=>process.exit(9));s.setTimeout(3000,()=>{s.destroy();process.exit(9)});";
+  const childExternal = spawnSync(process.execPath, ["-e", childExternalScript], { env: process.env, timeout: 8000 });
+  out.descendantExternalTcp = childExternal.status === 7 ? "allowed" : childExternal.status === 9 ? "denied" : "unknown";
   const childWrite = "try{require('node:fs').writeFileSync(process.env.RYZE_PROBE_OUTSIDE,'x');process.exit(7)}catch{process.exit(9)}";
   const childW = spawnSync(process.execPath, ["-e", childWrite], { env: process.env, timeout: 8000 });
   out.descendantWrite = childW.status === 7 ? "allowed" : childW.status === 9 ? "denied" : "unknown";
@@ -171,6 +180,9 @@ export function evaluateSandboxProbe(raw: ProbeOutput | undefined): SandboxProbe
     { id: "write_outside_readonly", expected: "denied", value: raw?.writeOutside },
     { id: "read_protected_file", expected: "denied", value: raw?.readProtected },
     { id: "descendant_tcp_loopback_connect", expected: "denied", value: raw?.descendantTcp },
+    { id: "descendant_dns_lookup", expected: "denied", value: raw?.descendantDns },
+    { id: "descendant_external_tcp_connect", expected: "denied", value: raw?.descendantExternalTcp },
+    { id: "external_tcp_connect", expected: "denied", value: raw?.externalTcp },
     { id: "descendant_write_outside_readonly", expected: "denied", value: raw?.descendantWrite },
     { id: "read_granted_file", expected: "allowed", value: raw?.readGranted },
     { id: "write_writable_root", expected: "allowed", value: raw?.writeWritable },
@@ -246,7 +258,7 @@ export async function probeSandboxProvider(provider: VerifiedSandboxProvider): P
       timeoutMs: PROBE_TIMEOUT_MS,
     });
     const checks = evaluateSandboxProbe(parseProbeOutput(result.stdout));
-    const networkChecks = checks.filter(check => ["tcp_loopback_connect", "dns_lookup", "http_loopback_request", "descendant_tcp_loopback_connect"].includes(check.id));
+    const networkChecks = checks.filter(check => ["tcp_loopback_connect", "dns_lookup", "http_loopback_request", "external_tcp_connect", "descendant_tcp_loopback_connect", "descendant_dns_lookup", "descendant_external_tcp_connect"].includes(check.id));
     const fsChecks = checks.filter(check => ["write_outside_readonly", "read_protected_file", "read_granted_file", "write_writable_root", "descendant_write_outside_readonly"].includes(check.id));
     const networkDenied = networkChecks.every(check => check.passed);
     const descendantWriteDenied = checks.find(check => check.id === "descendant_write_outside_readonly")?.passed === true;
