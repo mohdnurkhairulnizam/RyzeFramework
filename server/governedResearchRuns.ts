@@ -158,9 +158,9 @@ const listResult = z.object({ ok: z.boolean(), entries: z.array(z.object({ name:
 const grepResult = z.object({ ok: z.boolean(), matches: z.array(z.object({ file: z.string().max(400), line: z.number().int(), text: z.string().max(300) })).max(100).optional(), filesScanned: z.number().int().optional(), error: z.string().max(200).optional() }).passthrough();
 const fetchResult = z.object({ ok: z.boolean(), status: z.number().int().optional(), contentType: z.string().max(120).optional(), text: z.string().max(65536).optional(), truncated: z.boolean().optional(), error: z.string().max(120).optional() }).passthrough();
 
-// Windows PowerShell + AppContainer initialization can take longer on a cold
-// hosted runner. The helper itself independently enforces the same 60-second cap.
-const sandboxTimeout = 60_000;
+// Research tools must stay within OpenCode's shared 30-second tool timeout
+// limit. Windows helper tests have a separate, longer test-harness deadline.
+const sandboxTimeout = 30_000;
 
 export function createResearchToolRegistry(run: ResearchRun, broker: ResearchEgressBroker | null): OpenCodeToolRegistry {
   const registry = new OpenCodeToolRegistry();
