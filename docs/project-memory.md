@@ -42,3 +42,9 @@ Using the working `WS2` package `RyzeFramework-Windows-x64-UpdatePackage-f87710c
 The exact file was verified at 125 bytes with SHA-256 `2429dea12612fa88519bdbdf7fc135902f543abf03e2c067849ede2e024e57fa` and delivered as a Telegram document to the originating private chat. The activity log shows correct bounded parsing, exact-file queueing, same-chat acknowledgement, and a separate post-acknowledgement confirmation. No unrelated `safe-note.txt` attachment was sent and no persistent memory, skill or configuration change occurred.
 
 Disposition: **PASS — owner-confirmed bounded Windows/Telegram smoke test.** This closes the live TASK 002 blocker for the tested package lineage. It does not close WS2 executable-skill activation, VM containment, descendant-process, network-isolation or full lifecycle gates; the overall project remains **STAGE 3 INCOMPLETE**.
+
+## WS2 provider-neutral bundle hardening — 17 December 2026
+
+The next safe WS2 slice is implemented in `server/sandboxRunBundle.ts`. A governed executable-skill run bundle now materializes a distinct writable `output/` directory, records the bundle protocol version and output root in `run-request.json`, validates revision evidence digests as lowercase SHA-256 values, and records a recomputable `bundleContentDigest`. `verifyExecutableSkillRunBundle()` provides a pre-launch tamper check over the exact bundle contents. Focused bundle/boundary tests pass 16/16 and TypeScript validation passes.
+
+This does not enable a Windows executable-skill provider. Hyper-V/VM identity, runtime and launcher digests, network configuration, independent network denial, filesystem/descendant/cancellation proofs, Windows lifecycle, and owner approval remain required before activation. The diagnostic Hyper-V package remains installed-disabled and must not be counted as Windows acceptance.

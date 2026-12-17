@@ -550,3 +550,9 @@ The replacement owner guide is `LIVE-TEST-GUIDE-81a1e20.md`. It requires a resta
 - Telegram received the exact document, then Ryze sent the separate final confirmation only after acknowledgement: `Telegram attachment delivery confirmed: ryze-live-test-002.txt (125 bytes, SHA-256 2429dea12612fa88…).`
 - TASK 002 bounded Windows/Telegram smoke test: **PASS — owner-confirmed**. Evidence record: [`evidence/task-002-owner-acceptance-2026-12-17-1954.md`](evidence/task-002-owner-acceptance-2026-12-17-1954.md).
 - This closes the live Telegram/file blocker for the tested `f87710c` package lineage. It does not close WS2 executable-skill activation, VM containment, descendant-process, network-isolation or full lifecycle gates. Stage 3 remains **INCOMPLETE**.
+
+### WS2 provider-neutral run-bundle hardening — 2026-12-17 continuation
+
+- Implemented the next safe Workstream 1 slice in `server/sandboxRunBundle.ts`: distinct writable `output/` root, versioned `run-request.json`, lowercase SHA-256 validation for revision evidence, recomputable `bundleContentDigest`, and `verifyExecutableSkillRunBundle()` pre-launch tamper verification.
+- Focused bundle/boundary tests pass 16/16; TypeScript and diff checks pass. This is repository-only evidence. No Hyper-V VM, NIC, firewall, or Windows provider was enabled or modified, and no executable-skill activation or owner acceptance is claimed.
+- Remaining WS2 gates are the real Windows worker/image and identity proofs, independent network/filesystem/descendant/cancellation proofs, complete Windows lifecycle, and owner-device approval/live testing. Stage 3 remains **INCOMPLETE**.

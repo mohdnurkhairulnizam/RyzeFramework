@@ -119,6 +119,10 @@ Portable JSON export and computer-localization guidance are present, but they ar
 5. Preserve the last-known-good revision before changing a production component.
 6. Do not mark a stage complete until its acceptance tests pass.
 
+### WS2 continuation checkpoint — 17 December 2026
+
+The provider-neutral executable-skill run bundle now has a separate writable output root and a versioned request contract. `server/sandboxRunBundle.ts` emits `output/`, binds `outputRoot: "output"`, validates revision digests, and exposes `verifyExecutableSkillRunBundle()` for pre-launch tamper detection. This is a reusable contract for the future Hyper-V VM worker, not a provider implementation or Windows acceptance result. The Windows provider remains disabled/fail-closed until the real worker identity, network, filesystem, descendant, cancellation, lifecycle, and owner approval gates pass.
+
 ## Next implementation gates
 
 Continue Stage 2 using the active sequencing in [`stage-2-implementation-plan.md`](./stage-2-implementation-plan.md): retain Gate 4's fixed synthetic scope and exploratory paraphrase limitation; do not infer production-corpus quality or normal-profile Windows acceptance. Gate 5 is limited to the tested disposable synthetic scope; provider-response acceptance is passed for the tested Telegram → OpenCode → FreeLLMAPI route. Additional contract-hardening variants and automatic expiry are intentionally parked. The nine-item contract mapping is complete, while origin blueprint §2.9 retains ten bullet statements; preserve that distinction during final signoff. The file-creation skill issue is a separate Stage 2 design item and is not permission for broad write access or automatic skill mutation. ECC remains a research candidate only until compatibility, permissions, and component side effects are reviewed. Keep Stage 1 residual checks in the partial-close register; do not count ECC, Stage 2 work, or sandbox tests toward them. Stage 3 watchdog/skill lifecycle and Stage 4 copy/synchronization work remain future stages.
