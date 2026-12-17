@@ -53,7 +53,7 @@ describe.skipIf(process.platform !== "win32")("Windows AppContainer + Job Object
       fs.writeFileSync(parentScript, [
         "$info = [System.Diagnostics.ProcessStartInfo]::new()",
         "$info.FileName = $env:RYZE_PROBE_POWERSHELL",
-        "$info.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"' + $env:RYZE_CHILD_SCRIPT + '\"'",
+        "$info.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ' + [char]34 + $env:RYZE_CHILD_SCRIPT + [char]34",
         "$info.UseShellExecute = $false",
         "$info.CreateNoWindow = $true",
         "[void][System.Diagnostics.Process]::Start($info)",
