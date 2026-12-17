@@ -1,7 +1,7 @@
 import express from "express";
 import { createServer, type Server } from "node:http";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,7 @@ const fake = path.join(bin, process.platform === "win32" ? "opencode.cmd" : "ope
 mkdirSync(path.join(source, "src"), { recursive: true });
 mkdirSync(bin, { recursive: true });
 writeFileSync(path.join(source, "src/parser.ts"), "export const parser = 'baseline';\n");
-writeFileSync(path.join(source, "package.json"), JSON.stringify({ name: "synthetic-source", scripts: { check: "node -e \"if (!require('fs').readFileSync('src/parser.ts','utf8').includes('implemented through fake OpenCode')) process.exit(1)\"" } }) + "\n");
+writeFileSync(path.join(source, "package.json"), JSON.stringify({ name: "synthetic-source", devDependencies: { typescript: "5.9.3" }, scripts: { check: "node -e \"if (!require('fs').readFileSync('src/parser.ts','utf8').includes('implemented through fake OpenCode')) process.exit(1)\"" } }) + "\n");
 execFileSync("git", ["init", "-q", source]);
 execFileSync("git", ["-C", source, "config", "user.email", "acceptance@example.test"]);
 execFileSync("git", ["-C", source, "config", "user.name", "Acceptance"]);
@@ -21,6 +21,10 @@ execFileSync("git", ["-C", source, "add", "."]);
 execFileSync("git", ["-C", source, "commit", "-qm", "synthetic approved baseline"]);
 const commit = execFileSync("git", ["-C", source, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const tree = execFileSync("git", ["-C", source, "rev-parse", "HEAD^{tree}"], { encoding: "utf8" }).trim();
+const fixtureNodeModules = path.resolve(process.cwd(), "node_modules");
+if (!fs.existsSync(path.join(fixtureNodeModules, "typescript", "bin", "tsc"))) throw new Error("Telegram specialist acceptance requires TypeScript in repository node_modules.");
+// Keep the dependency junction outside the immutable Git snapshot.
+symlinkSync(fixtureNodeModules, path.join(source, "node_modules"), process.platform === "win32" ? "junction" : "dir");
 const fakeScript = `#!/bin/sh
 if [ "$RYZE_GOVERNED_PROFILE" = "build" ]; then
   printf '%s' "export const parser = 'implemented through fake OpenCode';\\n" > src/parser.ts
