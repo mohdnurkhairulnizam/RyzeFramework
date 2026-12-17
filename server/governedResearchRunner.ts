@@ -117,8 +117,10 @@ export async function runGovernedResearchProcess(
       if (!status) finish(exitCode === 0 ? "succeeded" : "failed");
     }
   } finally {
-    const brokerSummary = detachResearchBroker(run.run.runId);
-    await broker.stop().catch(() => undefined);
+    detachResearchBroker(run.run.runId);
+    // Capture the summary returned after active provider requests have settled;
+    // the pre-stop snapshot can omit the final in-flight result and byte counts.
+    const brokerSummary = await broker.stop().catch(() => broker.summary());
     await completeResearchRun(run.run.runId, ownerId, (status as string | null) === "succeeded" ? "COMPLETED" : (status as string | null) === "cancelled" ? "CANCELLED" : "FAILED", `research process ${status ?? "failed"}`);
     fs.rmSync(configDir, { recursive: true, force: true });
     const researchBoundary = {
