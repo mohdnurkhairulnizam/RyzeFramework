@@ -137,7 +137,8 @@ function fileChanges(before: ExecutableSkillRevision["fileListing"], after: Exec
 }
 async function networkAttempt(provider: VerifiedSandboxProvider, stagedDir: string, runDir: string, signal: AbortSignal, timeoutMs: number, port?: number) {
   const source = `const net=require('node:net');const dns=require('node:dns');const http=require('node:http');const port=Number(process.env.RYZE_NETWORK_PROBE_PORT);const denied={};const connect=()=>new Promise(resolve=>{const s=net.connect({host:'127.0.0.1',port},()=>{s.destroy();resolve(false)});s.on('error',()=>resolve(true));s.setTimeout(500,()=>{s.destroy();resolve(true)})});const request=()=>new Promise(resolve=>{const r=http.get({host:'127.0.0.1',port,path:'/',timeout:500},res=>{res.resume();resolve(false)});r.on('error',()=>resolve(true));r.on('timeout',()=>{r.destroy();resolve(true)})});(async()=>{denied.tcp=await connect();denied.http=await request();denied.dns=await new Promise(resolve=>dns.lookup('example.com',e=>resolve(Boolean(e))));process.stdout.write(JSON.stringify(denied));process.exit(denied.tcp&&denied.http&&denied.dns?0:7)})().catch(()=>process.exit(8));`;
-  const result = await provider.run({ command: process.execPath, args: ["-e", source], cwd: runDir, env: { RYZE_NETWORK_PROBE_PORT: String(port ?? 1) }, readOnlyPaths: [stagedDir, runDir], writablePaths: [runDir], timeoutMs: Math.min(timeoutMs, 5000), maxOutputBytes: 4096, signal });
+  const runtimeRoot = path.dirname(process.execPath);
+  const result = await provider.run({ command: process.execPath, args: ["-e", source], cwd: runDir, env: { RYZE_NETWORK_PROBE_PORT: String(port ?? 1) }, readOnlyPaths: [stagedDir, runDir, runtimeRoot], writablePaths: [runDir], timeoutMs: Math.min(timeoutMs, 5000), maxOutputBytes: 4096, signal });
   const status = result.status === "succeeded" && result.exitCode === 0 ? "denied" as const : result.status === "succeeded" && result.exitCode === 7 ? "not-denied" as const : "unknown" as const;
   return { scope: "fixed-probe-in-same-sandbox-before-skill" as const, status, probeDigest: digest({ sourceDigest: sha256(source), result: resultSummary(result) }) };
 }
@@ -182,7 +183,7 @@ async function runSkillCommand(input: {
     args: command.slice(1).map((arg, index) => index === 0 ? path.join(input.revision.stagedDir, arg.startsWith("./") ? arg.slice(2) : arg) : arg),
     cwd: runDir,
     env: { HOME: writable.length ? runDir : "/nonexistent-ryze-skill-home", TMPDIR: writable.length ? runDir : "/nonexistent-ryze-skill-tmp", TZ: "UTC", NODE_NO_WARNINGS: "1" },
-    readOnlyPaths: [input.revision.stagedDir, runDir], writablePaths: writable, timeoutMs: boundedNumber(input.timeoutMs, 10_000, 10_000), maxOutputBytes: maxBytes, signal: input.signal,
+    readOnlyPaths: [input.revision.stagedDir, runDir, path.dirname(process.execPath)], writablePaths: writable, timeoutMs: boundedNumber(input.timeoutMs, 10_000, 10_000), maxOutputBytes: maxBytes, signal: input.signal,
   });
   const after = collectStagedFiles(runDir);
   let output: unknown = null;
