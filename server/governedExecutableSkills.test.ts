@@ -8,6 +8,7 @@ import { ensureExecutableSkillsSchema, ExecutableSkillStore } from "./governedEx
 import { stageExecutableSkill, getExecutableSkillStatus } from "./governedExecutableSkills";
 import { parseExecutableSkillTelegramCommand, isExecutableSkillTelegramCommand, handleExecutableSkillTelegramCommand } from "./governedExecutableSkillsTelegram";
 import { benignManifest, cleanupSkill, fixtureSkill, seedRevision } from "./governedExecutableSkillTestFixtures";
+import { getVerifiedSandboxProvider } from "./sandboxBoundary";
 
 const dirs: string[] = [];
 function fixture(options: Parameters<typeof fixtureSkill>[0] = {}) { const dir = fixtureSkill(options); dirs.push(dir); return dir; }
@@ -102,12 +103,22 @@ describe("durable executable skill schema and no silent scope escalation", () =>
       expect(permissionSubset(["L2_EXECUTE_SANDBOXED", "L1_LOCAL_WRITE"], ["L2_EXECUTE_SANDBOXED"])).toBe(false);
       expect(store.getSkill(2, revision.skillId)).toBeNull();
       expect(store.getRevision(2, revision.revisionId)).toBeNull();
-      const dir = fixture(); const staged = await stageExecutableSkill({ ownerId: 1, sourcePath: dir, authorizeTestExecution: true, options: { sqlite, dataRoot: root } });
-      expect(staged.status).toBe("blocked"); expect(staged.revisionStatus).toBe("AWAITING_APPROVAL");
+      const dir = fixture();
+      const sandboxAvailable = Boolean(await getVerifiedSandboxProvider());
+      const staged = await stageExecutableSkill({ ownerId: 1, sourcePath: dir, authorizeTestExecution: true, options: { sqlite, dataRoot: root } });
+      expect(staged.status).toBe("blocked");
+      // A missing provider must leave the revision STAGED; an available provider
+      // may evaluate the source and then require a separate permission approval.
+      const expectedRevisionStatus = sandboxAvailable ? "AWAITING_APPROVAL" : "STAGED";
+      expect(staged.revisionStatus).toBe(expectedRevisionStatus);
       expect(store.getRevision(1, staged.revisionId!)?.permissionsEscalation).toBe(true);
       expect(store.listEvents(1, revision.skillId).some(event => event.action === "TESTED")).toBe(false);
       await expect(getExecutableSkillStatus(2, revision.skillId, { sqlite, dataRoot: root })).rejects.toThrow();
-      expect(store.getRevision(1, staged.revisionId!)?.status).toBe("AWAITING_APPROVAL");
+      expect(store.getRevision(1, staged.revisionId!)?.status).toBe(expectedRevisionStatus);
+      if (!sandboxAvailable) {
+        expect(staged.reason).toMatch(/no verified OS sandbox provider/i);
+        expect(store.listEvents(1, revision.skillId).some(event => event.action === "EVALUATED")).toBe(false);
+      }
     } finally { sqlite.close(); }
   });
   it("does not trust a stored revision if its manifest/content digest is changed", () => {
