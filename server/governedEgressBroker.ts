@@ -75,7 +75,7 @@ export function egressPolicyFromEnv(env: NodeJS.ProcessEnv = process.env): Egres
 }
 
 export function egressPolicyDigest(policy: EgressBrokerPolicy) {
-  return crypto.createHash("sha256").update(JSON.stringify({ allowlist: policy.allowlist, maxRequests: policy.maxRequests, maxResponseBytes: policy.maxResponseBytes, maxTotalBytes: policy.maxTotalBytes, timeoutMs: policy.timeoutMs })).digest("hex");
+  return crypto.createHash("sha256").update(JSON.stringify({ allowlist: [...policy.allowlist].sort(), maxRequests: policy.maxRequests, maxResponseBytes: policy.maxResponseBytes, maxTotalBytes: policy.maxTotalBytes, timeoutMs: policy.timeoutMs, maxConcurrent: policy.maxConcurrent })).digest("hex");
 }
 
 function isLoopbackTestAllowed(policy: EgressBrokerPolicy) {
@@ -168,9 +168,46 @@ export function createResearchEgressBroker(input: {
         signal: controller.signal,
         headers: { "accept": "text/html,application/json,text/plain;q=0.9", "user-agent": "RyzeResearchEgressBroker/1.0" },
       });
-      const buffer = Buffer.from(await response.arrayBuffer());
-      const truncated = buffer.length > policy.maxResponseBytes;
-      const body = buffer.subarray(0, policy.maxResponseBytes);
+      // Stream into a bounded buffer. Reading the complete response before
+      // truncation lets an allowlisted endpoint exhaust parent-process memory.
+      const remainingBudget = Math.max(0, policy.maxTotalBytes - summary.totalBytes);
+      const byteLimit = Math.min(policy.maxResponseBytes, remainingBudget);
+      const chunks: Buffer[] = [];
+      let received = 0;
+      let truncated = false;
+      if (response.body) {
+        const reader = response.body.getReader();
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const chunk = Buffer.from(value);
+            const room = byteLimit - received;
+            if (room <= 0) {
+              truncated = true;
+              await reader.cancel().catch(() => undefined);
+              break;
+            }
+            if (chunk.length > room) {
+              chunks.push(chunk.subarray(0, room));
+              received += room;
+              truncated = true;
+              await reader.cancel().catch(() => undefined);
+              break;
+            }
+            chunks.push(chunk);
+            received += chunk.length;
+            if (received >= byteLimit) {
+              truncated = true;
+              await reader.cancel().catch(() => undefined);
+              break;
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
+      const body = Buffer.concat(chunks, received);
       summary.totalBytes += body.length;
       summary.served += 1;
       record({ requestId: parsed.requestId, decision: "served", urlOrigin: origin, bytes: body.length, httpStatus: response.status });
