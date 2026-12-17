@@ -148,7 +148,7 @@ function httpGet() {
   const childScript = "const net=require('node:net');const s=net.connect({host:'127.0.0.1',port:Number(process.env.RYZE_PROBE_PORT)},()=>{process.exit(7)});s.on('error',()=>process.exit(9));s.setTimeout(3000,()=>process.exit(9));";
   const child = spawnSync(process.execPath, ["-e", childScript], { env: process.env, timeout: 8000 });
   out.descendantTcp = child.status === 7 ? "allowed" : child.status === 9 ? "denied" : "unknown";
-  const childDnsScript = "require('node:dns').lookup('example.com', error => process.exit(error ? 9 : 7));";
+  const childDnsScript = "const dns=require('node:dns');const timer=setTimeout(()=>process.exit(9),5000);dns.lookup('example.com',error=>{clearTimeout(timer);process.exit(error?9:7)});";
   const childDns = spawnSync(process.execPath, ["-e", childDnsScript], { env: process.env, timeout: 8000 });
   out.descendantDns = childDns.status === 7 ? "allowed" : childDns.status === 9 ? "denied" : "unknown";
   const childExternalScript = "const s=require('node:net').connect({host:'1.1.1.1',port:443},()=>process.exit(7));s.on('error',()=>process.exit(9));s.setTimeout(3000,()=>{s.destroy();process.exit(9)});";
