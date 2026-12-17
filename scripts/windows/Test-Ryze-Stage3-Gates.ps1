@@ -42,7 +42,12 @@ Pass 'node and pnpm are available'
 Run 'Run provider-neutral worker protocol and launcher tests' 'pnpm' @('exec','vitest','run','server/workerProtocol.test.ts','server/sandboxLauncherScript.test.ts','server/governedExecutableSkills.worker.test.ts')
 Run 'Run TypeScript validation' 'pnpm' @('exec','tsc','--noEmit')
 
-Step 'Check Hyper-V worker configuration'
+Step 'Check execution provider configuration'
+$unsafeHost = $env:RYZE_UNSAFE_HOST_EXECUTION_ENABLED -eq '1'
+if ($unsafeHost) {
+  Write-Host 'UNSAFE: owner-authorized direct host execution is enabled; Hyper-V isolation is bypassed.' -ForegroundColor Red
+  Write-Host 'UNSAFE: code may access files, network resources and processes available to the Ryze Windows account.' -ForegroundColor Red
+} else {
 $requiredHyperv = @('RYZE_HYPERV_WORKER_ENABLED','RYZE_HYPERV_WORKER_VM_NAME','RYZE_HYPERV_WORKER_CREDENTIAL_FILE','RYZE_HYPERV_WORKER_IMAGE_DIGEST','RYZE_HYPERV_WORKER_ACCOUNT','RYZE_HYPERV_WORKER_PROBE_HOST','RYZE_HYPERV_WORKER_SCRIPT')
 $missing = @($requiredHyperv | Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) })
 if ($missing.Count -gt 0 -or $env:RYZE_HYPERV_WORKER_ENABLED -ne '1') {
@@ -57,6 +62,7 @@ if ($missing.Count -gt 0 -or $env:RYZE_HYPERV_WORKER_ENABLED -ne '1') {
   } else {
     Blocked 'VM probe was available; lifecycle acceptance was not requested. Re-run with -RunOwnerDeviceTests.'
   }
+}
 }
 
 Step 'Check browser origin configuration'

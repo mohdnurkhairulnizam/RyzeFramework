@@ -45,3 +45,33 @@ Hosted GitHub `windows-2022` runners cannot create Hyper-V VMs (diagnostic run 5
 ## 4. Evidence collection
 
 Attach: ZIP SHA-256, revision marker, W3 probe report, W5 vitest output, dashboard activity excerpt, and Telegram acknowledgements. Do not upload `.env`, the database or credentials.
+
+## Owner-authorized direct host execution mode — unsafe and not WS2 evidence
+
+The current source also supports an explicit owner opt-in for Windows systems that cannot provide Hyper-V. This mode is intended only for the owner’s local experimentation and is **not** a security boundary and does **not** close WS2.
+
+In an Administrator PowerShell window only when the owner accepts direct host risk, set the process-level flag before starting Ryze:
+
+```powershell
+$env:RYZE_UNSAFE_HOST_EXECUTION_ENABLED = '1'
+```
+
+Start Ryze from that same PowerShell process. The runtime capability/boundary report must identify `unsafe-host` or `owner-authorized direct host execution`, with no claim of filesystem or network isolation. In this mode governed executable skills may run directly with the Ryze Windows account’s permissions. They can access files and network resources available to that account, so only use benign owner-created test skills and do not use credentials or production data.
+
+Run the beginner validator from the installation directory:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\windows\Test-Ryze-Stage3-Gates.ps1'
+```
+
+Expected provider result:
+
+```text
+UNSAFE: owner-authorized direct host execution is enabled; Hyper-V isolation is bypassed.
+```
+
+This mode retains exact owner approval, staged-source verification, bounded input/output and timeout handling, but it does not provide Hyper-V process, filesystem or network containment. The owner must never interpret an unsafe-host execution as WS2 `status: "enforced"`; WS2 remains `authorized-unsafe`/not passed. Remove the process flag and restart Ryze to return to the default fail-closed behavior:
+
+```powershell
+Remove-Item Env:RYZE_UNSAFE_HOST_EXECUTION_ENABLED -ErrorAction SilentlyContinue
+```

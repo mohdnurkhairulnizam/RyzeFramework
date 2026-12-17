@@ -71,14 +71,14 @@ export type ExecutableSkillWorkerEvidence = {
 };
 export type ExecutableSkillEvidence = {
   version: typeof EXECUTABLE_SKILL_EVIDENCE_VERSION;
-  evidenceKind: "Linux verified sandbox evidence; Windows AppContainer launcher validated separately in CI" | "Windows AppContainer verified sandbox evidence" | "verified-OS-sandbox-evidence" | "Windows Hyper-V VM worker run-bundle evidence";
+  evidenceKind: "Linux verified sandbox evidence; Windows AppContainer launcher validated separately in CI" | "Windows AppContainer verified sandbox evidence" | "verified-OS-sandbox-evidence" | "Windows Hyper-V VM worker run-bundle evidence" | "Owner-authorized unsafe host execution evidence";
   ownerId: number; skillId: string; revisionId: string; phase: "test" | "run";
   contentDigest: string; manifestDigest: string; permissionsDigest: string; findingsDigest: string;
-  permissions: string[]; boundary: { status: "enforced"; provider: string; mechanism: string; launcherDigest: string; probeDigest: string; workerIdentityDigest?: string };
+  permissions: string[]; boundary: { status: "enforced" | "authorized-unsafe"; provider: string; mechanism: string; launcherDigest: string; probeDigest: string; workerIdentityDigest?: string };
   command: { entrypoint: string; testFile?: string };
   result: { status: SandboxRunResult["status"]; exitCode: number | null; durationMs: number; stdoutBytes: number; stderrBytes: number; stdoutDigest: string; stderrDigest: string };
   fileChanges: { beforeDigest: string; afterDigest: string; added: number; changed: number; removed: number; changedPaths: string[] };
-  networkAttempt?: { scope: "fixed-probe-in-same-sandbox-before-skill" | "independent-worker-vm-probe"; status: "denied" | "not-denied" | "unknown"; probeDigest: string };
+  networkAttempt?: { scope: "fixed-probe-in-same-sandbox-before-skill" | "independent-worker-vm-probe" | "owner-authorized-unsafe-host"; status: "denied" | "not-denied" | "unknown" | "uncontained"; probeDigest: string };
   /** Present only when the run went through the verified run-bundle worker provider (Hyper-V VM). */
   worker?: ExecutableSkillWorkerEvidence;
   outputDigest?: string;
@@ -129,6 +129,7 @@ function assertOwnerSkill(store: ExecutableSkillStore, ownerId: number, skillId:
 }
 function workerEvidenceKind(): ExecutableSkillEvidence["evidenceKind"] { return "Windows Hyper-V VM worker run-bundle evidence"; }
 function evidenceKind(): ExecutableSkillEvidence["evidenceKind"] {
+  if (process.env.RYZE_UNSAFE_HOST_EXECUTION_ENABLED === "1") return "Owner-authorized unsafe host execution evidence";
   return process.platform === "linux" ? "Linux verified sandbox evidence; Windows AppContainer launcher validated separately in CI" : process.platform === "win32" ? "Windows AppContainer verified sandbox evidence" : "verified-OS-sandbox-evidence";
 }
 let sandboxResolverOverride: (() => Promise<{ provider: VerifiedSandboxProvider; boundary: SandboxBoundary } | null>) | null = null;
@@ -140,6 +141,10 @@ async function verifiedProvider(): Promise<{ provider: VerifiedSandboxProvider; 
     return resolved ? { ...resolved, worker: asWorkerProvider(resolved.provider) ?? undefined } : null;
   }
   const boundary = await inspectSandboxBoundary();
+  if (boundary.status === "authorized-unsafe") {
+    const provider = await getVerifiedSandboxProvider();
+    return provider ? { provider, boundary } : null;
+  }
   if (boundary.status !== "enforced" || !boundary.evidence?.passed || boundary.childProcessCoverage !== "verified" || boundary.filesystemIsolation !== "verified") return null;
   const provider = await getVerifiedSandboxProvider();
   if (!provider || !executableSkillProviderSupports(provider.capabilities)) return null;
@@ -159,9 +164,9 @@ function asWorkerProvider(provider: VerifiedSandboxProvider | null | undefined):
   return candidate;
 }
 function boundaryEvidence(boundary: SandboxBoundary) {
-  if (!boundary.evidence || boundary.status !== "enforced") throw new Error("An independently verified OS sandbox boundary is required.");
+  if (!boundary.evidence || (boundary.status !== "enforced" && boundary.status !== "authorized-unsafe")) throw new Error("An independently verified OS sandbox boundary or explicit owner-authorized unsafe mode is required.");
   return {
-    status: "enforced" as const, provider: boundary.evidence.provider, mechanism: boundary.evidence.mechanism, launcherDigest: boundary.evidence.launcherDigest,
+    status: boundary.status, provider: boundary.evidence.provider, mechanism: boundary.evidence.mechanism, launcherDigest: boundary.evidence.launcherDigest,
     probeDigest: boundary.evidence.workerProbe ? stableWorkerProbeDigest(boundary.evidence.workerProbe) : digest(boundary.evidence),
     ...(boundary.evidence.workerIdentityDigest ? { workerIdentityDigest: boundary.evidence.workerIdentityDigest } : {}),
   };
@@ -181,7 +186,7 @@ async function networkAttempt(provider: VerifiedSandboxProvider, stagedDir: stri
   const status = result.status === "succeeded" && result.exitCode === 0 ? "denied" as const : result.status === "succeeded" && result.exitCode === 7 ? "not-denied" as const : "unknown" as const;
   return { scope: "fixed-probe-in-same-sandbox-before-skill" as const, status, probeDigest: digest({ sourceDigest: sha256(source), result: resultSummary(result) }) };
 }
-type NetworkAttempt = { scope: "fixed-probe-in-same-sandbox-before-skill" | "independent-worker-vm-probe"; status: "denied" | "not-denied" | "unknown"; probeDigest: string };
+type NetworkAttempt = { scope: "fixed-probe-in-same-sandbox-before-skill" | "independent-worker-vm-probe" | "owner-authorized-unsafe-host"; status: "denied" | "not-denied" | "unknown" | "uncontained"; probeDigest: string };
 async function runSkillCommand(input: {
   ownerId: number; revision: ExecutableSkillRevision; root: string; phase: "test" | "run";
   command: string[]; input: Record<string, unknown>; signal: AbortSignal; timeoutMs: number; maxOutputBytes: number; port?: number;
@@ -208,8 +213,12 @@ async function runSkillCommand(input: {
   const jsonInput = safeInput(input.input);
   fs.writeFileSync(path.join(runDir, "input.json"), `${jsonInput.serialized}\n`, { mode: 0o400 });
   const before = collectStagedFiles(runDir);
-  const network = input.phase === "test" ? await networkAttempt(verified.provider, input.revision.stagedDir, runDir, input.signal, input.timeoutMs, input.port) : undefined;
-  if (network && network.status !== "denied") {
+  const network = input.phase === "test"
+    ? verified.boundary.status === "authorized-unsafe"
+      ? { scope: "owner-authorized-unsafe-host" as const, status: "uncontained" as const, probeDigest: digest("owner-authorized-unsafe-host-v1") }
+      : await networkAttempt(verified.provider, input.revision.stagedDir, runDir, input.signal, input.timeoutMs, input.port)
+    : undefined;
+  if (network && network.status !== "denied" && verified.boundary.status !== "authorized-unsafe") {
     const after = collectStagedFiles(runDir);
     return { output: null, evidence: null, networkAttempt: network, reason: `Network-attempt probe was ${network.status}; skill testing failed closed.`, result: null, fileChanges: fileChanges(before, after) };
   }
@@ -397,7 +406,8 @@ function verifyEvidence(revision: ExecutableSkillRevision) {
   const bytes = fs.readFileSync(file);
   if (bytes.length > 64 * 1024 || sha256(bytes) !== revision.evidenceFileDigest) throw new Error("Executable skill evidence file digest changed; approval is stale.");
   const evidence = JSON.parse(bytes.toString("utf8")) as ExecutableSkillEvidence;
-  if (evidence.ownerId !== revision.ownerId || evidence.skillId !== revision.skillId || evidence.revisionId !== revision.revisionId || evidence.phase !== "test" || evidence.contentDigest !== revision.contentDigest || evidence.manifestDigest !== revision.manifestDigest || evidence.permissionsDigest !== revision.permissionsDigest || evidence.findingsDigest !== revision.findingsDigest || evidence.boundary.launcherDigest !== revision.sandboxLauncherDigest || evidence.boundary.probeDigest !== revision.sandboxProbeDigest || evidence.result.status !== "succeeded" || evidence.result.exitCode !== 0 || evidence.networkAttempt?.status !== "denied" || evidence.fileChanges.removed !== 0) throw new Error("Executable skill evidence is incomplete or does not match the approved revision.");
+  const networkAccepted = evidence.boundary.status === "authorized-unsafe" ? evidence.networkAttempt?.status === "uncontained" : evidence.networkAttempt?.status === "denied";
+  if (evidence.ownerId !== revision.ownerId || evidence.skillId !== revision.skillId || evidence.revisionId !== revision.revisionId || evidence.phase !== "test" || evidence.contentDigest !== revision.contentDigest || evidence.manifestDigest !== revision.manifestDigest || evidence.permissionsDigest !== revision.permissionsDigest || evidence.findingsDigest !== revision.findingsDigest || evidence.boundary.launcherDigest !== revision.sandboxLauncherDigest || evidence.boundary.probeDigest !== revision.sandboxProbeDigest || evidence.result.status !== "succeeded" || evidence.result.exitCode !== 0 || !networkAccepted || evidence.fileChanges.removed !== 0) throw new Error("Executable skill evidence is incomplete or does not match the approved revision.");
   if (digest(evidence) !== revision.evidenceDigest || revision.testEvidenceDigest !== revision.evidenceDigest) throw new Error("Executable skill evidence digest changed; approval is stale.");
   verifyWorkerEvidence(revision, evidence);
   if (canonicalJson(evidence.permissions) !== canonicalJson([...revision.declaredPermissions].sort())) throw new Error("Executable skill evidence permission scope changed.");
@@ -670,7 +680,8 @@ export async function getExecutableSkillStatus(ownerId: number, skillId?: string
   const store = await ExecutableSkillStore.open(options);
   const interrupted = store.reconcileRunning(ownerId);
   const skills = skillId ? [assertOwnerSkill(store, ownerId, skillId)] : store.listSkills(ownerId);
-  return { sandbox: await inspectSandboxBoundary(), lifecycleImplementation: "discover-inspect-evaluate-stage-test-owner-approve-activate-run-rollback", activationAvailability: (await inspectSandboxBoundary()).status === "enforced" ? "available_after_exact_owner_approval_and_verified_test" : "unavailable_blocked", interruptedRuns: interrupted, skills: skills.map(skill => ({ skillId: skill.skillId, activeRevisionId: skill.activeRevisionId, stableRevisionId: skill.stableRevisionId, approvedPermissions: skill.approvedPermissions, revisions: store.listRevisions(ownerId, skill.skillId).map(safeView), recentEvents: store.listEvents(ownerId, skill.skillId, 10) })), boundary: { noAutoApproval: true, noNetworkGrant: true, rawOutputPersisted: false, concurrentProcessesPerOwnerSkill: 1 } };
+  const currentBoundary = await inspectSandboxBoundary();
+  return { sandbox: currentBoundary, lifecycleImplementation: "discover-inspect-evaluate-stage-test-owner-approve-activate-run-rollback", activationAvailability: currentBoundary.status === "enforced" || currentBoundary.status === "authorized-unsafe" ? "available_after_exact_owner_approval_and_verified_test" : "unavailable_blocked", interruptedRuns: interrupted, skills: skills.map(skill => ({ skillId: skill.skillId, activeRevisionId: skill.activeRevisionId, stableRevisionId: skill.stableRevisionId, approvedPermissions: skill.approvedPermissions, revisions: store.listRevisions(ownerId, skill.skillId).map(safeView), recentEvents: store.listEvents(ownerId, skill.skillId, 10) })), boundary: { noAutoApproval: true, noNetworkGrant: true, rawOutputPersisted: false, concurrentProcessesPerOwnerSkill: 1 } };
 }
 
 let approvalVerifier: VerifyExecutableSkillApproval | undefined;

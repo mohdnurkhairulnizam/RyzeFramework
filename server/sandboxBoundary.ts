@@ -19,7 +19,7 @@ import { spawn } from "node:child_process";
  * token, or passing unit tests are never accepted as proof.
  */
 
-export type SandboxProviderId = "windows-appcontainer-job" | "windows-hyperv-container" | "windows-hyperv-vm" | "linux-netns";
+export type SandboxProviderId = "windows-appcontainer-job" | "windows-hyperv-container" | "windows-hyperv-vm" | "linux-netns" | "unsafe-host";
 
 /** Capabilities required before a provider may run governed JavaScript. */
 export type SandboxProviderCapabilities = {
@@ -80,10 +80,10 @@ export type SandboxProbeEvidence = {
 };
 
 export type SandboxBoundary = {
-  status: "enforced" | "blocked";
+  status: "enforced" | "authorized-unsafe" | "blocked";
   provider: SandboxProviderId | "none";
   mechanism: string;
-  providerEgress: "broker-required";
+  providerEgress: "broker-required" | "unrestricted-owner-authorized";
   childProcessCoverage: "verified" | "not-verified";
   filesystemIsolation: "verified" | "not-verified";
   evidence?: SandboxProbeEvidence;
@@ -345,6 +345,16 @@ async function probeWorkerSandboxProvider(provider: import("./sandboxWorkerHost"
 }
 
 export async function inspectSandboxBoundary(options: { force?: boolean } = {}): Promise<SandboxBoundary> {
+  const { unsafeHostExecutionEnabled, createUnsafeHostProvider } = await import("./sandboxUnsafeHostProvider");
+  if (unsafeHostExecutionEnabled()) {
+    const provider = createUnsafeHostProvider();
+    return {
+      status: "authorized-unsafe", provider: provider.id, mechanism: provider.mechanism,
+      providerEgress: "unrestricted-owner-authorized", childProcessCoverage: "not-verified", filesystemIsolation: "not-verified",
+      evidence: { provider: provider.id, mechanism: provider.mechanism, launcherDigest: provider.launcherDigest(), platform: process.platform, probedAt: new Date().toISOString(), probeDurationMs: 0, exitCode: null, checks: [], passed: true, diagnostics: "Owner explicitly enabled direct host execution; no OS isolation is claimed." },
+      reason: "Owner-authorized direct host execution is enabled; Hyper-V isolation is bypassed by explicit configuration.",
+    };
+  }
   const provider = await loadSandboxProvider();
   if (!provider) {
     return {
@@ -392,11 +402,13 @@ export function boundaryFromEvidence(evidence: SandboxProbeEvidence): SandboxBou
 /** Returns the verified provider or null. Callers must fail closed on null. */
 export async function getVerifiedSandboxProvider(): Promise<VerifiedSandboxProvider | null> {
   const boundary = await inspectSandboxBoundary();
-  return boundary.status === "enforced" ? loadSandboxProvider() : null;
+  return boundary.status === "enforced" || boundary.status === "authorized-unsafe" ? loadSandboxProvider() : null;
 }
 
 async function loadSandboxProvider(): Promise<VerifiedSandboxProvider | null> {
   if (process.platform === "win32") {
+    const { unsafeHostExecutionEnabled, createUnsafeHostProvider } = await import("./sandboxUnsafeHostProvider");
+    if (unsafeHostExecutionEnabled()) return createUnsafeHostProvider();
     // The dedicated Hyper-V VM worker is the only approved provider for governed JavaScript.
     // It is returned only when it can prove its complete identity; otherwise the fail-closed
     // AppContainer helper provider (no JavaScript capability) remains the only provider.
