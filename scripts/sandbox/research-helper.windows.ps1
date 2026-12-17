@@ -3,6 +3,7 @@
 # dynamic evaluation, command execution, network calls or PowerShell modules are used.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 $Forbidden = @('.env', '.git', 'node_modules', 'secrets', 'credentials', 'data', 'files', '.ssh', '.aws', '.npmrc')
 
