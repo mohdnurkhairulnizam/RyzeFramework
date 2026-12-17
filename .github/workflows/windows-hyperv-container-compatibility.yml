@@ -26,11 +26,20 @@ jobs:
       - name: Install dependencies
         shell: pwsh
         run: pnpm install --frozen-lockfile
+      - name: Build pinned Node Hyper-V worker image
+        shell: pwsh
+        run: >-
+          docker build --isolation=hyperv
+          --build-arg NODE_VERSION=20.20.2
+          --build-arg NODE_SHA256=dc3700fdd57a63eedb8fd7e3c7baaa32e6a740a1b904167ff4204bc68ed8bf77
+          --tag ryze-node-windows:ltsc2022
+          scripts/sandbox/windows-hyperv-worker
       - name: Run Hyper-V container compatibility spike
         id: compatibility
         shell: pwsh
         env:
-          RYZE_HYPERV_NODE_IMAGE: node:20-windowsservercore-ltsc2022
+          RYZE_HYPERV_NODE_IMAGE: ryze-node-windows:ltsc2022
+          RYZE_HYPERV_IMAGE_PREBUILT: "1"
           RYZE_HYPERV_REPORT: ${{ runner.temp }}\ryze-windows-hyperv-compatibility.json
         run: pnpm exec tsx scripts/sandbox/windows-hyperv-compat.ts
       - name: Publish diagnostic summary

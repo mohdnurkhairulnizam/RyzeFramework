@@ -58,9 +58,12 @@ async function main() {
   };
   if (!docker.ok) return finish(report, checks);
 
-  const pull = await command("docker", ["pull", image], 300_000);
-  checks.push(check("pinned-node-image-pull", pull, `image=${image}`));
-  if (!pull.ok) return finish(report, checks);
+  const imageReady = process.env.RYZE_HYPERV_IMAGE_PREBUILT === "1"
+    ? await command("docker", ["image", "inspect", image, "--format", "{{.Id}}"], 30_000)
+    : await command("docker", ["pull", image], 300_000);
+  checks.push(check("pinned-node-image-available", imageReady, `image=${image};prebuilt=${process.env.RYZE_HYPERV_IMAGE_PREBUILT === "1"}`));
+  report.imageAcquisition = { stdout: imageReady.stdout, stderr: imageReady.stderr };
+  if (!imageReady.ok) return finish(report, checks);
   const inspect = await command("docker", ["image", "inspect", image, "--format", "{{json .}}"], 30_000);
   checks.push(check("node-image-inspect", inspect));
   report.imageInspect = { stdout: inspect.stdout, stderr: inspect.stderr };
