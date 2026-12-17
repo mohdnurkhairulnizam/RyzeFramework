@@ -120,7 +120,22 @@ export async function resolvePinnedEgressAddress(
 export async function fetchPinnedEgressHttps(url: URL, options: RequestInit): Promise<Response> {
   if (url.protocol !== "https:" || url.username || url.password || url.hash) throw new Error("invalid-egress-url");
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
-  const pinned = await resolvePinnedEgressAddress(hostname);
+  const signal = options.signal ?? undefined;
+  if (signal?.aborted) throw new Error("egress-aborted");
+  let abortListener: (() => void) | undefined;
+  const abortPromise = signal ? new Promise<never>((_resolve, reject) => {
+    abortListener = () => reject(new Error("egress-aborted"));
+    signal.addEventListener("abort", abortListener, { once: true });
+  }) : null;
+  let pinned: EgressResolvedAddress;
+  try {
+    pinned = await (abortPromise
+      ? Promise.race([resolvePinnedEgressAddress(hostname), abortPromise])
+      : resolvePinnedEgressAddress(hostname));
+  } finally {
+    if (signal && abortListener) signal.removeEventListener("abort", abortListener);
+  }
+  if (signal?.aborted) throw new Error("egress-aborted");
   const headers = new Headers(options.headers);
   return await new Promise<Response>((resolve, reject) => {
     const request = httpsRequest({
@@ -154,7 +169,8 @@ export async function fetchPinnedEgressHttps(url: URL, options: RequestInit): Pr
         cancel() { response.destroy(); },
       });
       const status = response.statusCode && response.statusCode >= 200 && response.statusCode <= 599 ? response.statusCode : 502;
-      resolve(new Response(stream, { status, statusText: response.statusMessage, headers: responseHeaders }));
+      // Fetch Response forbids a non-null body for 204, 205 and 304.
+      resolve(new Response([204, 205, 304].includes(status) ? null : stream, { status, statusText: response.statusMessage, headers: responseHeaders }));
     });
     request.once("error", reject);
     request.end();
