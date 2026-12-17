@@ -35,6 +35,9 @@ jobs:
       - name: Run Windows AppContainer + Job Object sandbox boundary acceptance
         shell: pwsh
         run: pnpm exec vitest run server/sandboxBoundary.windows.test.ts
+      - name: Run Windows sandboxed researcher helper acceptance
+        shell: pwsh
+        run: pnpm exec vitest run server/governedSandboxedResearch.windows.test.ts server/governedResearch.test.ts
       - name: Run Windows ACL acceptance
         shell: pwsh
         run: pnpm exec vitest run server/governedOpenCodeWorkspace.windows.test.ts
