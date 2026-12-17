@@ -200,6 +200,25 @@ export function egressPolicyDigest(policy: EgressBrokerPolicy) {
   return crypto.createHash("sha256").update(JSON.stringify({ allowlist: [...policy.allowlist].sort(), maxRequests: policy.maxRequests, maxResponseBytes: policy.maxResponseBytes, maxTotalBytes: policy.maxTotalBytes, timeoutMs: policy.timeoutMs, maxConcurrent: policy.maxConcurrent, testOnlyInsecureLoopback: policy.testOnlyInsecureLoopback === true })).digest("hex");
 }
 
+function assertEgressPolicy(policy: EgressBrokerPolicy) {
+  const integerInRange = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
+  if (!Array.isArray(policy.allowlist) || policy.allowlist.length > 32) throw new Error("invalid-egress-allowlist");
+  for (const origin of policy.allowlist) {
+    let parsed: URL;
+    try { parsed = new URL(origin); } catch { throw new Error("invalid-egress-allowlist"); }
+    if (parsed.protocol !== "https:" || parsed.origin !== origin || parsed.pathname !== "/" || parsed.search || parsed.hash || parsed.username || parsed.password) {
+      throw new Error("invalid-egress-allowlist");
+    }
+  }
+  if (!integerInRange(policy.maxRequests, 1, 80)
+    || !integerInRange(policy.maxResponseBytes, 1, 2 * 1024 * 1024)
+    || !integerInRange(policy.maxTotalBytes, 1, 2 * 1024 * 1024)
+    || !integerInRange(policy.timeoutMs, 100, 60_000)
+    || !integerInRange(policy.maxConcurrent, 1, 4)) {
+    throw new Error("invalid-egress-policy-limits");
+  }
+}
+
 function isLoopbackTestAllowed(policy: EgressBrokerPolicy) {
   return policy.testOnlyInsecureLoopback === true && Boolean(process.env.VITEST_WORKER_ID);
 }
@@ -231,6 +250,7 @@ export function createResearchEgressBroker(input: {
   now?: () => Date;
 }) {
   const policy = input.policy;
+  assertEgressPolicy(policy);
   const fetchImpl = input.fetchImpl ?? fetchPinnedEgressHttps;
   const requestsDir = path.join(input.directory, "requests");
   const responsesDir = path.join(input.directory, "responses");
@@ -295,6 +315,12 @@ export function createResearchEgressBroker(input: {
         signal: controller.signal,
         headers: { "accept": "text/html,application/json,text/plain;q=0.9", "user-agent": "RyzeResearchEgressBroker/1.0" },
       });
+      // Even an injected/custom transport must not turn this broker into a
+      // redirect-following proxy. Every hop would require a separate policy check.
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        await response.body?.cancel().catch(() => undefined);
+        return deny(parsed.requestId, "redirect-not-followed", origin);
+      }
       // Stream into a bounded buffer. Reading the complete response before
       // truncation lets an allowlisted endpoint exhaust parent-process memory.
       const chunks: Buffer[] = [];
@@ -352,8 +378,8 @@ export function createResearchEgressBroker(input: {
     }
   };
 
-  const scan = () => {
-    if (stopped) return;
+  const scan = (drain = false) => {
+    if (stopped && !drain) return;
     let entries: string[];
     try { entries = fs.readdirSync(requestsDir); } catch { return; }
     for (const entry of entries) {
@@ -382,8 +408,27 @@ export function createResearchEgressBroker(input: {
     async stop(): Promise<EgressBrokerSummary> {
       stopped = true;
       clearInterval(interval);
-      scan();
-      await Promise.allSettled(Array.from(inflight));
+      // Drain already-queued requests in bounded batches. The former scan()
+      // call was a no-op after setting stopped=true, leaving requests pending
+      // until the tool timeout and omitting them from the final evidence.
+      while (true) {
+        scan(true);
+        const batch = Array.from(inflight);
+        if (batch.length) await Promise.allSettled(batch);
+        let pending = false;
+        try {
+          pending = fs.readdirSync(requestsDir).some(entry => {
+            if (!entry.endsWith(".json")) return false;
+            const requestId = entry.slice(0, -5);
+            if (!REQUEST_ID.test(requestId)) return false;
+            try {
+              const raw = fs.readFileSync(path.join(requestsDir, entry), "utf8");
+              return handled.get(requestId) !== crypto.createHash("sha256").update(raw).digest("hex");
+            } catch { return false; }
+          });
+        } catch { pending = false; }
+        if (!pending && inflight.size === 0) break;
+      }
       summary.stoppedAt = (input.now?.() ?? new Date()).toISOString();
       return this.summary();
     },
