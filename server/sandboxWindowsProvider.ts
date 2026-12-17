@@ -19,8 +19,16 @@ export function windowsSandboxLauncherPath() {
 }
 
 export function windowsSandboxLauncherDigest() {
-  const launcher = fs.readFileSync(windowsSandboxLauncherPath());
-  return crypto.createHash("sha256").update(MECHANISM).update(APP_CONTAINER_PREFIX).update(launcher).digest("hex");
+  const securityFiles = [
+    windowsSandboxLauncherPath(),
+    path.resolve(process.cwd(), "scripts", "sandbox", "windows-sandbox-probe.ps1"),
+    path.resolve(process.cwd(), "scripts", "sandbox", "research-helper.windows.ps1"),
+  ];
+  const hash = crypto.createHash("sha256").update(MECHANISM).update(APP_CONTAINER_PREFIX);
+  hash.update(fs.readFileSync(new URL(import.meta.url)));
+  hash.update(fs.readFileSync(new URL("sandboxBoundary.ts", import.meta.url)));
+  for (const file of securityFiles) hash.update(fs.readFileSync(file));
+  return hash.digest("hex");
 }
 
 function powershell() {
