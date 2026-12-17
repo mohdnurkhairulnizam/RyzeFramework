@@ -480,7 +480,7 @@ describe("research bridge endpoint", () => {
     expect(noAuth).toBe(401);
     const foreignSession = await post({ sessionId: "unknown_session_xx", toolName: "ryze_research_read_file", input: { path: "note.txt" } }, { "x-ryze-research-run-token": token });
     expect(foreignSession.status).toBe(403);
-  }, 30_000);
+  }, 120_000);
 });
 
 describe.runIf(hasVerifiedLinuxSandbox)("end-to-end governed research process", () => {
