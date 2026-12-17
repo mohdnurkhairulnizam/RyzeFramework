@@ -592,3 +592,9 @@ The response also correctly reports interactive browser/desktop control as **ava
 Interpretation: the Windows update and runtime response path are **owner-confirmed PASS**. WS2 remains open until the dedicated Hyper-V VM probe/lifecycle evidence is captured. WS4 remains open until exact browser origins, verified local Chromium, `/browser doctor`, and an owner-visible governed browser session are tested. Stage 3 remains **INCOMPLETE**.
 
 The beginner-friendly copy/paste validator is `scripts/windows/Test-Ryze-Stage3-Gates.ps1`; it stops at the first local failure and labels missing owner prerequisites as `BLOCKED` rather than treating them as a pass.
+
+### Owner copy/paste validator result — revision a04c048 — 2026-12-18
+
+The owner ran `scripts/windows/Test-Ryze-Stage3-Gates.ps1` from `C:\Users\mohdn\AppData\Local\Programs\RyzeFramework`. The revision marker matched `a04c048722a307605ac09f44f2c08a6fcf3ed495`; Node and pnpm were found; the provider-neutral worker protocol/launcher suite passed 3 files and 32 tests; and TypeScript validation passed.
+
+The validator correctly reported WS2 as `BLOCKED` because all dedicated Hyper-V worker settings are absent, including the explicit enable flag, VM name, credential file, pinned image digest, non-admin account, probe host and launcher script. It correctly reported WS4 as `BLOCKED` because `RYZE_BROWSER_ALLOWED_ORIGINS` is not configured, and no interactive browser session was opened. The repeated Hyper-V-unavailable messages in the provider-neutral tests are expected fail-closed diagnostics; those tests are not owner-device Hyper-V acceptance evidence. This is owner-confirmed update and local-validation evidence, but WS2, WS4 and overall Stage 3 remain **INCOMPLETE**.
