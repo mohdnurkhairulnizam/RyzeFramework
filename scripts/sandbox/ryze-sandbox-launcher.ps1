@@ -344,11 +344,16 @@ try {
 
 $name = [string]$request.appContainerName
 if ($name -notmatch '^[A-Za-z0-9._-]{3,64}$') { Fail 'AppContainer name is invalid.' }
-$command = [string]$request.command
-if (-not $command) { Fail 'Command is missing.' }
-if ($request.args -isnot [System.Array]) { Fail 'Arguments are invalid.' }
-$timeoutMs = [int]$request.timeoutMs
-if ($timeoutMs -lt 1 -or $timeoutMs -gt 1800000) { Fail 'Timeout is out of range.' }
+$cleanupOnly = $request.cleanupOnly -eq $true
+if (-not $cleanupOnly) {
+  $command = [string]$request.command
+  if (-not $command) { Fail 'Command is missing.' }
+  if ($request.args -isnot [System.Array]) { Fail 'Arguments are invalid.' }
+  $timeoutMs = [int]$request.timeoutMs
+  if ($timeoutMs -lt 1 -or $timeoutMs -gt 1800000) { Fail 'Timeout is out of range.' }
+} else {
+  $timeoutMs = 1
+}
 
 if (-not ('RyzeSandboxNative' -as [type])) {
   Add-Type -TypeDefinition $source -Language CSharp
@@ -394,6 +399,17 @@ function Remove-RyzeSandboxProfile {
     }
   }
   [RyzeSandboxNative]::DeleteProfile($name)
+}
+
+if ($cleanupOnly) {
+  try {
+    Remove-RyzeSandboxProfile
+    Write-Output 'RYZE_SANDBOX_CLEANUP:{"ok":"true"}'
+    exit 0
+  } catch {
+    Write-Output 'RYZE_SANDBOX_CLEANUP:{"ok":"false"}'
+    exit 70
+  }
 }
 
 try {
