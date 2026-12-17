@@ -79,7 +79,7 @@ async function main() {
   try {
     const sourceMount = `${source}:C:\\ryze-bundle\\source:ro`;
     const outputMount = `${output}:C:\\ryze-bundle\\output`;
-    const run = await command("docker", ["run", "--isolation=hyperv", "--network=none", "--rm", "-v", sourceMount, "-v", outputMount, image, "node", "C:\\ryze-bundle\\source\\probe.cjs"], 120_000);
+    const run = await command("docker", ["run", "--isolation=hyperv", "--network=none", "--rm", "-v", sourceMount, "-v", outputMount, image, "C:\\ryze-bundle\\source\\probe.cjs"], 120_000);
     checks.push(check("hyperv-isolated-node-probe", run, "isolation=hyperv;network=none"));
     report.run = { stdout: run.stdout, stderr: run.stderr, code: run.code };
     const outputFile = path.join(output, "probe.json");
