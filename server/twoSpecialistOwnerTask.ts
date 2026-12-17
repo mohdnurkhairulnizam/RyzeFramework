@@ -11,6 +11,7 @@ export type TwoSpecialistOwnerTaskResult = {
   status: "completed" | "blocked";
   researcher: SpecialistExecutionReport;
   implementer?: SpecialistExecutionReport;
+  failureReason?: string;
   consolidationDigest: string;
 };
 
@@ -77,7 +78,7 @@ export async function runTwoSpecialistOwnerTask(input: {
       await addTaskLog(input.ownerId, input.parentTaskId, "system", "error", `Implementer round ${round} blocked: ${message}`);
       if (message === previousFailure || round === 3) {
         await updateTask(input.ownerId, input.parentTaskId, { status: "FAILED", lifecycleState: "BLOCKED", summary: "The implementer did not produce verified evidence within three bounded rounds.", stopReason: message, nextAction: "Review implementation evidence before a separately authorized retry." });
-        return { parentTaskId: input.parentTaskId, status: "blocked", researcher, consolidationDigest: crypto.createHash("sha256").update(JSON.stringify({ researcher, failure: message, round })).digest("hex") };
+        return { parentTaskId: input.parentTaskId, status: "blocked", researcher, failureReason: message.slice(0, 1000), consolidationDigest: crypto.createHash("sha256").update(JSON.stringify({ researcher, failure: message, round })).digest("hex") };
       }
       previousFailure = message;
       await updateTask(input.ownerId, input.parentTaskId, { lifecycleState: "CONTINUING", nextAction: `Reassign the implementer with a new execution identity for correction round ${round + 1}.` });
