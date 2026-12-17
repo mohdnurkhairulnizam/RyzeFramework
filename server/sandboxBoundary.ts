@@ -90,6 +90,8 @@ export type SandboxRunResult = {
   stderr: string;
   durationMs: number;
   processId: number | null;
+  /** Unique per-launch AppContainer SID on Windows; absent on other providers. */
+  sandboxIdentity?: string;
 };
 
 export interface VerifiedSandboxProvider {
