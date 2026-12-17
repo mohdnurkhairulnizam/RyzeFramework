@@ -45,6 +45,42 @@ jobs:
           Get-FileHash installer\output\RyzeFramework-Windows-x64-Phase0.exe -Algorithm SHA256 | Format-List
           Get-Item installer\output\RyzeFramework-Windows-x64-Phase0.exe | Format-List Name,Length,FullName
 
+      - name: Build direct Windows update package
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $sourceRoot = Join-Path $PWD 'build\staging\RyzeFramework'
+          $updateRoot = Join-Path $PWD 'build\update-package'
+          New-Item -ItemType Directory -Force -Path $updateRoot | Out-Null
+          if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot 'Update-Ryze.cmd'))) { throw 'Audited source archive has no root Update-Ryze.cmd.' }
+          Get-ChildItem -LiteralPath $sourceRoot -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $updateRoot -Recurse -Force
+          }
+          foreach ($required in @('Update-Ryze.cmd','scripts\windows\Update-Ryze.ps1','scripts\windows\restore-deployment-manifest.json','ryze-source-revision.txt','scripts\sandbox\research-helper.windows.ps1')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $updateRoot $required) -PathType Leaf)) { throw "Update package is missing $required." }
+          }
+          $revision = (Get-Content -LiteralPath (Join-Path $updateRoot 'ryze-source-revision.txt') -Raw).Trim()
+          if ($revision -ne $env:GITHUB_SHA) { throw 'Update package revision marker does not match the workflow commit.' }
+          $updateZip = Join-Path $PWD 'build\package\RyzeFramework-Windows-x64-UpdatePackage.zip'
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($updateRoot, $updateZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+          $zipHash = (Get-FileHash -LiteralPath $updateZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $zipBytes = (Get-Item -LiteralPath $updateZip).Length
+          $zipName = [IO.Path]::GetFileName($updateZip)
+          "$zipHash  $zipName" | Set-Content -LiteralPath (Join-Path $PWD 'build\package\RyzeFramework-Windows-x64-UpdatePackage-SHA256.txt') -Encoding ascii
+          $listing = Get-ChildItem -LiteralPath $updateRoot -Recurse -File | Sort-Object FullName | ForEach-Object {
+            [PSCustomObject]@{ path = $_.FullName.Substring($updateRoot.Length + 1).Replace('\','/'); bytes = $_.Length }
+          }
+          $listing | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $PWD 'build\package\RyzeFramework-Windows-x64-UpdatePackage-file-listing.json') -Encoding utf8
+          @{
+            revision = $revision
+            fileCount = @($listing).Count
+            bytes = $zipBytes
+            sha256 = $zipHash
+            rootUpdater = 'Update-Ryze.cmd'
+            packageMode = 'direct-update-root-no-nested-archive'
+          } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $PWD 'build\package\RyzeFramework-Windows-x64-UpdatePackage-manifest.json') -Encoding utf8
+          Write-Host "Direct update package: $zipName ($zipBytes bytes; $($listing.Count) files; SHA256 $zipHash)"
+
       - name: Write artifact manifest
         shell: pwsh
         run: |
@@ -64,5 +100,9 @@ jobs:
             installer/output/RyzeFramework-Windows-x64-Phase0.exe
             build/package/RyzeFramework-source.zip
             build/package/windows-installer-manifest.json
+            build/package/RyzeFramework-Windows-x64-UpdatePackage.zip
+            build/package/RyzeFramework-Windows-x64-UpdatePackage-SHA256.txt
+            build/package/RyzeFramework-Windows-x64-UpdatePackage-file-listing.json
+            build/package/RyzeFramework-Windows-x64-UpdatePackage-manifest.json
           if-no-files-found: error
           retention-days: 30
