@@ -79,12 +79,14 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
   const appContainerName = APP_CONTAINER_PREFIX + crypto.randomBytes(16).toString("hex");
   const readOnlyPaths = request.readOnlyPaths.map(p => path.resolve(p));
   const writablePaths = request.writablePaths.map(p => path.resolve(p));
-  const cleanupProfile = () => {
+  const cleanupProfile = (): { ok: boolean; sandboxIdentity?: string } => {
     try {
       fs.writeFileSync(cleanupRequestFile, JSON.stringify({ cleanupOnly: true, appContainerName, readOnlyPaths, writablePaths, stdoutFile, stderrFile }), { mode: 0o600 });
       const cleanup = spawnSync(powershell(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", windowsSandboxLauncherPath(), "-RequestFile", cleanupRequestFile], { encoding: "utf8", timeout: 60_000, windowsHide: true });
-      return cleanup.status === 0 && (cleanup.stdout ?? "").includes("RYZE_SANDBOX_CLEANUP:");
-    } catch { return false; }
+      const match = (cleanup.stdout ?? "").match(/RYZE_SANDBOX_CLEANUP:(\{.*\})/);
+      const payload = match ? JSON.parse(match[1]) as { ok?: string; appContainerSid?: string } : undefined;
+      return { ok: cleanup.status === 0 && payload?.ok === "true", sandboxIdentity: payload?.appContainerSid };
+    } catch { return { ok: false }; }
   };
   const maxBytes = Math.min(request.maxOutputBytes ?? 1024 * 1024, 4 * 1024 * 1024);
   fs.writeFileSync(requestFile, JSON.stringify({
@@ -114,10 +116,10 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
     try {
       child = spawn(powershell(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", windowsSandboxLauncherPath(), "-RequestFile", requestFile], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
     } catch (error) {
-      const cleanupOk = cleanupProfile();
+      const cleanup = cleanupProfile();
       fs.rmSync(dir, { recursive: true, force: true });
       const detail = error instanceof Error ? error.message.slice(0, 200) : "launch failed";
-      resolve({ status: "launch_failed", exitCode: null, stdout: "", stderr: detail + (cleanupOk ? "" : " AppContainer cleanup could not be verified."), durationMs: Date.now() - started, processId: null });
+      resolve({ status: "launch_failed", exitCode: null, stdout: "", stderr: detail + (cleanup.ok ? "" : " AppContainer cleanup could not be verified."), durationMs: Date.now() - started, processId: null, sandboxIdentity: cleanup.sandboxIdentity });
       return;
     }
     let launcherStdout = "";
@@ -134,10 +136,11 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
       if (!settled) {
         settled = true;
         clearTimeout(timer);
-        const cleanupOk = cleanupProfile();
+        request.signal?.removeEventListener("abort", onAbort);
+        const cleanup = cleanupProfile();
         fs.rmSync(dir, { recursive: true, force: true });
-        const detail = cleanupOk ? "Sandbox launcher could not start." : "Sandbox launcher could not start; AppContainer cleanup could not be verified.";
-        resolve({ status: "launch_failed", exitCode: null, stdout: "", stderr: detail, durationMs: Date.now() - started, processId: null });
+        const detail = cleanup.ok ? "Sandbox launcher could not start." : "Sandbox launcher could not start; AppContainer cleanup could not be verified.";
+        resolve({ status: "launch_failed", exitCode: null, stdout: "", stderr: detail, durationMs: Date.now() - started, processId: null, sandboxIdentity: cleanup.sandboxIdentity });
       }
     });
     child.once("close", code => {
@@ -151,11 +154,11 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
       let launcher: LauncherResult | undefined;
       try { launcher = match ? JSON.parse(match[1]) as LauncherResult : undefined; } catch { launcher = undefined; }
       if (!launcher || launcher.ok !== "true") {
-        const cleanupOk = cleanupProfile();
+        const cleanup = cleanupProfile();
         fs.rmSync(dir, { recursive: true, force: true });
         const detail = launcher?.error ?? ("launcher exited " + code);
-        const cleanupDetail = cleanupOk ? "" : "\n[sandbox] AppContainer ACL/profile cleanup could not be verified.";
-        resolve({ status: status ?? "launch_failed", exitCode: null, stdout, stderr: (stderr + "\n[sandbox] " + detail + cleanupDetail).slice(0, maxBytes), durationMs: Date.now() - started, processId: null });
+        const cleanupDetail = cleanup.ok ? "" : "\n[sandbox] AppContainer ACL/profile cleanup could not be verified.";
+        resolve({ status: status ?? "launch_failed", exitCode: null, stdout, stderr: (stderr + "\n[sandbox] " + detail + cleanupDetail).slice(0, maxBytes), durationMs: Date.now() - started, processId: null, sandboxIdentity: cleanup.sandboxIdentity });
         return;
       }
       fs.rmSync(dir, { recursive: true, force: true });
