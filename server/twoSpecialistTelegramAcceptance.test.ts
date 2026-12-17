@@ -14,6 +14,7 @@ mkdirSync(path.join(source, "src"), { recursive: true });
 mkdirSync(bin, { recursive: true });
 writeFileSync(path.join(source, "src/parser.ts"), "export const parser = 'baseline';\n");
 writeFileSync(path.join(source, "package.json"), JSON.stringify({ name: "synthetic-source", devDependencies: { typescript: "5.9.3" }, scripts: { check: "node -e \"if (!require('fs').readFileSync('src/parser.ts','utf8').includes('implemented through fake OpenCode')) process.exit(1)\"" } }) + "\n");
+writeFileSync(path.join(source, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true, target: "ES2022", module: "ESNext", moduleResolution: "Bundler", skipLibCheck: true, noEmit: true }, include: ["src/**/*.ts"] }) + "\n");
 execFileSync("git", ["init", "-q", source]);
 execFileSync("git", ["-C", source, "config", "user.email", "acceptance@example.test"]);
 execFileSync("git", ["-C", source, "config", "user.name", "Acceptance"]);
