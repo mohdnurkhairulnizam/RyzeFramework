@@ -112,7 +112,7 @@ export function isPublicEgressAddress(input: string): boolean {
     const second = words[1];
     // Conservatively allow only selected global-unicast space. This excludes
     // special-purpose, documentation, transition and IPv4-mapped forms.
-    if (first < 0x2000 || first > 0x3fff || first === 0x2000 || first === 0x3fff) return false;
+    if (first < 0x2000 || first > 0x3fff || first === 0x2000 || first === 0x3ffe || first === 0x3fff) return false;
     if (first === 0x2001 && second <= 0x01ff) return false;
     if (first === 0x2001 && second === 0x0db8) return false;
     if (first === 0x2002) return false;
