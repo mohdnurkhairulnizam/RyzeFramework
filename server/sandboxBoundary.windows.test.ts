@@ -49,17 +49,17 @@ describe.skipIf(process.platform !== "win32")("Windows AppContainer + Job Object
       const childScript = path.join(dir, "child.ps1");
       const parentScript = path.join(dir, "parent.ps1");
       const marker = path.join(dir, "child.txt");
-      fs.writeFileSync(childScript, "[System.Threading.Thread]::Sleep(4000); [System.IO.File]::WriteAllText($env:RYZE_CHILD_MARKER, 'alive')\\n");
+      fs.writeFileSync(childScript, "[System.Threading.Thread]::Sleep(4000); [System.IO.File]::WriteAllText($env:RYZE_CHILD_MARKER, 'alive')\n");
       fs.writeFileSync(parentScript, [
         "$info = [System.Diagnostics.ProcessStartInfo]::new()",
         "$info.FileName = $env:RYZE_PROBE_POWERSHELL",
-        "$info.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \\"' + $env:RYZE_CHILD_SCRIPT + '\\"'",
+        "$info.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"' + $env:RYZE_CHILD_SCRIPT + '\"'",
         "$info.UseShellExecute = $false",
         "$info.CreateNoWindow = $true",
         "[void][System.Diagnostics.Process]::Start($info)",
         "[System.Threading.Thread]::Sleep(60000)",
         "",
-      ].join("\\n"));
+      ].join("\n"));
       const running = provider.run({
         command: powershell,
         args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", parentScript],
