@@ -106,8 +106,10 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
     try {
       child = spawn(powershell(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", windowsSandboxLauncherPath(), "-RequestFile", requestFile], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
     } catch (error) {
+      const cleanupOk = cleanupProfile();
       fs.rmSync(dir, { recursive: true, force: true });
-      resolve({ status: "launch_failed", exitCode: null, stdout: "", stderr: error instanceof Error ? error.message.slice(0, 200) : "launch failed", durationMs: Date.now() - started, processId: null });
+      const detail = error instanceof Error ? error.message.slice(0, 200) : "launch failed";
+      resolve({ status: "launch_failed", exitCode: null, stdout: "", stderr: detail + (cleanupOk ? "" : " AppContainer cleanup could not be verified."), durationMs: Date.now() - started, processId: null });
       return;
     }
     let launcherStdout = "";
@@ -120,7 +122,16 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
     const onAbort = () => { status = "cancelled"; kill(); };
     if (request.signal?.aborted) onAbort(); else request.signal?.addEventListener("abort", onAbort, { once: true });
     child.stdout?.on("data", (chunk: Buffer) => { if (launcherStdout.length < 64_000) launcherStdout += chunk.toString("utf8"); });
-    child.once("error", () => { if (!settled) { settled = true; clearTimeout(timer); fs.rmSync(dir, { recursive: true, force: true }); resolve({ status: "launch_failed", exitCode: null, stdout: "", stderr: "Sandbox launcher could not start.", durationMs: Date.now() - started, processId: null }); } });
+    child.once("error", () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        const cleanupOk = cleanupProfile();
+        fs.rmSync(dir, { recursive: true, force: true });
+        const detail = cleanupOk ? "Sandbox launcher could not start." : "Sandbox launcher could not start; AppContainer cleanup could not be verified.";
+        resolve({ status: "launch_failed", exitCode: null, stdout: "", stderr: detail, durationMs: Date.now() - started, processId: null });
+      }
+    });
     child.once("close", code => {
       if (settled) return;
       settled = true;
@@ -128,14 +139,18 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
       request.signal?.removeEventListener("abort", onAbort);
       const stdout = read(stdoutFile);
       const stderr = read(stderrFile);
-      fs.rmSync(dir, { recursive: true, force: true });
       const match = launcherStdout.match(/RYZE_SANDBOX_RESULT:(\{.*\})/);
       let launcher: LauncherResult | undefined;
       try { launcher = match ? JSON.parse(match[1]) as LauncherResult : undefined; } catch { launcher = undefined; }
       if (!launcher || launcher.ok !== "true") {
-        resolve({ status: status ?? "launch_failed", exitCode: null, stdout, stderr: `${stderr}\n[sandbox] ${launcher?.error ?? `launcher exited ${code}`}`.slice(0, maxBytes), durationMs: Date.now() - started, processId: null });
+        const cleanupOk = cleanupProfile();
+        fs.rmSync(dir, { recursive: true, force: true });
+        const detail = launcher?.error ?? ("launcher exited " + code);
+        const cleanupDetail = cleanupOk ? "" : "\n[sandbox] AppContainer ACL/profile cleanup could not be verified.";
+        resolve({ status: status ?? "launch_failed", exitCode: null, stdout, stderr: (stderr + "\n[sandbox] " + detail + cleanupDetail).slice(0, maxBytes), durationMs: Date.now() - started, processId: null });
         return;
       }
+      fs.rmSync(dir, { recursive: true, force: true });
       const childExit = Number.parseInt(launcher.exitCode ?? "-1", 10);
       const finalStatus: SandboxRunResult["status"] = status === "cancelled" ? "cancelled" : launcher.timedOut === "true" ? "timed_out" : childExit === 0 ? "succeeded" : "failed";
       resolve({ status: finalStatus, exitCode: Number.isFinite(childExit) ? childExit : null, stdout, stderr, durationMs: Date.now() - started, processId: launcher.pid ? Number.parseInt(launcher.pid, 10) : null, sandboxIdentity: launcher.appContainerSid });
