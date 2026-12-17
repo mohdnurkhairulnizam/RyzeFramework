@@ -153,6 +153,9 @@ describe("capability inventory", () => {
     expect(byId.get("browser.interactive_control")!.disposition).toBe("available_after_setup");
     expect(byId.get("accounts.github")!.disposition).toBe("available_after_setup");
     expect(byId.get("skill.brief-writer")).toMatchObject({ disposition: "available_now" });
+    const specialists = byId.get("governed.specialist_delegation");
+    expect(specialists?.detail).toContain("Windows AppContainer + Job Object");
+    expect(specialists?.detail).not.toMatch(/non-Node helper exists/);
     expect(byId.get("opencode.native_workspace_tools")!.disposition).toBe("available_after_setup");
     expect(deriveDisposition(["registered", "unavailable"])).toBe("unavailable");
     expect(deriveDisposition([])).toBe("unknown");
