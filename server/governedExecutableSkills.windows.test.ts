@@ -18,7 +18,7 @@ describe.skipIf(!provider)("Windows AppContainer executable skill lifecycle (hos
     expect(boundary.childProcessCoverage).toBe("verified"); expect(boundary.filesystemIsolation).toBe("verified");
     const options = { sqlite, dataRoot: root };
     const staged = await stageExecutableSkill({ ownerId: 1, sourcePath: source, authorizeTestExecution: true, options });
-    expect(staged.status).toBe("tested"); expect(staged.revisionStatus).toBe("TESTED"); expect(staged.approvalRequirement).not.toBeNull();
+    expect(staged.status, staged.reason).toBe("tested"); expect(staged.revisionStatus).toBe("TESTED"); expect(staged.approvalRequirement).not.toBeNull();
     await expect(activateExecutableSkill(1, staged.revisionId!, "windows-approval", () => false, options)).rejects.toThrow(/approval callback/);
     const active = await activateExecutableSkill(1, staged.revisionId!, "windows-approval", () => true, options);
     expect(active.status).toBe("ACTIVE");
