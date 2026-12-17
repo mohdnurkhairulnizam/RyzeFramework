@@ -404,7 +404,7 @@ function Remove-RyzeSandboxProfile {
 if ($cleanupOnly) {
   try {
     Remove-RyzeSandboxProfile
-    Write-Output 'RYZE_SANDBOX_CLEANUP:{"ok":"true"}'
+    Write-Output ('RYZE_SANDBOX_CLEANUP:' + (@{ ok = 'true'; appContainerSid = $sid } | ConvertTo-Json -Compress))
     exit 0
   } catch {
     Write-Output 'RYZE_SANDBOX_CLEANUP:{"ok":"false"}'
