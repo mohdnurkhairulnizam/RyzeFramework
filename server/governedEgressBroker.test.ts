@@ -139,6 +139,37 @@ describe("research egress broker", () => {
     expect((await broker.stop()).totalBytes).toBe(5);
   });
 
+  it("cancels a streaming response as soon as the configured byte cap is reached", async () => {
+    const root = makeRoot();
+    let pulls = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array([65]));
+      },
+      cancel() { cancelled = true; },
+    });
+    const fetchImpl = (async () => new Response(body, {
+      status: 200,
+      headers: { "content-type": "text/plain" },
+    })) as typeof fetch;
+    const broker = createResearchEgressBroker({
+      directory: root,
+      policy: makePolicy({ maxResponseBytes: 3, maxTotalBytes: 3 }),
+      fetchImpl,
+      pollMs: 5,
+    });
+    const id = "m".repeat(16);
+    writeRequest(root, id);
+    await waitFor(() => fs.existsSync(path.join(root, "responses", id + ".json")));
+    expect(Buffer.from(String(readResponse(root, id).bodyBase64), "base64").toString("utf8")).toBe("AAA");
+    expect(readResponse(root, id)).toMatchObject({ truncated: true });
+    expect(cancelled).toBe(true);
+    expect(pulls).toBeLessThan(10);
+    await broker.stop();
+  });
+
   it("denies unallowlisted origins, non-HTTPS URLs, credentials, fragments and non-GET methods", async () => {
     const root = makeRoot();
     const fetchImpl = vi.fn(async () => new Response("must-not-fetch")) as unknown as typeof fetch;
