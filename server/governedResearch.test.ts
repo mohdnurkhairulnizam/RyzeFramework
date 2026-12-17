@@ -69,7 +69,7 @@ describe("research egress broker", () => {
     await b.stop();
     expect(calls).toEqual(["https://example.com/redirect"]);
     const response = JSON.parse(fs.readFileSync(path.join(dir, "responses", `${"1".repeat(16)}.json`), "utf8"));
-    expect(response).toMatchObject({ status: "ok", httpStatus: 302 });
+    expect(response).toMatchObject({ status: "denied", error: "redirect-not-followed" });
   });
 
   it("enforces request, byte and idempotency budgets", async () => {
