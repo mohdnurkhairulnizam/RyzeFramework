@@ -363,6 +363,55 @@ describe("research tool registry", () => {
   });
 });
 
+describe("research broker response integrity", () => {
+  async function deliverBrokerResponse(responseDigest: string | ((payload: Record<string, unknown>) => string)) {
+    await db.getDb();
+    await db.ensureLocalOwner();
+    const { run } = await runs.createResearchRun({ ownerId: 1, parentTaskId: "task_broker_integrity", workspaceRoot: dataRoot, allowedPaths: [], egressPolicyDigest: "digest" });
+    const directory = path.join(dataRoot, "broker-integrity-" + run.runId);
+    fs.mkdirSync(path.join(directory, "requests"), { recursive: true });
+    fs.mkdirSync(path.join(directory, "responses"), { recursive: true });
+    const fakeBroker = { summary: () => ({ directory }) } as never;
+    const registry = runs.createResearchToolRegistry(run, fakeBroker);
+    const resultPromise = integration.executeOpenCodeToolRequest(registry, {
+      sessionId: "session_integrity",
+      toolName: "ryze_research_fetch",
+      input: { url: "https://example.com/research" },
+      ownerId: 1,
+      origin: { kind: "dashboard", ownerId: 1, senderId: "test" },
+      ownerConfirmed: false,
+      maximumRisk: "L0_READ",
+    }, "enabled");
+    await waitFor(() => fs.readdirSync(path.join(directory, "requests")).length === 1);
+    const requestName = fs.readdirSync(path.join(directory, "requests"))[0];
+    const request = JSON.parse(fs.readFileSync(path.join(directory, "requests", requestName), "utf8"));
+    const payload: Record<string, unknown> = {
+      requestId: request.requestId,
+      status: "ok",
+      httpStatus: 200,
+      contentType: "text/plain",
+      bodyBase64: Buffer.from("verified researcher content").toString("base64"),
+      truncated: false,
+    };
+    const digest = typeof responseDigest === "function" ? responseDigest(payload) : responseDigest;
+    fs.writeFileSync(path.join(directory, "responses", requestName), JSON.stringify({ ...payload, digest }));
+    return resultPromise;
+  }
+
+  it("accepts only a response whose digest and request id match the broker mailbox", async () => {
+    const digest = (payload: Record<string, unknown>) => crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+    const result = await deliverBrokerResponse(digest);
+    expect(result.status).toBe("completed");
+    expect((result as { value: { ok: boolean; text: string } }).value).toMatchObject({ ok: true, text: "verified researcher content" });
+  });
+
+  it("rejects a modified broker response before returning content to the researcher", async () => {
+    const result = await deliverBrokerResponse("0".repeat(64));
+    expect(result.status).toBe("completed");
+    expect((result as { value: { ok: boolean; error: string } }).value).toMatchObject({ ok: false, error: "egress-response-integrity-failed" });
+  });
+});
+
 describe("research bridge endpoint", () => {
   let server: http.Server;
   let port: number;
