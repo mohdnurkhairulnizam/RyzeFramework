@@ -117,6 +117,7 @@ export function createResearchEgressBroker(input: {
   const summary: EgressBrokerSummary = { directory: input.directory, startedAt: (input.now?.() ?? new Date()).toISOString(), stoppedAt: null, requestsSeen: 0, served: 0, denied: 0, replayed: 0, totalBytes: 0, events: [], policyDigest: egressPolicyDigest(policy) };
   const handled = new Map<string, string>(); // requestId -> request digest
   const inflight = new Set<Promise<void>>();
+  let reservedBytes = 0;
   let stopped = false;
 
   const record = (event: Omit<EgressEvent, "at">) => {
@@ -158,7 +159,11 @@ export function createResearchEgressBroker(input: {
     if (!loopbackTest && parsed.url.protocol !== "https:") return deny(parsed.requestId, "https-required", origin);
     if (!loopbackTest && !policy.allowlist.includes(origin)) return deny(parsed.requestId, "origin-not-allowlisted", origin);
     if (summary.requestsSeen > policy.maxRequests) return deny(parsed.requestId, "request-budget-exhausted", origin);
-    if (summary.totalBytes >= policy.maxTotalBytes) return deny(parsed.requestId, "byte-budget-exhausted", origin);
+    const byteLimit = Math.min(policy.maxResponseBytes, policy.maxTotalBytes - summary.totalBytes - reservedBytes);
+    if (byteLimit <= 0) return deny(parsed.requestId, "byte-budget-exhausted", origin);
+    // Reserve the remaining aggregate budget before awaiting the network. Without
+    // reservations, concurrent responses can each consume the same remaining bytes.
+    reservedBytes += byteLimit;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), policy.timeoutMs);
     try {
@@ -170,8 +175,6 @@ export function createResearchEgressBroker(input: {
       });
       // Stream into a bounded buffer. Reading the complete response before
       // truncation lets an allowlisted endpoint exhaust parent-process memory.
-      const remainingBudget = Math.max(0, policy.maxTotalBytes - summary.totalBytes);
-      const byteLimit = Math.min(policy.maxResponseBytes, remainingBudget);
       const chunks: Buffer[] = [];
       let received = 0;
       let truncated = false;
@@ -222,6 +225,7 @@ export function createResearchEgressBroker(input: {
     } catch {
       deny(parsed.requestId, controller.signal.aborted ? "timeout" : "fetch-failed", origin);
     } finally {
+      reservedBytes = Math.max(0, reservedBytes - byteLimit);
       clearTimeout(timer);
     }
   };
@@ -232,7 +236,7 @@ export function createResearchEgressBroker(input: {
     try { entries = fs.readdirSync(requestsDir); } catch { return; }
     for (const entry of entries) {
       if (!entry.endsWith(".json")) continue;
-      if (inflight.size >= policy.maxConcurrent + 1) break;
+      if (inflight.size >= policy.maxConcurrent) break;
       const requestId = entry.slice(0, -5);
       if (!REQUEST_ID.test(requestId)) continue;
       const file = path.join(requestsDir, entry);
