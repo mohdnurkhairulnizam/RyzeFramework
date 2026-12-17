@@ -86,8 +86,12 @@ export function isPublicEgressAddress(input: string): boolean {
     // Only global-unicast 2000::/3 is eligible. This excludes unspecified,
     // loopback, link-local, ULA, multicast, IPv4-mapped and transition forms.
     const first = Number.parseInt(normalized.split(":")[0] || "0", 16);
-    if (!Number.isFinite(first) || first < 0x2000 || first > 0x3fff) return false;
-    if (normalized.startsWith("2001:db8:") || normalized.startsWith("2001:0000:") || normalized.startsWith("2002:")) return false;
+    if (!Number.isFinite(first) || first < 0x2000 || first > 0x3fff || first === 0x3ffe || first === 0x3fff) return false;
+    if (
+      normalized.startsWith("2001:db8:") || normalized.startsWith("2001:0000:")
+      || normalized.startsWith("2001:2:") || normalized.startsWith("2001:10:")
+      || normalized.startsWith("2001:20:") || normalized.startsWith("2002:")
+    ) return false;
     if (normalized.startsWith("::ffff:")) return false;
     return true;
   }
