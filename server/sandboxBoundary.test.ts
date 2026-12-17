@@ -34,7 +34,7 @@ describe("sandbox probe evaluation", () => {
   it("accepts a fully isolated observation set", () => {
     const checks = evaluateSandboxProbe(allDenied);
     expect(checks.every(check => check.passed)).toBe(true);
-    expect(checks).toHaveLength(9);
+    expect(checks).toHaveLength(12);
   });
 
   it("fails closed when the sandboxed process reaches the network", () => {
