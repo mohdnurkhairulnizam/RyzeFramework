@@ -3,7 +3,7 @@ name: Windows specialist security acceptance
 on:
   workflow_dispatch:
   push:
-    branches: [ryzegpt, gptWS6, 'ci/**']
+    branches: [ryzegpt, WS2, gptWS6, 'ci/**']
 
 jobs:
   windows-specialist-security:
