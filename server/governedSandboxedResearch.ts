@@ -108,7 +108,10 @@ export async function runSandboxedResearchOperation(request: ResearchOp, options
     });
     if (result.status === "cancelled") return { ok: false, error: "cancelled" };
     if (result.status === "timed_out") return { ok: false, error: "timed-out" };
-    if (result.status !== "succeeded") return { ok: false, error: `sandbox-${result.status}` };
+    if (result.status !== "succeeded") {
+      const diagnostic = result.stderr.split(/\r?\n/).map(line => line.trim()).find(Boolean)?.slice(0, 180);
+      return { ok: false, error: diagnostic ? `sandbox-${result.status}: ${diagnostic}` : `sandbox-${result.status}` };
+    }
     const lines = result.stdout.trim().split(/\r?\n/);
     for (let index = lines.length - 1; index >= 0; index -= 1) {
       const line = lines[index];
