@@ -31,7 +31,7 @@ describe.skipIf(process.platform !== "win32")("Windows AppContainer + Job Object
       const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
       const request = {
         command: powershell,
-        args: ["-NoProfile", "-NonInteractive", "-Command", "Write-Output 'identity-check'"],
+        args: ["-NoProfile", "-NonInteractive", "-Command", "[Console]::Out.Write('identity-check')"],
         cwd: dir,
         env: {},
         readOnlyPaths: [],
