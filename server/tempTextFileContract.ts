@@ -158,6 +158,15 @@ function normalizeBody(raw: string): string | null {
 export function parseTempTextFileRequest(prompt: string): TempTextFileRequest | null {
   if (typeof prompt !== "string" || !prompt || prompt.length > 20_000) return null;
   prompt = prompt.replace(/\r\n?/g, "\n");
+  // Telegram may preserve an outer Markdown fence around the entire pasted prompt.
+  // Remove only that complete wrapper; the inner ```text body remains data for the
+  // bounded parser below and is never executed or interpreted as a command.
+  const promptLines = prompt.split("\n");
+  if (promptLines.length >= 3
+    && /^\s*```(?:text|txt)?\s*$/i.test(promptLines[0]!)
+    && /^\s*```\s*$/.test(promptLines[promptLines.length - 1]!)) {
+    prompt = promptLines.slice(1, -1).join("\n");
+  }
   // The exact body is file content only: it is excluded from every target/path check below,
   // so shell-looking lines, drive-letter text or %TEMP% text inside the body are never interpreted.
   const body = extractExactBody(prompt);

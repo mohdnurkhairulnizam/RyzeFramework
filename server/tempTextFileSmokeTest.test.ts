@@ -168,6 +168,14 @@ describe("bounded temp-text-file contract parsing", () => {
     expect(combined!.content).toBe("RYZE LIVE SMOKE TEST 002\n");
   });
 
+  it("unwraps an outer Markdown fence while preserving the inner exact text body", () => {
+    const outer = "```\n" + FENCED_PROMPT + "\n```";
+    const parsed = parseTempTextFileRequest(outer);
+    expect(parsed).toMatchObject({ directory: "Ryze-Test-002", filename: "ryze-live-test-002.txt" });
+    expect(parsed!.content).toBe(EXPECTED_CONTENT);
+    expect(parsed!.contentSha256).toBe(EXPECTED_SHA);
+  });
+
   it.each([
     ["traversal in directory", EXACT_PROMPT.replace("%TEMP%\\Ryze-Test-002", "%TEMP%\\..\\Ryze-Test-002")],
     ["absolute Windows path", EXACT_PROMPT.replace("%TEMP%\\Ryze-Test-002", "C:\\Windows\\Temp\\Ryze")],
