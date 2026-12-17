@@ -354,7 +354,7 @@ export function createResearchEgressBroker(input: {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), policy.timeoutMs);
     try {
-      const response = await fetchImpl(parsed.url.toString(), {
+      const response = await fetchImpl(parsed.url, {
         method: "GET",
         redirect: "manual",
         signal: controller.signal,
