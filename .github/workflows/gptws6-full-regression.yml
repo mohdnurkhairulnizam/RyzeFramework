@@ -1,0 +1,42 @@
+name: gptWS6 full regression
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gptWS6]
+
+permissions:
+  contents: read
+
+jobs:
+  full-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out gptWS6
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enable pnpm through Corepack
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.18.0 --activate
+      - name: Install frozen dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run complete Vitest suite
+        run: pnpm test
+      - name: Run TypeScript validation
+        run: pnpm check
+      - name: Build standalone production server
+        run: pnpm build:local
+      - name: Run Python worker tests
+        run: pnpm worker:test
+      - name: Check patch whitespace
+        run: git diff --check
