@@ -62,6 +62,30 @@ const REQUEST_ID = /^[a-f0-9]{16,64}$/;
 const MAX_REQUEST_BYTES = 4096;
 const MAX_EVENTS = 200;
 
+function parseIpv6Words(input: string): number[] | null {
+  if (input.includes("%")) return null;
+  let value = input.toLowerCase();
+  if (value.includes(".")) {
+    const split = value.lastIndexOf(":");
+    if (split < 0) return null;
+    const ipv4 = value.slice(split + 1);
+    if (isIP(ipv4) !== 4) return null;
+    const octets = ipv4.split(".").map(Number);
+    const high = ((octets[0] << 8) | octets[1]).toString(16);
+    const low = ((octets[2] << 8) | octets[3]).toString(16);
+    value = value.slice(0, split + 1) + high + ":" + low;
+  }
+  const halves = value.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - left.length - right.length;
+  if ((halves.length === 1 && missing !== 0) || (halves.length === 2 && missing < 1)) return null;
+  const groups = halves.length === 1 ? left : [...left, ...Array(missing).fill("0"), ...right];
+  if (groups.length !== 8 || groups.some(group => !/^[0-9a-f]{1,4}$/.test(group))) return null;
+  return groups.map(group => Number.parseInt(group, 16));
+}
+
 export type EgressResolvedAddress = { address: string; family: number };
 
 /** Conservative destination screening for a broker running outside the sandbox. */
@@ -82,17 +106,17 @@ export function isPublicEgressAddress(input: string): boolean {
     return true;
   }
   if (family === 6) {
-    const normalized = address.toLowerCase();
-    // Only global-unicast 2000::/3 is eligible. This excludes unspecified,
-    // loopback, link-local, ULA, multicast, IPv4-mapped and transition forms.
-    const first = Number.parseInt(normalized.split(":")[0] || "0", 16);
-    if (!Number.isFinite(first) || first < 0x2000 || first > 0x3fff || first === 0x3ffe || first === 0x3fff) return false;
-    if (
-      normalized.startsWith("2001:db8:") || normalized.startsWith("2001:0000:")
-      || normalized.startsWith("2001:2:") || normalized.startsWith("2001:10:")
-      || normalized.startsWith("2001:20:") || normalized.startsWith("2002:")
-    ) return false;
-    if (normalized.startsWith("::ffff:")) return false;
+    const words = parseIpv6Words(address);
+    if (!words) return false;
+    const first = words[0];
+    const second = words[1];
+    // Conservatively allow only selected global-unicast space. This excludes
+    // special-purpose, documentation, transition and IPv4-mapped forms.
+    if (first < 0x2000 || first > 0x3fff || first === 0x2000 || first === 0x3fff) return false;
+    if (first === 0x2001 && second <= 0x01ff) return false;
+    if (first === 0x2001 && second === 0x0db8) return false;
+    if (first === 0x2002) return false;
+    if (words.slice(0, 5).every(word => word === 0) && words[5] === 0xffff) return false;
     return true;
   }
   return false;
