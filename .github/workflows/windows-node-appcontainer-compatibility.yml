@@ -1,0 +1,34 @@
+name: Windows Node AppContainer compatibility diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [WS2]
+
+jobs:
+  node-appcontainer-compatibility:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22, 24]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Enable pnpm through Corepack
+        shell: pwsh
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.5 --activate
+      - name: Install dependencies
+        shell: pwsh
+        run: pnpm install --frozen-lockfile
+      - name: Run Node AppContainer compatibility diagnostic
+        shell: pwsh
+        run: pnpm exec tsx scripts/sandbox/windows-node-appcontainer-compat.ts
