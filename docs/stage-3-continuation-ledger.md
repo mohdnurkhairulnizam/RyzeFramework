@@ -582,3 +582,13 @@ The replacement owner guide is `LIVE-TEST-GUIDE-81a1e20.md`. It requires a resta
 - Tests: doctor/desktop suite 12/12; browser tools registry 12/12; generator parity tests pass. Full suite and Windows runtime acceptance (owner device) remain as before. Stage 3 remains **INCOMPLETE**.
 - Browser runtime hygiene: download bookkeeping tasks can no longer produce unhandled rejections on session close (download progress/attach tasks are caught and drained before the CDP client closes); `downloadStatus` waits up to 3 s for an in-progress download to reach a terminal state. Real-Chromium integration test run 6/6 clean afterwards (previously flaky 1-in-4).
 - Hosted Windows CI for commit 13b377d (run 50079788096): green — parse check, worker/launcher static rules, fail-closed probe harness (blocked, no VM), AppContainer boundary, diagnostic AppContainer lifecycle, ACL, network boundary, TypeScript. Local full suite: 744 passed / 17 skipped, `tsc` clean. WS2 VM acceptance remains owner-device only; Stage 3 remains INCOMPLETE.
+
+### Owner live capability smoke test — revision 608299c — 2026-12-18
+
+The owner confirmed that the updated Windows runtime answers the capability question on revision `608299c54137`, reports 37 exposed OpenCode tools, and reports Browser Bridge `prepared=true`, `running=true`, `health=healthy`.
+
+The response also correctly reports interactive browser/desktop control as **available after setup**, desktop OS automation as unavailable, and no declarative skill revisions. This is expected fail-closed behavior: capability reporting is working, but it is not evidence that an interactive Chromium session or a Hyper-V worker was successfully run.
+
+Interpretation: the Windows update and runtime response path are **owner-confirmed PASS**. WS2 remains open until the dedicated Hyper-V VM probe/lifecycle evidence is captured. WS4 remains open until exact browser origins, verified local Chromium, `/browser doctor`, and an owner-visible governed browser session are tested. Stage 3 remains **INCOMPLETE**.
+
+The beginner-friendly copy/paste validator is `scripts/windows/Test-Ryze-Stage3-Gates.ps1`; it stops at the first local failure and labels missing owner prerequisites as `BLOCKED` rather than treating them as a pass.
