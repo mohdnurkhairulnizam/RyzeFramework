@@ -154,6 +154,14 @@ public static class RyzeSandboxNative
 
     [DllImport("userenv.dll", SetLastError = false, CharSet = CharSet.Unicode)]
     static extern int CreateAppContainerProfile(string name, string displayName, string description, IntPtr capabilities, uint capabilityCount, out IntPtr sid);
+    [DllImport("userenv.dll", SetLastError = false, CharSet = CharSet.Unicode)]
+    static extern int DeleteAppContainerProfile(string name);
+
+    public static void DeleteProfile(string name)
+    {
+        int hr = DeleteAppContainerProfile(name);
+        if (hr < 0) throw new Exception("DeleteAppContainerProfile failed: 0x" + hr.ToString("X8"));
+    }
 
     public static string SidForName(string name)
     {
@@ -365,6 +373,29 @@ function Grant-RyzePath([string]$path, [string]$rights) {
   return ($LASTEXITCODE -eq 0 -and -not $partialFailure -and -not $explicitFailure)
 }
 
+function Remove-RyzePath([string]$path) {
+  if (-not $path) { return $true }
+  $resolved = [System.IO.Path]::GetFullPath($path)
+  if (-not (Test-Path -LiteralPath $resolved)) { return $true }
+  $item = Get-Item -LiteralPath $resolved -Force
+  $aclArgs = @($resolved, '/remove:g', "*$sid", '/Q', '/C')
+  if ($item.PSIsContainer) { $aclArgs += '/T' }
+  $output = & icacls.exe @aclArgs 2>&1 | Out-String
+  $partialFailure = $output -match '(?im)Failed processing\s+[1-9]\d*\s+files?'
+  $explicitFailure = $output -match '(?im)(Access is denied|The system cannot find the path specified)'
+  return ($LASTEXITCODE -eq 0 -and -not $partialFailure -and -not $explicitFailure)
+}
+
+function Remove-RyzeSandboxProfile {
+  $paths = @($request.readOnlyPaths) + @($request.writablePaths) + @([string]$request.stdoutFile, [string]$request.stderrFile)
+  foreach ($candidate in @($paths | Where-Object { $_ } | Select-Object -Unique)) {
+    if (-not (Remove-RyzePath ([string]$candidate))) {
+      throw 'AppContainer ACL cleanup failed.'
+    }
+  }
+  [RyzeSandboxNative]::DeleteProfile($name)
+}
+
 try {
   # AppContainer tokens are default-deny: grant only the explicit roots.
   $grantedRead = 0; $grantedWrite = 0
@@ -380,7 +411,9 @@ try {
   }
   foreach ($f in @($request.stdoutFile, $request.stderrFile)) { Grant-RyzePath ([string]$f) 'M' | Out-Null }
 } catch {
-  Fail ('Sandbox ACL grants failed: ' + $_.Exception.Message)
+  $grantFailure = $_.Exception.Message
+  try { Remove-RyzeSandboxProfile } catch { }
+  Fail ('Sandbox ACL grants failed: ' + $grantFailure)
 }
 
 $envDict = New-Object 'System.Collections.Generic.Dictionary[string,string]'
@@ -415,6 +448,12 @@ try {
     $maxProcesses)
 } catch {
   Fail ('Sandbox launch failed: ' + $_.Exception.Message)
+}
+try {
+  Remove-RyzeSandboxProfile
+} catch {
+  $result['ok'] = 'false'
+  $result['error'] = 'Sandbox ACL/profile cleanup failed.'
 }
 Write-Output ('RYZE_SANDBOX_RESULT:' + ($result | ConvertTo-Json -Compress))
 if ($result['ok'] -ne 'true') { exit 70 }
