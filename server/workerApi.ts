@@ -861,8 +861,13 @@ export function registerWorkerRoutes(app: Express) {
         const summary = outcome.status === "completed"
           ? `The researcher and implementer completed under parent task ${task.id}. Consolidated evidence digest: ${outcome.consolidationDigest}.`
           : `The specialist workflow is blocked under parent task ${task.id}; no unverified implementation was accepted. Evidence digest: ${outcome.consolidationDigest}.`;
+        const failureReason = outcome.status === "blocked"
+          ? (outcome.implementer?.summary ?? outcome.researcher.summary)
+              .replace(/(token|api[_-]?key|password|authorization)\\s*[:=]\\s*[^\\s,;]+/gi, "$1=[REDACTED]")
+              .replace(/[\\r\\n\\t]+/g, " ").slice(0, 500)
+          : undefined;
         const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "specialist-workflow-result");
-        return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, specialistWorkflow: outcome.status });
+        return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, specialistWorkflow: outcome.status, ...(failureReason ? { failureReason } : {}) });
       } catch (error) {
         const message = error instanceof Error ? error.message : "The specialist workflow was rejected safely.";
         let replyTaskId: string | undefined;
