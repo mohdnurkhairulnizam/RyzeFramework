@@ -588,6 +588,17 @@ export function registerWorkerRoutes(app: Express) {
             executionEvidence: mergeTaskEvidence(ackTask.executionEvidence, { telegramDelivery: delivery }),
           });
           await addTaskLog(userId, payload.taskId, "system", "success", `Telegram acknowledged the exact file ${creation.filename} (${payload.byteSize} bytes, SHA-256 ${creation.sha256.slice(0, 16)}…) in the originating private chat.`);
+          // The attachment caption is queued before Telegram acknowledgement and cannot be
+          // edited safely afterward. Send a separate final confirmation without taskId so its
+          // acknowledgement cannot overwrite the verified task summary.
+          if (payload.sourceMessageId) {
+            await queueTextReply(userId, {
+              workerId: workerId.data,
+              chatId: payload.chatId,
+              senderId: payload.senderId,
+              messageId: payload.sourceMessageId,
+            }, `Telegram attachment delivery confirmed: ${creation.filename} (${creation.byteSize} bytes, SHA-256 ${creation.sha256.slice(0, 16)}…).`, undefined, `temp-file-delivery-confirmed:${payload.replyKey}`);
+          }
         } else {
           await updateTask(userId, payload.taskId, { status: "COMPLETED", summary: "File delivered to the originating private chat.", completedSteps: 1, completedAt: new Date() });
         }
