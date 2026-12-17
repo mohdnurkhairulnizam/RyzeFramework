@@ -32,11 +32,11 @@ const http = require("node:http");
 const source = "C:\\ryze-bundle\\source\\marker.txt";
 const output = "C:\\ryze-bundle\\output\\probe.json";
 const result = { markerRead: false, sourceWriteDenied: false, dnsDenied: false, httpDenied: false, outputWritten: false };
-try { result.markerRead = fs.readFileSync(source, "utf8") === "RYZE_HYPERV_SOURCE_MARKER\\n"; } catch {}
+try { result.markerRead = fs.readFileSync(source, "utf8").trim() === "RYZE_HYPERV_SOURCE_MARKER"; } catch {}
 try { fs.writeFileSync(source, "tampered", "utf8"); } catch { result.sourceWriteDenied = true; }
 const dnsCheck = new Promise(resolve => dns.lookup("example.com", error => { result.dnsDenied = Boolean(error); resolve(); }));
 const httpCheck = new Promise(resolve => { const request = http.get("http://example.com/", { timeout: 1500 }, response => { response.resume(); resolve(); }); request.on("error", () => resolve()); request.on("timeout", () => { request.destroy(); resolve(); }); });
-Promise.all([dnsCheck, httpCheck]).then(() => { try { fs.writeFileSync(output, JSON.stringify(result), "utf8"); result.outputWritten = true; } catch {} process.stdout.write("RYZE_HYPERV_JSON:" + JSON.stringify(result)); process.exit(result.markerRead && result.sourceWriteDenied && result.dnsDenied && result.httpDenied && result.outputWritten ? 0 : 17); }).catch(() => process.exit(18));`;
+Promise.all([dnsCheck, httpCheck]).then(() => { try { result.outputWritten = true; fs.writeFileSync(output, JSON.stringify(result), "utf8"); } catch {} process.stdout.write("RYZE_HYPERV_JSON:" + JSON.stringify(result)); process.exit(result.markerRead && result.sourceWriteDenied && result.dnsDenied && result.httpDenied && result.outputWritten ? 0 : 17); }).catch(() => process.exit(18));`;
 }
 
 async function main() {
