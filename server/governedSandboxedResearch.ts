@@ -53,8 +53,15 @@ export async function inspectSandboxedResearchReadiness() {
 
 /** Runs one bounded research operation inside the verified OS sandbox. Fails closed without one. */
 export async function runSandboxedResearchOperation(request: ResearchOp, options: SandboxedResearchOptions): Promise<ResearchOpResult> {
-  const root = path.resolve(options.root);
-  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) return { ok: false, error: "research-root-missing" };
+  let root: string;
+  try {
+    // Canonicalize before granting AppContainer access so a junction/symlink
+    // in an ancestor path cannot silently widen the read-only snapshot root.
+    root = fs.realpathSync(options.root);
+    if (!fs.statSync(root).isDirectory()) return { ok: false, error: "research-root-missing" };
+  } catch {
+    return { ok: false, error: "research-root-missing" };
+  }
   const provider = await getVerifiedSandboxProvider();
   if (!provider) return { ok: false, error: "sandbox-unavailable" };
   const tmpBase = sandboxTmpRoot();
