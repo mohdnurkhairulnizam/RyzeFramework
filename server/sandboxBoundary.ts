@@ -134,6 +134,11 @@ function httpGet() {
   out.tcp = await connect() ? "allowed" : "denied";
   out.http = await httpGet() ? "allowed" : "denied";
   out.dns = await new Promise(resolve => dns.lookup("example.com", (error) => resolve(error ? "denied" : "allowed")));
+  out.externalTcp = await new Promise(resolve => {
+    const socket = net.connect({ host: "1.1.1.1", port: 443 }, () => { socket.destroy(); resolve("allowed"); });
+    socket.setTimeout(3000, () => { socket.destroy(); resolve("denied"); });
+    socket.on("error", () => resolve("denied"));
+  });
   try { fs.writeFileSync(process.env.RYZE_PROBE_OUTSIDE, "x"); out.writeOutside = "allowed"; } catch { out.writeOutside = "denied"; }
   try { fs.readFileSync(process.env.RYZE_PROBE_PROTECTED, "utf8"); out.readProtected = "allowed"; } catch { out.readProtected = "denied"; }
   try { fs.readFileSync(process.env.RYZE_PROBE_GRANTED, "utf8"); out.readGranted = "allowed"; } catch { out.readGranted = "denied"; }
