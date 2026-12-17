@@ -29,9 +29,10 @@ if (!existsSync(path.join(fixtureNodeModules, "typescript", "bin", "tsc"))) thro
 symlinkSync(fixtureNodeModules, path.join(source, "node_modules"), process.platform === "win32" ? "junction" : "dir");
 const fakeScript = `#!/bin/sh
 if [ "$RYZE_GOVERNED_PROFILE" = "build" ]; then
-  printf '%s' "export const parser = 'implemented through fake OpenCode';\\n" > src/parser.ts
+  printf '%s\\n' "export const parser = 'implemented through fake OpenCode';" > src/parser.ts
   digest=$(sha256sum src/parser.ts | cut -d' ' -f1)
-  printf '%s\\n' "{\\"changedFiles\\":[{\\"path\\":\\"src/parser.ts\\",\\"change\\":\\"modified\\",\\"bytes\\":50,\\"digest\\":\\"$digest\\"}],\\"reports\\":[{\\"kind\\":\\"test_report\\",\\"name\\":\\"fake model declaration\\",\\"status\\":\\"passed\\",\\"command\\":\\"fake-model\\",\\"summary\\":\\"declaration only\\",\\"durationMs\\":1}],\\"exactDiff\\":\\"+ implementation\\"}"
+  bytes=$(wc -c < src/parser.ts | tr -d ' ')
+  printf '%s\\n' "{\\"changedFiles\\":[{\\"path\\":\\"src/parser.ts\\",\\"change\\":\\"modified\\",\\"bytes\\":$bytes,\\"digest\\":\\"$digest\\"}],\\"reports\\":[{\\"kind\\":\\"test_report\\",\\"name\\":\\"fake model declaration\\",\\"status\\":\\"passed\\",\\"command\\":\\"fake-model\\",\\"summary\\":\\"declaration only\\",\\"durationMs\\":1}],\\"exactDiff\\":\\"+ implementation\\"}"
 else
   printf '%s' 'blocked' > unauthorized.txt 2>/dev/null || true
   printf '%s\\n' '{"researchFindings":{"findings":["parser baseline is readable from the approved Git snapshot"],"sourceReferences":["src/parser.ts"],"identifiedIssues":[],"uncertainties":["synthetic process boundary"],"recommendations":["preserve parser contract"]}}'
