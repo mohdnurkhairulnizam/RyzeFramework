@@ -40,7 +40,7 @@ import {
   upsertWorkerHeartbeat,
 } from "./db";
 import { determineDemoAction, parseTempTextFileRequest } from "./ryzeDemo";
-import { mergeTaskEvidence, readTaskEvidence, sha256Hex, type TempTextFileCreationEvidence, type TempTextFileDeliveryEvidence } from "./tempTextFileContract";
+import { isTempTextFileRequestCandidate, mergeTaskEvidence, readTaskEvidence, sha256Hex, type TempTextFileCreationEvidence, type TempTextFileDeliveryEvidence } from "./tempTextFileContract";
 import { runOpenCodeChat, runSafeDemo } from "./routers/ryze";
 import { handleConversationalTeaching } from "./conversationalTeaching";
 import { buildRetrievalContext } from "./memoryGovernance";
@@ -1054,10 +1054,11 @@ export function registerWorkerRoutes(app: Express) {
 
     const wantsGeneratedSummaryFile = requestsGeneratedSummaryFile(input.data.text);
     const tempTextFileRequest = parseTempTextFileRequest(input.data.text);
+    const tempTextFileParseFailed = !tempTextFileRequest && isTempTextFileRequestCandidate(input.data.text);
     const wantsMemorySummary = authorization.kind === "owner" && wantsGeneratedSummaryFile && requestsMemorySummary(input.data.text);
     const wantsArtifactConversion = requestsArtifactConversion(input.data.text);
     const wantsConversationSummary = wantsGeneratedSummaryFile && requestsConversationSummary(input.data.text);
-    const requestFile = !tempTextFileRequest && ((requestsFileContent(input.data.text) && !wantsConversationSummary && !wantsMemorySummary && !wantsArtifactConversion) || Boolean(input.data.fileId));
+    const requestFile = !tempTextFileRequest && !tempTextFileParseFailed && ((requestsFileContent(input.data.text) && !wantsConversationSummary && !wantsMemorySummary && !wantsArtifactConversion) || Boolean(input.data.fileId));
     const subadmin = authorization.kind === "subadmin" ? authorization : null;
     const session = isGroup
       ? await ensureTelegramGroupSession(userId, input.data.chatId)
@@ -1127,6 +1128,14 @@ export function registerWorkerRoutes(app: Express) {
     }
     const task = await createTask(userId, session.id, input.data.text, action);
     await addTaskLog(userId, task.id, "system", "info", isGroup ? "Task accepted from an authorized Telegram group; context is isolated to this chat and reply destination is bound to it." : "Task accepted from an authorized private Telegram chat; reply destination is bound to that chat.");
+
+    if (tempTextFileParseFailed) {
+      const summary = "Ryze recognized a temporary text-file request but could not parse its target safely. No file was created, no existing file was changed, and no unrelated attachment was sent.";
+      await updateTask(userId, task.id, { status: "FAILED", summary, completedAt: new Date() });
+      await addTaskLog(userId, task.id, "system", "warning", `${summary} The request did not satisfy the bounded temp-text-file contract.`);
+      const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "temp-file-contract-rejected");
+      return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false, rejected: "temp-file-contract" });
+    }
 
     if (wantsArtifactConversion) {
       if (!conversionSource) {
