@@ -48,3 +48,14 @@ Disposition: **PASS — owner-confirmed bounded Windows/Telegram smoke test.** T
 The next safe WS2 slice is implemented in `server/sandboxRunBundle.ts`. A governed executable-skill run bundle now materializes a distinct writable `output/` directory, records the bundle protocol version and output root in `run-request.json`, validates revision evidence digests as lowercase SHA-256 values, and records a recomputable `bundleContentDigest`. `verifyExecutableSkillRunBundle()` provides a pre-launch tamper check over the exact bundle contents. Focused bundle/boundary tests pass 16/16 and TypeScript validation passes.
 
 This does not enable a Windows executable-skill provider. Hyper-V/VM identity, runtime and launcher digests, network configuration, independent network denial, filesystem/descendant/cancellation proofs, Windows lifecycle, and owner approval remain required before activation. The diagnostic Hyper-V package remains installed-disabled and must not be counted as Windows acceptance.
+
+### WS2 dedicated Hyper-V VM worker (commit cd8b559) — 2026-12-17 continuation
+
+- Added the provider-neutral structured run-bundle worker protocol (`ryze-hyperv-worker-protocol-v1`, `server/workerProtocol.ts`) with strict request/response validation, bounded limits and a bounded result file (≤32 KB).
+- Added the VM-side runtime `scripts/sandbox/worker/worker.mjs` and the PowerShell Direct launcher `scripts/sandbox/ryze-hyperv-vm-worker.ps1` (ASCII + CRLF; parsed by hosted Windows CI).
+- Added the fail-closed `windows-hyperv-vm` provider (`server/sandboxHypervWorkerProvider.ts`): verify-before-use of VM state, generation, secure boot, pinned image digest, pinned Node digest, reviewed worker runtime digest, non-admin account, firewall profiles and absence of network adapters. It never falls back to AppContainer, Job Objects or unrestricted Node.
+- Added the independent worker boundary probe (`server/sandboxWorkerBoundaryProbe.ts`) covering 12 observation checks plus cancellation-tree termination; worker identity and probe digest are bound into revision evidence, approval/replay and stale-identity checks (`sandboxWorkerIdentityDigest`, `sandboxBundleDigest`).
+- Added `server/sandboxFakeWorkerProvider.ts` (test-only; a regression test proves no production module imports it).
+- Validation: full vitest 732 passed / 17 skipped (skips are Windows-only files), `tsc --noEmit` clean, `git diff --check` clean.
+- Hosted-CI status: hosted `windows-2022` runners cannot create Hyper-V VMs (run 50063533366), so the probe harness reports `blocked` there by design. Real VM acceptance requires the owner device or a self-hosted nested-virtualization host: see [WS2 owner runbook](ws2-owner-runbook-hyperv-vm-worker.md).
+- **WS2 is NOT closed.** The real Windows VM probe, Windows lifecycle and owner-device acceptance evidence are still outstanding.
