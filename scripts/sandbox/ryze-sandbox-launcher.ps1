@@ -360,7 +360,7 @@ function Grant-RyzePath([string]$path, [string]$rights) {
     $aclArgs = @($resolved, '/grant', "*$sid`:$rights", '/Q', '/C')
   }
   $output = & icacls.exe @aclArgs 2>&1 | Out-String
-  $partialFailure = $output -match '(?im)Failed processing\\s+[1-9]\\d*\\s+files?'
+  $partialFailure = $output -match '(?im)Failed processing\s+[1-9]\d*\s+files?'
   $explicitFailure = $output -match '(?im)(Access is denied|The system cannot find the path specified|No mapping between account names and security IDs)'
   return ($LASTEXITCODE -eq 0 -and -not $partialFailure -and -not $explicitFailure)
 }
