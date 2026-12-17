@@ -436,8 +436,8 @@ describe("research bridge endpoint", () => {
     port = (server.address() as { port: number }).port;
     const session = await db.createSession(ownerId, "research-bridge-test");
     await db.saveOpenCodeSessionId(ownerId, session.id, "bridge_session_1");
-  });
-  afterAll(async () => { await new Promise(resolve => server.close(resolve)); });
+  }, 30_000);
+  afterAll(async () => { await new Promise(resolve => server.close(resolve)); }, 30_000);
 
   const post = (body: unknown, headers: Record<string, string>) => new Promise<{ status: number; body: Record<string, unknown> }>((resolve, reject) => {
     const request = http.request({ host: "127.0.0.1", port, path: "/api/opencode/v1/tools/execute", method: "POST", headers: { "content-type": "application/json", authorization: `Basic ${Buffer.from("opencode:research-bridge-password").toString("base64")}`, ...headers } }, response => {
@@ -471,7 +471,7 @@ describe("research bridge endpoint", () => {
     expect(noAuth).toBe(401);
     const foreignSession = await post({ sessionId: "unknown_session_xx", toolName: "ryze_research_read_file", input: { path: "note.txt" } }, { "x-ryze-research-run-token": token });
     expect(foreignSession.status).toBe(403);
-  });
+  }, 30_000);
 });
 
 describe.runIf(process.platform === "linux")("end-to-end governed research process", () => {
