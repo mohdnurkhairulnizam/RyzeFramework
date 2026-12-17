@@ -891,8 +891,12 @@ export function registerWorkerRoutes(app: Express) {
             disposition = parent.lifecycleState === "COMPLETED" ? "blocked" : "rejected";
           }
         }
-        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, replyTaskId, disposition === "blocked" ? "specialist-workflow-blocked" : "specialist-workflow-rejected");
-        return void res.status(202).json({ ...(replyTaskId ? { taskId: replyTaskId } : {}), accepted: true, replyQueued: queued, specialistWorkflow: disposition });
+        const safeFailureReason = message
+          .replace(/(token|api[_-]?key|password|authorization)\\s*[:=]\\s*[^\\s,;]+/gi, "$1=[REDACTED]")
+          .replace(/[\\r\\n\\t]+/g, " ")
+          .slice(0, 500);
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${safeFailureReason}`, replyTaskId, disposition === "blocked" ? "specialist-workflow-blocked" : "specialist-workflow-rejected");
+        return void res.status(202).json({ ...(replyTaskId ? { taskId: replyTaskId } : {}), accepted: true, replyQueued: queued, specialistWorkflow: disposition, failureReason: safeFailureReason });
       }
     }
     if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && isGovernedBrowserTelegramCommand(input.data.text)) {
