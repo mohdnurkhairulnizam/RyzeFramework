@@ -158,7 +158,9 @@ const listResult = z.object({ ok: z.boolean(), entries: z.array(z.object({ name:
 const grepResult = z.object({ ok: z.boolean(), matches: z.array(z.object({ file: z.string().max(400), line: z.number().int(), text: z.string().max(300) })).max(100).optional(), filesScanned: z.number().int().optional(), error: z.string().max(200).optional() }).passthrough();
 const fetchResult = z.object({ ok: z.boolean(), status: z.number().int().optional(), contentType: z.string().max(120).optional(), text: z.string().max(65536).optional(), truncated: z.boolean().optional(), error: z.string().max(120).optional() }).passthrough();
 
-const sandboxTimeout = 30_000;
+// Windows PowerShell + AppContainer initialization can take longer on a cold
+// hosted runner. The helper itself independently enforces the same 60-second cap.
+const sandboxTimeout = 60_000;
 
 export function createResearchToolRegistry(run: ResearchRun, broker: ResearchEgressBroker | null): OpenCodeToolRegistry {
   const registry = new OpenCodeToolRegistry();
@@ -171,7 +173,7 @@ export function createResearchToolRegistry(run: ResearchRun, broker: ResearchEgr
     validateInput: value => readInput.parse(value),
     execute: async raw => runSandboxedResearchOperation({ op: "read_file", path: readInput.parse(raw).path, maxBytes: readInput.parse(raw).maxBytes }, ctx()),
     validateResult: value => readResult.parse(value),
-    timeoutMs: 30_000,
+    timeoutMs: sandboxTimeout,
     maxResultBytes: 120_000,
   });
   registry.register({
@@ -182,7 +184,7 @@ export function createResearchToolRegistry(run: ResearchRun, broker: ResearchEgr
     validateInput: value => listInput.parse(value),
     execute: async raw => runSandboxedResearchOperation({ op: "list_dir", path: listInput.parse(raw).path }, ctx()),
     validateResult: value => listResult.parse(value),
-    timeoutMs: 30_000,
+    timeoutMs: sandboxTimeout,
     maxResultBytes: 120_000,
   });
   registry.register({
@@ -193,7 +195,7 @@ export function createResearchToolRegistry(run: ResearchRun, broker: ResearchEgr
     validateInput: value => grepInput.parse(value),
     execute: async raw => { const input = grepInput.parse(raw); return runSandboxedResearchOperation({ op: "grep", pattern: input.pattern, path: input.path, regex: input.regex, maxResults: input.maxResults }, ctx()); },
     validateResult: value => grepResult.parse(value),
-    timeoutMs: 30_000,
+    timeoutMs: sandboxTimeout,
     maxResultBytes: 120_000,
   });
   registry.register({
@@ -235,7 +237,7 @@ export function createResearchToolRegistry(run: ResearchRun, broker: ResearchEgr
       return { ok: false, error: "egress-timeout" };
     },
     validateResult: value => fetchResult.parse(value),
-    timeoutMs: 30_000,
+    timeoutMs: sandboxTimeout,
     maxResultBytes: 120_000,
   });
   return registry;
