@@ -57,7 +57,7 @@ describe("research egress broker", () => {
     expect(read("d".repeat(16))).toMatchObject({ status: "denied", error: "url-fragment-rejected" });
     expect(read("e".repeat(16))).toMatchObject({ status: "denied", error: "method-not-allowed" });
     expect(read("f".repeat(16))).toMatchObject({ status: "denied", error: "origin-not-allowlisted" });
-    expect(calls).toEqual(["https://example.com/page"]);
+    expect(calls.map(String)).toEqual(["https://example.com/page"]);
     const summary = b.summary();
     expect(summary).toMatchObject({ requestsSeen: 3, served: 1, denied: 5 });
   });
@@ -70,7 +70,7 @@ describe("research egress broker", () => {
     fs.writeFileSync(path.join(dir, "requests", `${"1".repeat(16)}.json`), JSON.stringify({ requestId: "1".repeat(16), method: "GET", url: "https://example.com/redirect" }));
     await waitFor(() => fs.existsSync(path.join(dir, "responses", `${"1".repeat(16)}.json`)));
     await b.stop();
-    expect(calls).toEqual(["https://example.com/redirect"]);
+    expect(calls.map(String)).toEqual(["https://example.com/redirect"]);
     const response = JSON.parse(fs.readFileSync(path.join(dir, "responses", `${"1".repeat(16)}.json`), "utf8"));
     expect(response).toMatchObject({ status: "denied", error: "redirect-not-followed" });
   });
