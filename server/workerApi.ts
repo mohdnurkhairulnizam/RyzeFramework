@@ -875,7 +875,7 @@ export function registerWorkerRoutes(app: Express) {
         if (specialistParentTaskId) {
           const parent = await getTask(userId, specialistParentTaskId);
           if (parent && parent.lifecycleState !== "COMPLETED" && parent.lifecycleState !== "CANCELLED") {
-            if (parent.lifecycleState !== "BLOCKED" && parent.lifecycleState !== "FAILED") {
+            if (parent.lifecycleState !== "BLOCKED") {
               await updateTask(userId, specialistParentTaskId, {
                 status: "FAILED",
                 lifecycleState: "BLOCKED",
