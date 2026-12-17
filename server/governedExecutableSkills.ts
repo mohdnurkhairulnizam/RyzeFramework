@@ -4,7 +4,10 @@ import path from "node:path";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { getVerifiedSandboxProvider, inspectSandboxBoundary, type SandboxBoundary, type SandboxRunResult, type VerifiedSandboxProvider } from "./sandboxBoundary";
-import { executableSkillProviderSupports } from "./sandboxRunBundle";
+import { createExecutableSkillRunBundle, executableSkillProviderSupports, verifyExecutableSkillRunBundle } from "./sandboxRunBundle";
+import { buildSkillWorkerRequest, executeWorkerTransfer, stageWorkerTransfer, workerIdentityDigest, workerIdentityProblem, type HypervVmWorkerProvider } from "./sandboxWorkerHost";
+import { workerProbeDigest as stableWorkerProbeDigest } from "./sandboxWorkerBoundaryProbe";
+import type { WorkerSkillResponse } from "./workerProtocol";
 import {
   assertOwnerId, assertSkillId, canonicalJson, digest, inspectExecutableSkillSource, skillFindingsDigest, permissionSubset,
   permissionsDigest, sha256, validateSkillJsonSchema,
@@ -58,16 +61,26 @@ export type ExecutableSkillRunResult = {
   skillId: string; revisionId: string; status: "completed" | "failed" | "blocked" | "cancelled";
   output: unknown | null; evidenceDigest: string; journalId: string; reason: string;
 };
+export type ExecutableSkillWorkerEvidence = {
+  identityDigest: string; vmIdentityDigest: string; imageDigest: string; runtimeVersion: string; runtimeExecutableDigest: string;
+  workerRuntimeDigest: string; launcherDigest: string; hostCompatibilityMarker: string; networkConfigurationDigest: string; isolationMode: "hyperv-vm";
+  probeDigest: string; probePassed: true; observationChecks: number;
+  bundleDigest: string; bundleContentDigest: string; requestDigest: string; responseDigest: string;
+  workerStatus: string; reasonCode: string; transportStatus: string;
+  guestTransferCleanup: string; hostTransferCleaned: boolean; sourceUnchanged: boolean; approvalId: string;
+};
 export type ExecutableSkillEvidence = {
   version: typeof EXECUTABLE_SKILL_EVIDENCE_VERSION;
-  evidenceKind: "Linux verified sandbox evidence; Windows AppContainer launcher validated separately in CI" | "Windows AppContainer verified sandbox evidence" | "verified-OS-sandbox-evidence";
+  evidenceKind: "Linux verified sandbox evidence; Windows AppContainer launcher validated separately in CI" | "Windows AppContainer verified sandbox evidence" | "verified-OS-sandbox-evidence" | "Windows Hyper-V VM worker run-bundle evidence";
   ownerId: number; skillId: string; revisionId: string; phase: "test" | "run";
   contentDigest: string; manifestDigest: string; permissionsDigest: string; findingsDigest: string;
-  permissions: string[]; boundary: { status: "enforced"; provider: string; mechanism: string; launcherDigest: string; probeDigest: string };
+  permissions: string[]; boundary: { status: "enforced"; provider: string; mechanism: string; launcherDigest: string; probeDigest: string; workerIdentityDigest?: string };
   command: { entrypoint: string; testFile?: string };
   result: { status: SandboxRunResult["status"]; exitCode: number | null; durationMs: number; stdoutBytes: number; stderrBytes: number; stdoutDigest: string; stderrDigest: string };
   fileChanges: { beforeDigest: string; afterDigest: string; added: number; changed: number; removed: number; changedPaths: string[] };
-  networkAttempt?: { scope: "fixed-probe-in-same-sandbox-before-skill"; status: "denied" | "not-denied" | "unknown"; probeDigest: string };
+  networkAttempt?: { scope: "fixed-probe-in-same-sandbox-before-skill" | "independent-worker-vm-probe"; status: "denied" | "not-denied" | "unknown"; probeDigest: string };
+  /** Present only when the run went through the verified run-bundle worker provider (Hyper-V VM). */
+  worker?: ExecutableSkillWorkerEvidence;
   outputDigest?: string;
   recordedAt: string;
 };
@@ -114,18 +127,44 @@ function assertOwnerSkill(store: ExecutableSkillStore, ownerId: number, skillId:
   if (!record || record.ownerScope !== scope(ownerId)) throw new Error("Executable skill does not belong to the authenticated owner.");
   return record;
 }
+function workerEvidenceKind(): ExecutableSkillEvidence["evidenceKind"] { return "Windows Hyper-V VM worker run-bundle evidence"; }
 function evidenceKind(): ExecutableSkillEvidence["evidenceKind"] {
   return process.platform === "linux" ? "Linux verified sandbox evidence; Windows AppContainer launcher validated separately in CI" : process.platform === "win32" ? "Windows AppContainer verified sandbox evidence" : "verified-OS-sandbox-evidence";
 }
-async function verifiedProvider(): Promise<{ provider: VerifiedSandboxProvider; boundary: SandboxBoundary } | null> {
+let sandboxResolverOverride: (() => Promise<{ provider: VerifiedSandboxProvider; boundary: SandboxBoundary } | null>) | null = null;
+/** Test-only seam: production code never calls this. Fake providers must never be reachable through production discovery. */
+export function configureExecutableSkillSandboxResolverForTests(resolver: (() => Promise<{ provider: VerifiedSandboxProvider; boundary: SandboxBoundary } | null>) | null) { sandboxResolverOverride = resolver; }
+async function verifiedProvider(): Promise<{ provider: VerifiedSandboxProvider; boundary: SandboxBoundary; worker?: HypervVmWorkerProvider } | null> {
+  if (sandboxResolverOverride) {
+    const resolved = await sandboxResolverOverride();
+    return resolved ? { ...resolved, worker: asWorkerProvider(resolved.provider) ?? undefined } : null;
+  }
   const boundary = await inspectSandboxBoundary();
   if (boundary.status !== "enforced" || !boundary.evidence?.passed || boundary.childProcessCoverage !== "verified" || boundary.filesystemIsolation !== "verified") return null;
   const provider = await getVerifiedSandboxProvider();
-  return provider && executableSkillProviderSupports(provider.capabilities) ? { provider, boundary } : null;
+  if (!provider || !executableSkillProviderSupports(provider.capabilities)) return null;
+  const worker = asWorkerProvider(provider);
+  if (worker) {
+    // A worker provider is only usable when its independent probe passed and its identity is complete.
+    const probe = boundary.evidence.workerProbe;
+    if (!probe || !probe.passed || workerIdentityProblem(worker.workerIdentity)) return null;
+    return { provider, boundary, worker };
+  }
+  return { provider, boundary };
+}
+function asWorkerProvider(provider: VerifiedSandboxProvider | null | undefined): HypervVmWorkerProvider | null {
+  if (!provider || provider.id !== "windows-hyperv-vm" || typeof provider.runWorker !== "function") return null;
+  const candidate = provider as HypervVmWorkerProvider;
+  if (typeof candidate.prepareProtected !== "function" || !candidate.probeTargets || workerIdentityProblem(candidate.workerIdentity)) return null;
+  return candidate;
 }
 function boundaryEvidence(boundary: SandboxBoundary) {
   if (!boundary.evidence || boundary.status !== "enforced") throw new Error("An independently verified OS sandbox boundary is required.");
-  return { status: "enforced" as const, provider: boundary.evidence.provider, mechanism: boundary.evidence.mechanism, launcherDigest: boundary.evidence.launcherDigest, probeDigest: digest(boundary.evidence) };
+  return {
+    status: "enforced" as const, provider: boundary.evidence.provider, mechanism: boundary.evidence.mechanism, launcherDigest: boundary.evidence.launcherDigest,
+    probeDigest: boundary.evidence.workerProbe ? stableWorkerProbeDigest(boundary.evidence.workerProbe) : digest(boundary.evidence),
+    ...(boundary.evidence.workerIdentityDigest ? { workerIdentityDigest: boundary.evidence.workerIdentityDigest } : {}),
+  };
 }
 function resultSummary(result: SandboxRunResult) {
   return { status: result.status, exitCode: result.exitCode, durationMs: result.durationMs, stdoutBytes: Buffer.byteLength(result.stdout), stderrBytes: Buffer.byteLength(result.stderr), stdoutDigest: sha256(result.stdout), stderrDigest: sha256(result.stderr) };
@@ -142,13 +181,16 @@ async function networkAttempt(provider: VerifiedSandboxProvider, stagedDir: stri
   const status = result.status === "succeeded" && result.exitCode === 0 ? "denied" as const : result.status === "succeeded" && result.exitCode === 7 ? "not-denied" as const : "unknown" as const;
   return { scope: "fixed-probe-in-same-sandbox-before-skill" as const, status, probeDigest: digest({ sourceDigest: sha256(source), result: resultSummary(result) }) };
 }
-type NetworkAttempt = Awaited<ReturnType<typeof networkAttempt>>;
+type NetworkAttempt = { scope: "fixed-probe-in-same-sandbox-before-skill" | "independent-worker-vm-probe"; status: "denied" | "not-denied" | "unknown"; probeDigest: string };
 async function runSkillCommand(input: {
   ownerId: number; revision: ExecutableSkillRevision; root: string; phase: "test" | "run";
   command: string[]; input: Record<string, unknown>; signal: AbortSignal; timeoutMs: number; maxOutputBytes: number; port?: number;
 }) {
   const verified = await verifiedProvider();
   if (!verified) throw new Error("Executable skill execution blocked: no verified OS sandbox provider is available.");
+  if (verified.worker) {
+    return runSkillBundleCommand({ ...input, worker: verified.worker, verified });
+  }
   assertSignal(input.signal);
   verifyStagedFiles(input.revision, input.root);
   const boundary = boundaryEvidence(verified.boundary);
@@ -223,12 +265,131 @@ async function runSkillCommand(input: {
   return { output: accepted ? output : null, evidence, networkAttempt: network, reason: accepted ? reason : `${reason} No raw stdout/stderr or unvalidated output was persisted.`, result, fileChanges: changed };
   } finally { fs.rmSync(runDir, { recursive: true, force: true }); }
 }
+
+/** Builds and runs one worker-VM bundle run for a previously inspected, tested or approved revision. */
+async function runSkillBundleCommand(input: {
+  ownerId: number; revision: ExecutableSkillRevision; root: string; phase: "test" | "run";
+  command: string[]; input: Record<string, unknown>; signal: AbortSignal; timeoutMs: number; maxOutputBytes: number; port?: number;
+  worker: HypervVmWorkerProvider; verified: { provider: VerifiedSandboxProvider; boundary: SandboxBoundary };
+}) {
+  const { revision, worker, verified } = input;
+  const manifest = revision.manifest;
+  const probe = verified.boundary.evidence?.workerProbe;
+  if (!probe || !probe.passed || verified.boundary.evidence?.workerIdentityDigest !== workerIdentityDigest(worker.workerIdentity)) throw new Error("Worker VM probe evidence is missing, failed or stale; no process was started.");
+  const identity = worker.workerIdentity;
+  assertSignal(input.signal);
+  verifyStagedFiles(revision, input.root);
+  const jsonInput = safeInput(input.input);
+  // Invalid input is rejected before any bundle is created or any process starts.
+  if (manifest.inputSchema && validateSkillJsonSchema(manifest.inputSchema, jsonInput.value).length) throw new Error("Executable skill input failed its approved schema; nothing was launched.");
+  const networkAttempt: NetworkAttempt = {
+    scope: "independent-worker-vm-probe",
+    status: probe.checks.every(check => check.passed) ? "denied" : "unknown",
+    probeDigest: stableWorkerProbeDigest(probe),
+  };
+  if (networkAttempt.status !== "denied") return { output: null, evidence: null, networkAttempt, reason: "Independent worker VM network-denied probe did not pass; skill testing failed closed.", result: null, fileChanges: fileChanges([], []) };
+  const approvalId = input.phase === "run" ? revision.approvalId : `test-${revision.stageId}`;
+  if (!approvalId || !/^[A-Za-z0-9_.:@-]{1,160}$/.test(approvalId)) throw new Error("An exact bounded approval id is required for the run bundle.");
+  if (input.phase === "run" && approvalId !== revision.approvalId) throw new Error("Run bundle approval binding does not match the approved revision.");
+  const runsParent = path.join(path.dirname(revision.stagedDir), ".runs");
+  fs.mkdirSync(runsParent, { recursive: true, mode: 0o700 });
+  if (fs.realpathSync(runsParent) !== path.resolve(runsParent)) throw new Error("Executable skill run directory is not a real owner-managed workspace.");
+  const bundle = createExecutableSkillRunBundle({ revision, phase: input.phase, input: jsonInput.value, approvalBinding: { ...approvalBinding(revision, approvalId) }, tempRoot: runsParent });
+  try {
+    if (!verifyExecutableSkillRunBundle(bundle)) throw new Error("Executable skill run bundle failed pre-launch verification; nothing was launched.");
+    const runRequest = JSON.parse(fs.readFileSync(bundle.runRequestFile, "utf8")) as { phase: "test" | "run"; entrypoint: string; ownerId: number; skillId: string; revisionId: string; stageId: string; outputFile: string };
+    const args = input.phase === "test" ? manifest.testCommand.slice(2) : Array.isArray(manifest.runArgs) ? [...manifest.runArgs] : [];
+    const limits = {
+      timeoutMs: boundedNumber(input.timeoutMs, 6000, 10_000),
+      maxOutputBytes: boundedNumber(input.maxOutputBytes, MAX_EXECUTABLE_SKILL_OUTPUT_BYTES, 262_144),
+      maxProcesses: 8,
+      maxMemoryMb: 512,
+    };
+    const request = buildSkillWorkerRequest({ bundle, runRequest, args, approvalBinding: { approvalId, digest: sha256(fs.readFileSync(bundle.approvalBindingFile)) }, limits });
+    assertSignal(input.signal);
+    verifyStagedFiles(revision, input.root);
+    const transfer = stageWorkerTransfer({ bundleDir: bundle.root, request, parent: runsParent });
+    const outcome = await executeWorkerTransfer({ provider: worker, transfer, request, timeoutMs: limits.timeoutMs + 5000, signal: input.signal, verifyBundleDigest: bundle.bundleDigest });
+    const bundleStillValid = verifyExecutableSkillRunBundle(bundle);
+    const response = outcome.response as WorkerSkillResponse | null;
+    if (!response || outcome.problem || response.status === "rejected") {
+      return {
+        output: null, evidence: null, networkAttempt, result: null, fileChanges: fileChanges([], response?.files ?? []),
+        reason: `Worker VM run was ${response ? `rejected (${response.reasonCode})` : "not completed"}${outcome.problem ? `: ${outcome.problem.slice(0, 200)}` : ""}; no output was accepted.`,
+      };
+    }
+    const workerEvidence: ExecutableSkillWorkerEvidence = {
+      identityDigest: workerIdentityDigest(identity), vmIdentityDigest: identity.vmIdentityDigest, imageDigest: identity.imageDigest, runtimeVersion: identity.runtimeVersion,
+      runtimeExecutableDigest: identity.runtimeExecutableDigest, workerRuntimeDigest: identity.workerRuntimeDigest, launcherDigest: identity.launcherDigest,
+      hostCompatibilityMarker: identity.hostCompatibilityMarker, networkConfigurationDigest: identity.networkConfigurationDigest, isolationMode: identity.isolationMode,
+      probeDigest: networkAttempt.probeDigest, probePassed: true, observationChecks: probe.checks.filter(check => check.passed).length,
+      bundleDigest: bundle.bundleDigest, bundleContentDigest: response.bundleContentDigest, requestDigest: transfer.requestDigest, responseDigest: outcome.responseDigest ?? sha256(""),
+      workerStatus: response.status, reasonCode: response.reasonCode, transportStatus: outcome.transport.status,
+      guestTransferCleanup: outcome.transport.guestTransferCleanup, hostTransferCleaned: outcome.hostTransferCleaned, sourceUnchanged: outcome.sourceUnchanged && bundleStillValid, approvalId,
+    };
+    const before = [] as ExecutableSkillRevision["fileListing"];
+    const after = (response.files ?? []).map(file => ({ path: file.path, size: file.size, sha256: file.sha256 }));
+    const changed = fileChanges(before, after);
+    const boundary = boundaryEvidence(verified.boundary);
+    const baseEvidence = (result: ExecutableSkillEvidence["result"]): ExecutableSkillEvidence => ({
+      version: EXECUTABLE_SKILL_EVIDENCE_VERSION, evidenceKind: workerEvidenceKind(), ownerId: input.ownerId,
+      skillId: revision.skillId, revisionId: revision.revisionId, phase: input.phase,
+      contentDigest: revision.contentDigest, manifestDigest: revision.manifestDigest, permissionsDigest: revision.permissionsDigest, findingsDigest: revision.findingsDigest,
+      permissions: [...revision.declaredPermissions], boundary, command: { entrypoint: manifest.entrypoint, ...(input.phase === "test" ? { testFile: manifest.testCommand[1] } : {}) },
+      result, fileChanges: changed, networkAttempt, worker: workerEvidence, recordedAt: new Date().toISOString(),
+    });
+    const resultObj: SandboxRunResult = { status: response.status as SandboxRunResult["status"], exitCode: response.exitCode, stdout: "", stderr: "", durationMs: response.durationMs, processId: null };
+    const resultSummaryFromWorker: ExecutableSkillEvidence["result"] = {
+      status: response.status as SandboxRunResult["status"], exitCode: response.exitCode, durationMs: response.durationMs,
+      stdoutBytes: response.stdoutBytes, stderrBytes: response.stderrBytes, stdoutDigest: response.stdoutDigest, stderrDigest: response.stderrDigest,
+    };
+    if (response.status !== "succeeded" || response.exitCode !== 0) {
+      const statusText = response.status === "cancelled" ? "cancelled" : response.status === "timed_out" ? "timed out" : "did not succeed";
+      return { output: null, evidence: baseEvidence(resultSummaryFromWorker), networkAttempt, result: resultObj, fileChanges: changed, reason: `Bounded worker VM command ${statusText} (${response.reasonCode}).` };
+    }
+    if (!workerEvidence.sourceUnchanged) return { output: null, evidence: baseEvidence(resultSummaryFromWorker), networkAttempt, result: resultObj, fileChanges: changed, reason: "Worker VM source or transfer bundle changed during the run; no output was accepted." };
+    if (workerEvidence.guestTransferCleanup !== "verified" || !workerEvidence.hostTransferCleaned) return { output: null, evidence: baseEvidence(resultSummaryFromWorker), networkAttempt, result: resultObj, fileChanges: changed, reason: "Worker VM temporary transfer cleanup could not be verified; no output was accepted." };
+    if (input.phase === "test") return { output: null, evidence: baseEvidence(resultSummaryFromWorker), networkAttempt, result: resultObj, fileChanges: changed, reason: "Bounded worker VM test command completed in the verified VM." };
+    let output: unknown = null;
+    let reason = "Worker VM command succeeded.";
+    if (!manifest.permissions.includes("L1_LOCAL_WRITE")) reason = "Executable skill output requires an explicitly approved L1_LOCAL_WRITE permission.";
+    else if (!outcome.outputBytes) reason = "Declared output was missing or failed the bounded output check; no output was accepted.";
+    else {
+      try {
+        output = JSON.parse(outcome.outputBytes.toString("utf8"));
+        const issues = validateSkillJsonSchema(manifest.outputSchema, output);
+        if (issues.length) throw new Error("schema");
+        reason = "Active executable skill returned schema-validated JSON output from its approved sandboxed run.";
+      } catch { reason = "Declared output failed bounded size, regular-file, JSON, or schema validation; no output was accepted."; output = null; }
+    }
+    const evidence = baseEvidence(resultSummaryFromWorker);
+    if (output !== null) evidence.outputDigest = digest(output);
+    const accepted = output !== null;
+    return { output: accepted ? output : null, evidence, networkAttempt, reason: accepted ? reason : `${reason} No raw stdout/stderr or unvalidated output was persisted.`, result: resultObj, fileChanges: changed };
+  } finally { bundle.cleanup(); }
+}
+
 function saveEvidence(revision: ExecutableSkillRevision, evidence: ExecutableSkillEvidence) {
   const bytes = Buffer.from(`${canonicalJson(evidence)}\n`, "utf8");
   const file = path.join(revision.stagedDir, "evidence.json");
   fs.chmodSync(revision.stagedDir, 0o700);
   try { fs.writeFileSync(file, bytes, { flag: "wx", mode: 0o400 }); } finally { freezeTree(revision.stagedDir); }
   return { evidenceDigest: digest(evidence), fileDigest: sha256(bytes) };
+}
+const WORKER_DIGEST_FIELDS = ["identityDigest", "vmIdentityDigest", "imageDigest", "runtimeExecutableDigest", "workerRuntimeDigest", "launcherDigest", "networkConfigurationDigest", "probeDigest", "bundleDigest", "bundleContentDigest", "requestDigest", "responseDigest"] as const;
+function verifyWorkerEvidence(revision: ExecutableSkillRevision, evidence: ExecutableSkillEvidence) {
+  const worker = evidence.worker;
+  if (!worker) {
+    if (revision.sandboxWorkerIdentityDigest || revision.sandboxBundleDigest) throw new Error("Executable skill was tested under the VM worker provider but its evidence lacks the worker identity; approval is stale.");
+    return;
+  }
+  if (worker.isolationMode !== "hyperv-vm" || worker.probePassed !== true) throw new Error("Executable skill VM worker evidence does not prove the verified Hyper-V boundary.");
+  for (const field of WORKER_DIGEST_FIELDS) if (!/^[a-f0-9]{64}$/.test(String(worker[field]))) throw new Error("Executable skill VM worker evidence digest is invalid.");
+  if (!revision.sandboxWorkerIdentityDigest || revision.sandboxWorkerIdentityDigest !== worker.identityDigest) throw new Error("Executable skill worker VM/runtime/network identity differs from the stored tested identity; approval is stale.");
+  if (!revision.sandboxBundleDigest || revision.sandboxBundleDigest !== worker.bundleDigest) throw new Error("Executable skill tested run-bundle digest differs from the stored digest; approval is stale.");
+  if (evidence.boundary.provider !== "windows-hyperv-vm" || evidence.boundary.workerIdentityDigest !== worker.identityDigest) throw new Error("Executable skill evidence boundary does not match the worker identity.");
+  if (evidence.phase === "run" && worker.approvalId !== revision.approvalId) throw new Error("Executable skill run evidence approval binding does not match the exact owner approval.");
+  if (!worker.sourceUnchanged || worker.guestTransferCleanup !== "verified" || !worker.hostTransferCleaned) throw new Error("Executable skill VM worker evidence lacks source immutability or temporary-transfer cleanup proof.");
 }
 function verifyEvidence(revision: ExecutableSkillRevision) {
   if (!revision.evidenceDigest || !revision.evidenceFileDigest || !revision.testEvidenceDigest) throw new Error("Executable skill lacks exact approved sandbox evidence.");
@@ -238,6 +399,7 @@ function verifyEvidence(revision: ExecutableSkillRevision) {
   const evidence = JSON.parse(bytes.toString("utf8")) as ExecutableSkillEvidence;
   if (evidence.ownerId !== revision.ownerId || evidence.skillId !== revision.skillId || evidence.revisionId !== revision.revisionId || evidence.phase !== "test" || evidence.contentDigest !== revision.contentDigest || evidence.manifestDigest !== revision.manifestDigest || evidence.permissionsDigest !== revision.permissionsDigest || evidence.findingsDigest !== revision.findingsDigest || evidence.boundary.launcherDigest !== revision.sandboxLauncherDigest || evidence.boundary.probeDigest !== revision.sandboxProbeDigest || evidence.result.status !== "succeeded" || evidence.result.exitCode !== 0 || evidence.networkAttempt?.status !== "denied" || evidence.fileChanges.removed !== 0) throw new Error("Executable skill evidence is incomplete or does not match the approved revision.");
   if (digest(evidence) !== revision.evidenceDigest || revision.testEvidenceDigest !== revision.evidenceDigest) throw new Error("Executable skill evidence digest changed; approval is stale.");
+  verifyWorkerEvidence(revision, evidence);
   if (canonicalJson(evidence.permissions) !== canonicalJson([...revision.declaredPermissions].sort())) throw new Error("Executable skill evidence permission scope changed.");
   return evidence;
 }
@@ -246,6 +408,11 @@ async function requireVerifiedBoundary(revision: ExecutableSkillRevision) {
   if (!verified) throw new Error("Executable skill activation/execution is unavailable: a verified OS sandbox provider is required; nothing was started.");
   const boundary = boundaryEvidence(verified.boundary);
   if (boundary.provider !== revision.sandboxProvider || boundary.launcherDigest !== revision.sandboxLauncherDigest || boundary.probeDigest !== revision.sandboxProbeDigest) throw new Error("Executable skill sandbox provider/probe identity changed; the revision requires re-testing and new owner approval.");
+  if (revision.sandboxWorkerIdentityDigest) {
+    if (!verified.worker) throw new Error("Executable skill was tested under a verified VM worker provider, but no verified VM worker provider is available now; activation is blocked.");
+    if (workerIdentityDigest(verified.worker.workerIdentity) !== revision.sandboxWorkerIdentityDigest || boundary.workerIdentityDigest !== revision.sandboxWorkerIdentityDigest) throw new Error("Executable skill worker VM/runtime/network identity changed (stale or replaced VM); re-testing and new owner approval are required.");
+    if (!revision.sandboxBundleDigest) throw new Error("Executable skill lacks its tested worker bundle identity; activation is blocked.");
+  } else if (verified.worker) throw new Error("Executable skill was tested without the VM worker run-bundle provider; it cannot run under a different provider without re-testing and new owner approval.");
   return verified.provider;
 }
 function baselinePermissions(store: ExecutableSkillStore, ownerId: number, skillId: string) {
@@ -316,7 +483,7 @@ async function stageLocked(input: ExecutableSkillStageInput): Promise<Executable
       riskVerdict: inspection.riskVerdict, findings: inspection.findings, provenance: inspection.provenance, fileListing: inspection.fileListing,
       sourceLabel: inspection.sourceLabel, stagedDir, approvalId: null, approvalAt: null, permissionScopeApprovalId: null, permissionScopeApprovedAt: null,
       permissionsEscalation: escalation, previousActiveRevisionId: store.getSkill(input.ownerId, skillId)?.activeRevisionId ?? null,
-      sandboxProvider: null, sandboxLauncherDigest: null, sandboxProbeDigest: null, createdAt: Date.now(), updatedAt: Date.now(),
+      sandboxProvider: null, sandboxLauncherDigest: null, sandboxProbeDigest: null, sandboxWorkerIdentityDigest: null, sandboxBundleDigest: null, createdAt: Date.now(), updatedAt: Date.now(),
     };
     try {
       store.sqlite.transaction(() => { store.saveRevision(revision); store.event(input.ownerId, skillId, revId, "STAGED", { stageId: id, contentDigest: inspection.contentDigest, manifestDigest: inspection.manifestDigest, permissionsDigest: inspection.permissionsDigest, riskVerdict: inspection.riskVerdict }); })();
@@ -360,8 +527,12 @@ async function testRevision(store: ExecutableSkillStore, ownerId: number, revId:
     }
     const evidence = outcome.evidence; const saved = saveEvidence(revision, evidence);
     const boundary = boundaryEvidence(verified.boundary);
-    const updated = store.updateRevision(ownerId, revId, { status: "TESTED", evidenceDigest: saved.evidenceDigest, evidenceFileDigest: saved.fileDigest, testEvidenceDigest: saved.evidenceDigest, sandboxProvider: boundary.provider, sandboxLauncherDigest: boundary.launcherDigest, sandboxProbeDigest: boundary.probeDigest }, ["EVALUATED"]);
-    store.event(ownerId, revision.skillId, revId, "TESTED", { phase: "test", evidenceDigest: saved.evidenceDigest, evidenceFileDigest: saved.fileDigest, networkAttempt: evidence.networkAttempt, fileChanges: evidence.fileChanges, evidenceKind: evidence.evidenceKind });
+    const updated = store.updateRevision(ownerId, revId, {
+      status: "TESTED", evidenceDigest: saved.evidenceDigest, evidenceFileDigest: saved.fileDigest, testEvidenceDigest: saved.evidenceDigest,
+      sandboxProvider: boundary.provider, sandboxLauncherDigest: boundary.launcherDigest, sandboxProbeDigest: boundary.probeDigest,
+      sandboxWorkerIdentityDigest: evidence.worker?.identityDigest ?? null, sandboxBundleDigest: evidence.worker?.bundleDigest ?? null,
+    }, ["EVALUATED"]);
+    store.event(ownerId, revision.skillId, revId, "TESTED", { phase: "test", evidenceDigest: saved.evidenceDigest, evidenceFileDigest: saved.fileDigest, networkAttempt: evidence.networkAttempt, fileChanges: evidence.fileChanges, evidenceKind: evidence.evidenceKind, ...(evidence.worker ? { workerIdentityDigest: evidence.worker.identityDigest, bundleDigest: evidence.worker.bundleDigest } : {}) });
     return { ...resultBase, revisionStatus: "TESTED", status: "tested", evidenceDigest: saved.evidenceDigest, testEvidenceDigest: saved.evidenceDigest, approvalRequirement: { ...approvalBinding(updated, "<owner-approval-id>"), evidenceDigest: saved.evidenceDigest, note: "TESTED is not ACTIVE. Activation requires a new explicit owner approval callback bound to these exact owner/skill/revision/content/permission/findings digests and a verified sandbox. No auto-approval or network grant." }, reason: "Executable skill passed bounded tests in the verified sandbox, including denied network attempts. Staged copy is read-only; only a dedicated test workspace was writable. Awaiting explicit owner approval for activation." };
   } finally { clearTimeout(timer); signal?.removeEventListener("abort", relay); }
 }

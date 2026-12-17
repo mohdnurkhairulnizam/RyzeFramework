@@ -32,6 +32,31 @@ jobs:
       - name: Run Python worker tests
         shell: pwsh
         run: python3 -m unittest discover -s worker -p "test_*.py"
+      - name: Parse-check PowerShell sandbox launchers
+        shell: pwsh
+        run: |
+          $failed = $false
+          Get-ChildItem scripts/sandbox -Filter *.ps1 -Recurse | ForEach-Object {
+            $tokens = $null; $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) { $failed = $true; Write-Host "PARSE ERROR in $($_.Name): $($errors[0].Message)" }
+          }
+          if ($failed) { exit 1 }
+      - name: Run worker protocol, worker runtime and launcher static-rule tests
+        shell: pwsh
+        run: pnpm exec vitest run server/workerProtocol.test.ts server/sandboxLauncherScript.test.ts server/governedExecutableSkills.worker.test.ts
+      - name: Independent Hyper-V VM worker probe (fail-closed; blocked on runners without nested virtualization)
+        shell: pwsh
+        env:
+          RYZE_HYPERV_VM_PROBE_REPORT: windows-hyperv-vm-probe.json
+        run: pnpm exec tsx scripts/sandbox/windows-hyperv-vm-probe.ts
+      - name: Upload bounded Hyper-V VM probe report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-hyperv-vm-probe
+          path: windows-hyperv-vm-probe.json
+          if-no-files-found: warn
       - name: Run Windows AppContainer + Job Object sandbox boundary acceptance
         shell: pwsh
         run: pnpm exec vitest run server/sandboxBoundary.windows.test.ts

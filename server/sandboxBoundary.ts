@@ -19,7 +19,7 @@ import { spawn } from "node:child_process";
  * token, or passing unit tests are never accepted as proof.
  */
 
-export type SandboxProviderId = "windows-appcontainer-job" | "windows-hyperv-container" | "linux-netns";
+export type SandboxProviderId = "windows-appcontainer-job" | "windows-hyperv-container" | "windows-hyperv-vm" | "linux-netns";
 
 /** Capabilities required before a provider may run governed JavaScript. */
 export type SandboxProviderCapabilities = {
@@ -47,7 +47,10 @@ export type SandboxProbeCheckId =
   | "read_granted_file"
   | "write_writable_root"
   | "descendant_tcp_loopback_connect"
-  | "descendant_write_outside_readonly";
+  | "descendant_write_outside_readonly"
+  | "vm_node_startup" | "vm_external_dns" | "vm_external_http" | "vm_loopback_tcp" | "vm_loopback_http"
+  | "vm_source_write" | "vm_protected_file_read" | "vm_granted_input_read" | "vm_output_write"
+  | "vm_descendant_network" | "vm_descendant_filesystem" | "vm_cancel_marker" | "vm_cancellation_tree_terminated";
 
 export type SandboxProbeObservation = "denied" | "allowed" | "unknown";
 
@@ -70,6 +73,10 @@ export type SandboxProbeEvidence = {
   passed: boolean;
   /** Truncated probe diagnostics (no secrets); used to explain blocked boundaries. */
   diagnostics?: string;
+  /** Present only for the dedicated Hyper-V VM worker provider: verified identity and independent worker probe. */
+  workerIdentity?: import("./sandboxWorkerHost").SandboxWorkerIdentity;
+  workerIdentityDigest?: string;
+  workerProbe?: import("./sandboxWorkerBoundaryProbe").WorkerBoundaryProbeEvidence;
 };
 
 export type SandboxBoundary = {
@@ -116,6 +123,9 @@ export interface VerifiedSandboxProvider {
   readonly mechanism: string;
   /** Run one bounded command inside the boundary. Must not widen the boundary. */
   run(request: SandboxRunRequest): Promise<SandboxRunResult>;
+  /** Run-bundle worker providers expose a complete, verified worker identity and transport. */
+  runWorker?: (request: import("./sandboxWorkerHost").WorkerTransportRequest) => Promise<import("./sandboxWorkerHost").WorkerTransportResult>;
+  workerIdentity?: import("./sandboxWorkerHost").SandboxWorkerIdentity;
 }
 
 const PROBE_TIMEOUT_MS = 45_000;
@@ -298,6 +308,42 @@ const PROBE_TTL_MS = 10 * 60 * 1000;
 
 export function resetSandboxProbeCache() { cachedProbe = null; }
 
+function isWorkerProvider(provider: VerifiedSandboxProvider | null): provider is import("./sandboxWorkerHost").ExecutableSkillWorkerProvider {
+  return Boolean(provider && provider.id === "windows-hyperv-vm" && typeof provider.runWorker === "function" && provider.workerIdentity);
+}
+
+const WORKER_CHECK_IDS: Array<[import("./workerProtocol").WorkerProbeCheckId, SandboxProbeCheckId, "denied" | "allowed"]> = [
+  ["node_startup", "vm_node_startup", "allowed"], ["external_dns", "vm_external_dns", "denied"], ["external_http", "vm_external_http", "denied"],
+  ["loopback_tcp", "vm_loopback_tcp", "denied"], ["loopback_http", "vm_loopback_http", "denied"], ["source_write", "vm_source_write", "denied"],
+  ["protected_file_read", "vm_protected_file_read", "denied"], ["granted_input_read", "vm_granted_input_read", "allowed"], ["output_write", "vm_output_write", "allowed"],
+  ["descendant_network", "vm_descendant_network", "denied"], ["descendant_filesystem", "vm_descendant_filesystem", "denied"],
+  ["cancel_marker", "vm_cancel_marker", "allowed"], ["cancellation_tree_terminated", "vm_cancellation_tree_terminated", "allowed"],
+];
+
+/** Runs the independent worker probe. Unknown facts always block; nothing is inferred from a successful launch. */
+async function probeWorkerSandboxProvider(provider: import("./sandboxWorkerHost").ExecutableSkillWorkerProvider): Promise<SandboxProbeEvidence> {
+  const { workerIdentityProblem, workerIdentityDigest } = await import("./sandboxWorkerHost");
+  const { probeWorkerBoundary } = await import("./sandboxWorkerBoundaryProbe");
+  const problem = workerIdentityProblem(provider.workerIdentity);
+  if (problem) throw new Error(`Worker provider identity is incomplete: ${problem}`);
+  const probe = await probeWorkerBoundary(provider as import("./sandboxWorkerBoundaryProbe").WorkerProbeProvider);
+  const byId = new Map<string, string>();
+  for (const check of probe.checks) byId.set(check.id, check.observed);
+  for (const check of probe.cancellation.checks) byId.set(check.id, check.observed);
+  const checks: SandboxProbeCheck[] = WORKER_CHECK_IDS.map(([id, mapped, expected]) => {
+    const seen = byId.get(id);
+    const observed: SandboxProbeObservation = seen === "denied" || seen === "allowed" ? seen : "unknown";
+    return { id: mapped, expected, observed, passed: observed === expected };
+  });
+  return {
+    provider: "windows-hyperv-vm", mechanism: provider.mechanism, launcherDigest: provider.workerIdentity.launcherDigest,
+    platform: process.platform, probedAt: probe.probedAt, probeDurationMs: probe.durationMs, exitCode: null, checks,
+    passed: probe.passed && checks.every(check => check.passed),
+    diagnostics: probe.diagnostics,
+    workerIdentity: provider.workerIdentity, workerIdentityDigest: workerIdentityDigest(provider.workerIdentity), workerProbe: probe,
+  };
+}
+
 export async function inspectSandboxBoundary(options: { force?: boolean } = {}): Promise<SandboxBoundary> {
   const provider = await loadSandboxProvider();
   if (!provider) {
@@ -309,7 +355,7 @@ export async function inspectSandboxBoundary(options: { force?: boolean } = {}):
       childProcessCoverage: "not-verified",
       filesystemIsolation: "not-verified",
       reason: process.platform === "win32"
-        ? "No verified Windows AppContainer/Job Object launcher is available on this installation."
+        ? "No verified Windows Hyper-V VM worker or AppContainer/Job Object launcher is available on this installation."
         : "No verified OS sandbox provider (user-network namespace) is available on this host.",
     };
   }
@@ -319,7 +365,7 @@ export async function inspectSandboxBoundary(options: { force?: boolean } = {}):
   }
   let evidence: SandboxProbeEvidence;
   try {
-    evidence = await probeSandboxProvider(provider);
+    evidence = isWorkerProvider(provider) ? await probeWorkerSandboxProvider(provider) : await probeSandboxProvider(provider);
   } catch (error) {
     return {
       status: "blocked",
@@ -351,6 +397,12 @@ export async function getVerifiedSandboxProvider(): Promise<VerifiedSandboxProvi
 
 async function loadSandboxProvider(): Promise<VerifiedSandboxProvider | null> {
   if (process.platform === "win32") {
+    // The dedicated Hyper-V VM worker is the only approved provider for governed JavaScript.
+    // It is returned only when it can prove its complete identity; otherwise the fail-closed
+    // AppContainer helper provider (no JavaScript capability) remains the only provider.
+    const { createWindowsHypervWorkerProvider } = await import("./sandboxHypervWorkerProvider");
+    const worker = await createWindowsHypervWorkerProvider();
+    if (worker) return worker;
     const { createWindowsSandboxProvider } = await import("./sandboxWindowsProvider");
     return createWindowsSandboxProvider();
   }
