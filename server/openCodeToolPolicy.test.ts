@@ -50,6 +50,14 @@ const context = (overrides: Partial<Parameters<typeof authorizeOpenCodeToolCall>
 });
 
 describe("external OpenCode tool policy", () => {
+  it("allows at most 60 seconds for bounded Windows sandbox startup", () => {
+    const definition = registry().get("read_note")!;
+    const bounded = new OpenCodeToolRegistry();
+    bounded.register({ ...definition, name: "sandboxed_read", timeoutMs: 60_000 });
+    expect(bounded.get("sandboxed_read")?.timeoutMs).toBe(60_000);
+    expect(() => bounded.register({ ...definition, name: "unbounded_read", timeoutMs: 60_001 })).toThrow(/1 and 60000 milliseconds/);
+  });
+
   it("rejects unknown tools and keeps the runtime deny-by-default", () => {
     const result = authorizeOpenCodeToolCall(registry(), "delete_everything", {}, context());
     expect(result.decision).toBe("rejected");
