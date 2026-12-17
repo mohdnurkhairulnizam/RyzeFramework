@@ -18,6 +18,15 @@ import { ENV } from "./_core/env";
  */
 
 export const RESEARCH_HELPER_PATH = () => path.resolve(process.cwd(), "scripts", "sandbox", "research-helper.mjs");
+export const WINDOWS_RESEARCH_HELPER_PATH = () => path.resolve(process.cwd(), "scripts", "sandbox", "research-helper.windows.ps1");
+
+function windowsPowerShellPath() {
+  return path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+}
+
+function encodeHelperInput(value: string | undefined) {
+  return Buffer.from(value ?? "", "utf8").toString("base64");
+}
 
 export type ResearchOp =
   | { op: "read_file"; path: string; maxBytes?: number }
@@ -48,27 +57,43 @@ export async function runSandboxedResearchOperation(request: ResearchOp, options
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) return { ok: false, error: "research-root-missing" };
   const provider = await getVerifiedSandboxProvider();
   if (!provider) return { ok: false, error: "sandbox-unavailable" };
-  // The helper is a Node.js program; Node.js (V8) aborts inside Windows AppContainers (verified on the hosted
-  // windows-2022 runner: exit 134 in InitializeOncePerProcess). Fail closed until a non-Node helper exists.
-  if (process.platform === "win32") return { ok: false, error: "sandbox-runtime-unsupported" };
   const tmpBase = sandboxTmpRoot();
   fs.mkdirSync(tmpBase, { recursive: true, mode: 0o700 });
   const tmp = fs.mkdtempSync(path.join(tmpBase, "research-"));
+  const helperRoot = process.platform === "win32" ? fs.mkdtempSync(path.join(tmpBase, "research-helper-")) : tmp;
   try {
-    // Copy the helper into the private writable directory so the sandbox needs no
-    // read grant for the repository/install directory itself.
-    const helperCopy = path.join(tmp, "research-helper.mjs");
-    fs.copyFileSync(RESEARCH_HELPER_PATH(), helperCopy);
-    fs.chmodSync(helperCopy, 0o400);
-    const requestFile = path.join(tmp, "request.json");
-    fs.writeFileSync(requestFile, JSON.stringify(request), { mode: 0o600 });
-    const nodeDir = path.dirname(fs.realpathSync(process.execPath));
+    const windows = process.platform === "win32";
+    const helperCopy = path.join(helperRoot, windows ? "research-helper.ps1" : "research-helper.mjs");
+    fs.copyFileSync(windows ? WINDOWS_RESEARCH_HELPER_PATH() : RESEARCH_HELPER_PATH(), helperCopy);
+    if (!windows) fs.chmodSync(helperCopy, 0o400);
+    let command = process.execPath;
+    let args = [helperCopy];
+    const env: Record<string, string> = {
+      RYZE_RESEARCH_ROOT: root,
+      HOME: tmp,
+      TEMP: tmp,
+      TMP: tmp,
+      TMPDIR: tmp,
+      LANG: "C.UTF-8",
+    };
+    let readOnlyPaths = [root, path.dirname(fs.realpathSync(process.execPath))];
+    if (windows) {
+      command = windowsPowerShellPath();
+      args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", helperCopy];
+      env.RYZE_RESEARCH_OP = request.op;
+      env.RYZE_RESEARCH_PATH_B64 = encodeHelperInput(request.path ?? (request.op === "list_dir" || request.op === "grep" ? "." : ""));
+      env.RYZE_RESEARCH_PATTERN_B64 = encodeHelperInput(request.op === "grep" ? request.pattern : "");
+      env.RYZE_RESEARCH_REGEX = request.op === "grep" && request.regex === true ? "true" : "false";
+      env.RYZE_RESEARCH_MAX_BYTES = String(request.op === "read_file" ? request.maxBytes ?? 32768 : 32768);
+      env.RYZE_RESEARCH_MAX_RESULTS = String(request.op === "grep" ? request.maxResults ?? 40 : 40);
+      readOnlyPaths = [root, helperRoot];
+    }
     const result = await provider.run({
-      command: process.execPath,
-      args: [helperCopy, requestFile],
+      command,
+      args,
       cwd: tmp,
-      env: { RYZE_RESEARCH_ROOT: root, HOME: tmp, TEMP: tmp, TMP: tmp, TMPDIR: tmp, LANG: "C.UTF-8" },
-      readOnlyPaths: [root, nodeDir],
+      env,
+      readOnlyPaths,
       writablePaths: [tmp],
       timeoutMs: Math.min(Math.max(options.timeoutMs ?? 20_000, 1000), 60_000),
       maxOutputBytes: 512 * 1024,
@@ -89,6 +114,7 @@ export async function runSandboxedResearchOperation(request: ResearchOp, options
     return { ok: false, error: "no-helper-result" };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+    if (helperRoot !== tmp) fs.rmSync(helperRoot, { recursive: true, force: true });
   }
 }
 
@@ -96,6 +122,7 @@ export async function runSandboxedResearchOperation(request: ResearchOp, options
 export async function sandboxedResearchEvidence() {
   const provider = await getVerifiedSandboxProvider();
   if (!provider) return { available: false as const };
-  const helper = fs.readFileSync(RESEARCH_HELPER_PATH());
+  const helperPath = process.platform === "win32" ? WINDOWS_RESEARCH_HELPER_PATH() : RESEARCH_HELPER_PATH();
+  const helper = fs.readFileSync(helperPath);
   return { available: true as const, provider: provider.id, mechanism: provider.mechanism, launcherDigest: provider.launcherDigest(), helperDigest: crypto.createHash("sha256").update(helper).digest("hex") };
 }
