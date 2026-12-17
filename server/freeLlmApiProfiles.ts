@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { ENV } from "./_core/env";
+import { normalizeFreeLlmApiBaseUrl } from "./freeLlmApiUrl";
 
 export type FreeLlmApiProfile = {
   id: string;
@@ -49,11 +50,7 @@ export function validateProfileInput(input: { label: string; baseUrl: string; mo
   const apiKey = input.apiKey.trim();
   if (!label || label.length > 80) throw new Error("The FreeLLMAPI profile name is invalid.");
   if (apiKey.length < 8 || apiKey.length > 512 || !/^[A-Za-z0-9._~+/=-]+$/.test(apiKey)) throw new Error("The FreeLLMAPI key format was not accepted.");
-  let parsed: URL;
-  try { parsed = new URL(input.baseUrl.trim()); } catch { throw new Error("Enter a complete FreeLLMAPI base URL."); }
-  const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname.toLowerCase());
-  if (parsed.username || parsed.password || parsed.search || parsed.hash || (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback))) throw new Error("Use HTTPS for hosted gateways; HTTP is allowed only for a loopback gateway.");
-  return { label, baseUrl: parsed.toString().replace(/\/+$/, ""), model: "", apiKey };
+  return { label, baseUrl: normalizeFreeLlmApiBaseUrl(input.baseUrl), model: "", apiKey };
 }
 
 export function encryptProfileExport(profiles: StoredProfile[], passphrase: string) {

@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ENV } from "./_core/env";
+import { normalizeFreeLlmApiBaseUrl } from "./freeLlmApiUrl";
 
 export type FreeLlmApiInput = {
   baseUrl: string;
@@ -20,17 +21,7 @@ function validateInput(input: FreeLlmApiInput) {
   if (apiKey.length < 8 || apiKey.length > 512 || !/^[A-Za-z0-9._~+/=-]+$/.test(apiKey)) {
     throw new Error("The FreeLLMAPI key format was not accepted.");
   }
-  let parsed: URL;
-  try {
-    parsed = new URL(baseUrl);
-  } catch {
-    throw new Error("Enter a complete FreeLLMAPI API base URL, including https:// and the API path.");
-  }
-  const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname.toLowerCase());
-  if (parsed.username || parsed.password || parsed.search || parsed.hash || (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback))) {
-    throw new Error("Use HTTPS for a hosted gateway. HTTP is allowed only for a loopback gateway; URL credentials, queries, and fragments are not allowed.");
-  }
-  return { apiKey, model, baseUrl: parsed.toString().replace(/\/+$/, "") };
+  return { apiKey, model, baseUrl: normalizeFreeLlmApiBaseUrl(baseUrl) };
 }
 
 function replaceEnvValue(contents: string, name: string, value: string) {

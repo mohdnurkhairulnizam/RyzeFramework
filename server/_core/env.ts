@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { RUNTIME_CONFIG_SCHEMA_VERSION } from "../runtimeConfig";
+import { normalizeFreeLlmApiBaseUrl } from "../freeLlmApiUrl";
 
 const localDataDir = path.resolve(
   process.env.RYZE_DATA_DIR ||
@@ -21,14 +22,8 @@ function getFreeLlmApiBaseUrl() {
   if (!localMode) return "";
   const raw = process.env.RYZE_FREELLMAPI_BASE_URL?.trim();
   if (!raw) return "";
-  let url: URL;
-  try { url = new URL(raw); }
+  try { return normalizeFreeLlmApiBaseUrl(raw); }
   catch { throw new Error("RYZE_FREELLMAPI_BASE_URL must be a valid HTTPS URL (or an HTTP loopback URL). Set the gateway URL in Ryze Settings."); }
-  const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname.toLowerCase());
-  if (url.username || url.password || url.search || url.hash || (url.protocol !== "https:" && !(url.protocol === "http:" && loopback))) {
-    throw new Error("FreeLLMAPI must use HTTPS unless it is on this computer's loopback address; URL credentials, query strings, and fragments are not allowed.");
-  }
-  return url.toString().replace(/\/+$/, "");
 }
 
 export const ENV = {
