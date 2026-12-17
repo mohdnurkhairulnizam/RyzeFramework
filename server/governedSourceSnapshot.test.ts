@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync, mkdirSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { inspectApprovedGitSnapshot, materializeApprovedGitSnapshot } from "./governedSourceSnapshot";
@@ -30,6 +30,22 @@ describe("approved immutable Git source snapshots", () => {
     expect(readFileSync(path.join(workspace, "src", "safe.ts"), "utf8")).toContain("safe = true");
     expect(result.materialized).toHaveLength(1);
     expect(readFileSync(path.join(repo, "src", "safe.ts"), "utf8")).toContain("safe = true");
+  });
+
+  it("accepts executable regular Git blobs while still treating them as file content", () => {
+    const repo = makeRepo();
+    const script = path.join(repo, "scripts", "check.sh");
+    mkdirSync(path.dirname(script), { recursive: true });
+    writeFileSync(script, "#!/bin/sh\necho safe\n");
+    chmodSync(script, 0o755);
+    execFileSync("git", ["-C", repo, "add", "scripts/check.sh"]);
+    execFileSync("git", ["-C", repo, "commit", "-qm", "executable regular file"]);
+    const commit = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    const snapshot = inspectApprovedGitSnapshot({ repositoryRoot: repo, commit, snapshotId: "snapshot_exec_1" });
+    expect(snapshot.files.map(file => file.path)).toContain("scripts/check.sh");
+    const workspace = mkdtempSync(path.join(os.tmpdir(), "ryze-source-workspace-exec-")); roots.push(workspace);
+    materializeApprovedGitSnapshot({ snapshot, workspaceRoot: workspace, allowedPaths: ["scripts"] });
+    expect(readFileSync(path.join(workspace, "scripts", "check.sh"), "utf8")).toContain("echo safe");
   });
 
   it("rejects a full commit that contains a symlink", () => {
