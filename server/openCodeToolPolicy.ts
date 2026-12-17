@@ -15,6 +15,10 @@ const riskRank: Record<ToolRisk, number> = {
 
 const toolNameSchema = z.string().regex(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/).max(80);
 
+// Sandboxed Windows helper launches may require a cold PowerShell/AppContainer startup.
+// This remains a hard cap; individual tools may choose a lower timeout.
+export const MAX_OPENCODE_TOOL_TIMEOUT_MS = 60_000;
+
 export type OpenCodeToolDefinition<TInput = unknown, TResult = unknown> = {
   name: string;
   description: string;
@@ -73,8 +77,8 @@ export class OpenCodeToolRegistry {
     if (typeof definition.validateInput !== "function" || typeof definition.execute !== "function" || typeof definition.validateResult !== "function") {
       throw new Error("OpenCode tool definition must provide input validation, execution, and result validation.");
     }
-    if (definition.timeoutMs !== undefined && (!Number.isInteger(definition.timeoutMs) || definition.timeoutMs < 1 || definition.timeoutMs > 30_000)) {
-      throw new Error("OpenCode tool timeout must be an integer between 1 and 30000 milliseconds.");
+    if (definition.timeoutMs !== undefined && (!Number.isInteger(definition.timeoutMs) || definition.timeoutMs < 1 || definition.timeoutMs > MAX_OPENCODE_TOOL_TIMEOUT_MS)) {
+      throw new Error("OpenCode tool timeout must be an integer between 1 and 60000 milliseconds.");
     }
     if (definition.maxResultBytes !== undefined && (!Number.isInteger(definition.maxResultBytes) || definition.maxResultBytes < 1 || definition.maxResultBytes > 1_000_000)) {
       throw new Error("OpenCode tool result limit must be an integer between 1 and 1000000 bytes.");
