@@ -1,7 +1,7 @@
 import express from "express";
 import { createServer, type Server } from "node:http";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -22,7 +22,7 @@ execFileSync("git", ["-C", source, "commit", "-qm", "synthetic approved baseline
 const commit = execFileSync("git", ["-C", source, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const tree = execFileSync("git", ["-C", source, "rev-parse", "HEAD^{tree}"], { encoding: "utf8" }).trim();
 const fixtureNodeModules = path.resolve(process.cwd(), "node_modules");
-if (!fs.existsSync(path.join(fixtureNodeModules, "typescript", "bin", "tsc"))) throw new Error("Telegram specialist acceptance requires TypeScript in repository node_modules.");
+if (!existsSync(path.join(fixtureNodeModules, "typescript", "bin", "tsc"))) throw new Error("Telegram specialist acceptance requires TypeScript in repository node_modules.");
 // Keep the dependency junction outside the immutable Git snapshot.
 symlinkSync(fixtureNodeModules, path.join(source, "node_modules"), process.platform === "win32" ? "junction" : "dir");
 const fakeScript = `#!/bin/sh
