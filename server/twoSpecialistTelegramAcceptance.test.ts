@@ -87,7 +87,7 @@ describe("authenticated Telegram two-specialist acceptance", () => {
       body: JSON.stringify({ workerId: "primary", chatId: "710001", senderId: "710001", senderUsername: "owner", senderName: "Owner", text: "/specialists run implement parser safely --path src/parser.ts --path package.json", messageId: "71000001", isPrivate: true }),
     });
     expect(response.status).toBe(202);
-    const body = await response.json() as { taskId: string; specialistWorkflow: string; replyQueued: boolean };
+    const body = await response.json() as { taskId: string; specialistWorkflow: string; replyQueued: boolean; failureReason?: string };
     expect(body.specialistWorkflow, `specialist workflow failure: ${body.failureReason ?? "no failure reason returned"}`).toBe("completed");
     expect(body.replyQueued).toBe(true);
     const taskHistory = await db.getSessionTaskHistory(ownerId, (await db.ensureSession(ownerId)).id);
@@ -118,7 +118,7 @@ describe("authenticated Telegram two-specialist acceptance", () => {
       body: JSON.stringify({ workerId: "primary", chatId: "710001", senderId: "710001", senderUsername: "owner", senderName: "Owner", text: "/specialists run blocked researcher check --path src/parser.ts", messageId: "71000002", isPrivate: true }),
     });
     expect(response.status).toBe(202);
-    const body = await response.json() as { specialistWorkflow: string; replyQueued: boolean };
+    const body = await response.json() as { specialistWorkflow: string; replyQueued: boolean; failureReason?: string };
     expect(body.specialistWorkflow, `expected fail-closed boundary; actual reason: ${body.failureReason ?? "no failure reason returned"}`).toBe("blocked");
     expect(body.replyQueued).toBe(true);
     const session = await db.ensureSession(ownerId);
