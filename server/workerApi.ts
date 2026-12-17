@@ -863,8 +863,8 @@ export function registerWorkerRoutes(app: Express) {
           : `The specialist workflow is blocked under parent task ${task.id}; no unverified implementation was accepted. Evidence digest: ${outcome.consolidationDigest}.`;
         const failureReason = outcome.status === "blocked"
           ? (outcome.implementer?.summary ?? outcome.researcher.summary)
-              .replace(/(token|api[_-]?key|password|authorization)\\s*[:=]\\s*[^\\s,;]+/gi, "$1=[REDACTED]")
-              .replace(/[\\r\\n\\t]+/g, " ").slice(0, 500)
+              .replace(/(token|api[_-]?key|password|authorization)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+              .replace(/[\r\n\t]+/g, " ").slice(0, 500)
           : undefined;
         const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "specialist-workflow-result");
         return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, specialistWorkflow: outcome.status, ...(failureReason ? { failureReason } : {}) });
@@ -897,8 +897,8 @@ export function registerWorkerRoutes(app: Express) {
           }
         }
         const safeFailureReason = message
-          .replace(/(token|api[_-]?key|password|authorization)\\s*[:=]\\s*[^\\s,;]+/gi, "$1=[REDACTED]")
-          .replace(/[\\r\\n\\t]+/g, " ")
+          .replace(/(token|api[_-]?key|password|authorization)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+          .replace(/[\r\n\t]+/g, " ")
           .slice(0, 500);
         const queued = await queueTextReply(userId, replyInput, `Ryze: ${safeFailureReason}`, replyTaskId, disposition === "blocked" ? "specialist-workflow-blocked" : "specialist-workflow-rejected");
         return void res.status(202).json({ ...(replyTaskId ? { taskId: replyTaskId } : {}), accepted: true, replyQueued: queued, specialistWorkflow: disposition, failureReason: safeFailureReason });
