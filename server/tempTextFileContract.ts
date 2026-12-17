@@ -161,7 +161,7 @@ export function parseTempTextFileRequest(prompt: string): TempTextFileRequest | 
   // Telegram may preserve an outer Markdown fence around the entire pasted prompt.
   // Remove only that complete wrapper; the inner ```text body remains data for the
   // bounded parser below and is never executed or interpreted as a command.
-  const promptLines = prompt.split("\n");
+  const promptLines = prompt.trim().split("\n");
   if (promptLines.length >= 3
     && /^\s*```(?:text|txt)?\s*$/i.test(promptLines[0]!)
     && /^\s*```\s*$/.test(promptLines[promptLines.length - 1]!)) {

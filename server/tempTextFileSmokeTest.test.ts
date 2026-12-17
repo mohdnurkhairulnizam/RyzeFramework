@@ -176,6 +176,13 @@ describe("bounded temp-text-file contract parsing", () => {
     expect(parsed!.contentSha256).toBe(EXPECTED_SHA);
   });
 
+  it("tolerates transport whitespace around the outer Telegram fence only", () => {
+    const outer = "\r\n  ```\r\n" + FENCED_PROMPT + "\r\n```  \r\n";
+    const parsed = parseTempTextFileRequest(outer);
+    expect(parsed).toMatchObject({ directory: "Ryze-Test-002", filename: "ryze-live-test-002.txt" });
+    expect(parsed!.contentSha256).toBe(EXPECTED_SHA);
+  });
+
   it.each([
     ["traversal in directory", EXACT_PROMPT.replace("%TEMP%\\Ryze-Test-002", "%TEMP%\\..\\Ryze-Test-002")],
     ["absolute Windows path", EXACT_PROMPT.replace("%TEMP%\\Ryze-Test-002", "C:\\Windows\\Temp\\Ryze")],
