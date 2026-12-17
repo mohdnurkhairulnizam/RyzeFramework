@@ -13,7 +13,7 @@ const fake = path.join(bin, process.platform === "win32" ? "opencode.cmd" : "ope
 mkdirSync(path.join(source, "src"), { recursive: true });
 mkdirSync(bin, { recursive: true });
 writeFileSync(path.join(source, "src/parser.ts"), "export const parser = 'baseline';\n");
-writeFileSync(path.join(source, "package.json"), JSON.stringify({ name: "synthetic-source", devDependencies: { typescript: "5.9.3" }, scripts: { check: "node -e \"if (!require('fs').readFileSync('src/parser.ts','utf8').includes('implemented through fake OpenCode')) process.exit(1)\"" } }) + "\n");
+writeFileSync(path.join(source, "package.json"), JSON.stringify({ name: "synthetic-source", devDependencies: { typescript: "5.9.3" }, scripts: { check: "node -e \"if (!require('fs').readFileSync('src/parser.ts','utf8').includes('parser = 1')) process.exit(1)\"" } }) + "\n");
 writeFileSync(path.join(source, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true, target: "ES2022", module: "ESNext", moduleResolution: "Bundler", skipLibCheck: true, noEmit: true }, include: ["src/**/*.ts"] }) + "\n");
 writeFileSync(path.join(source, ".gitignore"), "node_modules" + String.fromCharCode(10));
 execFileSync("git", ["init", "-q", source]);
@@ -29,7 +29,7 @@ if (!existsSync(path.join(fixtureNodeModules, "typescript", "bin", "tsc"))) thro
 symlinkSync(fixtureNodeModules, path.join(source, "node_modules"), process.platform === "win32" ? "junction" : "dir");
 const fakeScript = `#!/bin/sh
 if [ "$RYZE_GOVERNED_PROFILE" = "build" ]; then
-  printf '%s\\n' "export const parser = 'implemented through fake OpenCode';" > src/parser.ts
+  printf '%s\\n' 'export const parser = 1;' > src/parser.ts
   digest=$(sha256sum src/parser.ts | cut -d' ' -f1)
   bytes=$(wc -c < src/parser.ts | tr -d ' ')
   printf '%s\\n' "{\\"changedFiles\\":[{\\"path\\":\\"src/parser.ts\\",\\"change\\":\\"modified\\",\\"bytes\\":$bytes,\\"digest\\":\\"$digest\\"}],\\"reports\\":[{\\"kind\\":\\"test_report\\",\\"name\\":\\"fake model declaration\\",\\"status\\":\\"passed\\",\\"command\\":\\"fake-model\\",\\"summary\\":\\"declaration only\\",\\"durationMs\\":1}],\\"exactDiff\\":\\"+ implementation\\"}"
