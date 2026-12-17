@@ -132,7 +132,7 @@ try {
     if ([string]::IsNullOrEmpty($relative)) { $relative = '.' }
     $target = Resolve-InSnapshot $relative $true
     if (-not [IO.Directory]::Exists($target)) { Emit-Error 'not-a-directory' }
-    $items = [IO.Directory]::GetFileSystemEntries($target)
+    $items = [IO.Directory]::EnumerateFileSystemEntries($target)
     $jsonItems = @()
     $count = [Math]::Min(500, $items.Length)
     for ($itemIndex = 0; $itemIndex -lt $count; $itemIndex++) {
@@ -170,7 +170,7 @@ try {
     $stop = $false
     while ($stack.Count -gt 0 -and -not $stop -and $matches.Count -lt $maximum -and $filesScanned -lt 4000 -and $bytesScanned -lt 4194304) {
       $directory = $stack.Pop()
-      foreach ($entry in [IO.Directory]::GetFileSystemEntries($directory)) {
+      foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($directory)) {
         if ($matches.Count -ge $maximum -or $filesScanned -ge 4000 -or $bytesScanned -ge 4194304) { $stop = $true; break }
         $name = [IO.Path]::GetFileName($entry)
         if ($Forbidden -contains $name.ToLowerInvariant()) { continue }
