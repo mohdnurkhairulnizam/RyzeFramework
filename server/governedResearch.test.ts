@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import express from "express";
 
 const dataRoot = mkdtempSyncSafe("ryze-research-");
@@ -407,7 +408,7 @@ describe("research broker response integrity", () => {
   }
 
   it("accepts only a response whose digest and request id match the broker mailbox", async () => {
-    const digest = (payload: Record<string, unknown>) => crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+    const digest = (payload: Record<string, unknown>) => createHash("sha256").update(JSON.stringify(payload)).digest("hex");
     const result = await deliverBrokerResponse(digest);
     expect(result.status).toBe("completed");
     expect((result as { value: { ok: boolean; text: string } }).value).toMatchObject({ ok: true, text: "verified researcher content" });
