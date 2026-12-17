@@ -333,7 +333,7 @@ function Invoke-Teardown($request, [System.Management.Automation.PSCredential]$c
     Invoke-Guest ([string]$request.vmName) $cred { param($dir) if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop } } @($guestTransfer) | Out-Null
 }
 
-function Write-Result([ordered] $result) {
+function Write-Result($result) {
     $json = $result | ConvertTo-Json -Compress -Depth 8
     if ($json.Length -gt 24000) { $json = '{"ok":"false","error":"result is too large"}' }
     [Console]::Out.WriteLine('RYZE_HYPERV_RESULT:' + $json)
