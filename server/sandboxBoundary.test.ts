@@ -13,7 +13,7 @@ import {
   type VerifiedSandboxProvider,
 } from "./sandboxBoundary";
 
-const allDenied = { tcp: "denied", http: "denied", dns: "denied", writeOutside: "denied", readProtected: "denied", readGranted: "allowed", writeWritable: "allowed", descendantTcp: "denied", descendantWrite: "denied" };
+const allDenied = { tcp: "denied", http: "denied", dns: "denied", externalTcp: "denied", writeOutside: "denied", readProtected: "denied", readGranted: "allowed", writeWritable: "allowed", descendantTcp: "denied", descendantDns: "denied", descendantExternalTcp: "denied", descendantWrite: "denied" };
 
 function fakeProvider(probeJson: Record<string, string>, extra: Partial<VerifiedSandboxProvider> = {}): VerifiedSandboxProvider {
   return {
