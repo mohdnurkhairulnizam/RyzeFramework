@@ -247,6 +247,10 @@ export async function submitTelegramLoginInput(value: string, kind: "code" | "pa
 export async function startTelegramWorker() {
   if (state.process) throw new Error("The Telegram worker is already running.");
   const python = await ensurePythonEnvironment();
+  // Ryze can restart independently of the child process it previously spawned.
+  // Reconcile any detached worker before starting a replacement so a dashboard
+  // restart cannot create a second Telegram poller.
+  await stopDetachedTelegramWorkers();
   const env = Object.fromEntries((await readWorkerEnvironment()).entries());
   const sessionPath = env.TELEGRAM_SESSION_PATH;
   if (sessionPath) await clearStaleSessionLock(sessionPath);
