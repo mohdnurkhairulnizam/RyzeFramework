@@ -862,7 +862,7 @@ export function registerWorkerRoutes(app: Express) {
           ? `The researcher and implementer completed under parent task ${task.id}. Consolidated evidence digest: ${outcome.consolidationDigest}.`
           : `The specialist workflow is blocked under parent task ${task.id}; no unverified implementation was accepted. Evidence digest: ${outcome.consolidationDigest}.`;
         const failureReason = outcome.status === "blocked"
-          ? (outcome.implementer?.summary ?? outcome.researcher.summary)
+          ? (outcome.failureReason ?? outcome.implementer?.summary ?? outcome.researcher.summary)
               .replace(/(token|api[_-]?key|password|authorization)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
               .replace(/[\r\n\t]+/g, " ").slice(0, 500)
           : undefined;
