@@ -174,8 +174,9 @@ let windowsProbeCache: string | null = null;
 function windowsSandboxProbe() { return windowsProbeCache ??= windowsSandboxProbeSource(); }
 
 type ProbeOutput = {
-  tcp?: string; http?: string; dns?: string; writeOutside?: string; readProtected?: string;
-  readGranted?: string; writeWritable?: string; descendantTcp?: string; descendantWrite?: string;
+  tcp?: string; http?: string; dns?: string; externalTcp?: string; writeOutside?: string; readProtected?: string;
+  readGranted?: string; writeWritable?: string; descendantTcp?: string; descendantDns?: string;
+  descendantExternalTcp?: string; descendantWrite?: string;
 };
 
 export function evaluateSandboxProbe(raw: ProbeOutput | undefined): SandboxProbeCheck[] {
