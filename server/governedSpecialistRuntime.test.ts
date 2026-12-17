@@ -17,7 +17,12 @@ const { executeSpecialistThroughGovernedOpenCode } = await import("./governedSpe
 const { inspectApprovedGitSnapshot } = await import("./governedSourceSnapshot");
 const sourceRepo = path.join(dataRoot, "source-repo");
 fs.mkdirSync(path.join(sourceRepo, "src"), { recursive: true });
-fs.writeFileSync(path.join(sourceRepo, "src/parser.ts"), "baseline parser\n");
+fs.writeFileSync(path.join(sourceRepo, "src/parser.ts"), 'export const parserMode = "baseline";\n');
+fs.writeFileSync(path.join(sourceRepo, "package.json"), JSON.stringify({ name: "ws6-source-fixture", private: true, devDependencies: { typescript: "5.9.3" } }, null, 2) + "\n");
+fs.writeFileSync(path.join(sourceRepo, "tsconfig.json"), JSON.stringify({ compilerOptions: { target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", strict: true, skipLibCheck: true, noEmit: true }, include: ["src/**/*.ts"] }, null, 2) + "\n");
+const fixtureNodeModules = path.resolve(process.cwd(), "node_modules");
+if (!fs.existsSync(path.join(fixtureNodeModules, "typescript", "bin", "tsc"))) throw new Error("Runtime tests require TypeScript in the repository node_modules.");
+fs.symlinkSync(fixtureNodeModules, path.join(sourceRepo, "node_modules"), process.platform === "win32" ? "junction" : "dir");
 execFileSync("git", ["-C", sourceRepo, "init", "-q"]);
 execFileSync("git", ["-C", sourceRepo, "config", "user.email", "test@example.invalid"]);
 execFileSync("git", ["-C", sourceRepo, "config", "user.name", "Test"]);
@@ -65,7 +70,7 @@ describe("governed specialist production composition", () => {
       overrides: { command: "fake-opencode", spawn: () => child as never },
     });
     await new Promise(resolve => setTimeout(resolve, 20));
-    const changed = "implemented parser change";
+    const changed = `export const parserMode = "implemented";\n`;
     fs.mkdirSync(path.join(dataRoot, "governed-workspaces", "workspace_runtime", "src"), { recursive: true });
     fs.writeFileSync(path.join(dataRoot, "governed-workspaces", "workspace_runtime", "src", "parser.ts"), changed);
     child.stdout.emit("data", `${JSON.stringify({ changedFiles: [{ path: "src/parser.ts", change: "added", bytes: Buffer.byteLength(changed), digest: crypto.createHash("sha256").update(changed).digest("hex") }], reports: [{ kind: "test_report", name: "parser tests", status: "passed", command: "npm test -- parser", summary: "bounded parser tests passed", durationMs: 1 }], exactDiff: "+ implemented parser change" })}\n`);
