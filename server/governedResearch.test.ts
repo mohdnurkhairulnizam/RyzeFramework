@@ -331,12 +331,20 @@ describe.runIf(process.platform === "linux")("sandboxed research operations", ()
       const provider = await getVerifiedSandboxProvider();
       expect(provider).not.toBeNull();
       const tmp = fs.mkdtempSync(path.join(dataRoot, "net-"));
+      const windows = process.platform === "win32";
+      const command = windows
+        ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        : process.execPath;
+      const args = windows
+        ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+          `$client = [System.Net.Sockets.TcpClient]::new(); try { $task = $client.BeginConnect('127.0.0.1', ${port}, $null, $null); if ($task.AsyncWaitHandle.WaitOne(3000)) { try { $client.EndConnect($task); 'CONNECTED' } catch { 'DENIED' } } else { 'DENIED' } } catch { 'DENIED' } finally { $client.Dispose() }`]
+        : ["-e", `require("net").connect(${port}, "127.0.0.1").on("connect", () => { console.log("CONNECTED"); process.exit(0); }).on("error", e => { console.log("DENIED:" + e.code); process.exit(0); }); setTimeout(() => { console.log("TIMEOUT"); process.exit(0); }, 3000);`];
       const result = await provider!.run({
-        command: process.execPath,
-        args: ["-e", `require("net").connect(${port}, "127.0.0.1").on("connect", () => { console.log("CONNECTED"); process.exit(0); }).on("error", e => { console.log("DENIED:" + e.code); process.exit(0); }); setTimeout(() => { console.log("TIMEOUT"); process.exit(0); }, 3000);`],
+        command,
+        args,
         cwd: tmp,
-        env: { HOME: tmp, TEMP: tmp, TMP: tmp, PATH: process.env.PATH ?? "" },
-        readOnlyPaths: [nodeDir],
+        env: { HOME: tmp, TEMP: tmp, TMP: tmp, PATH: process.env.PATH ?? "", SystemRoot: process.env.SystemRoot },
+        readOnlyPaths: windows ? [] : [nodeDir],
         writablePaths: [tmp],
         timeoutMs: 10_000,
         maxOutputBytes: 4096,
