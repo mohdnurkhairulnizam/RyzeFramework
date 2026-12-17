@@ -197,6 +197,40 @@ describe("research egress broker", () => {
     expect(broker.egressPolicyDigest({ ...basePolicy, allowlist: [...basePolicy.allowlist].reverse() })).toBe(digest);
   });
 
+  it("rejects private, link-local, reserved and non-global IP addresses for broker destinations", () => {
+    const rejected = [
+      "0.0.0.0", "10.0.0.1", "100.64.0.1", "127.0.0.1", "169.254.169.254",
+      "172.16.0.1", "192.168.1.1", "192.0.2.1", "198.18.0.1", "198.51.100.1",
+      "203.0.113.1", "224.0.0.1", "240.0.0.1", "::", "::1", "::ffff:127.0.0.1",
+      "fc00::1", "fe80::1", "ff02::1", "2001:db8::1", "2001:0000::1", "2002::1",
+    ];
+    for (const address of rejected) expect(broker.isPublicEgressAddress(address), address).toBe(false);
+    for (const address of ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"]) {
+      expect(broker.isPublicEgressAddress(address), address).toBe(true);
+    }
+  });
+
+  it("rejects mixed public/private DNS answers instead of selecting a public answer", async () => {
+    const resolve = vi.fn(async () => [
+      { address: "93.184.216.34", family: 4 },
+      { address: "169.254.169.254", family: 4 },
+    ]);
+    await expect(broker.resolvePinnedEgressAddress("example.com", resolve as never))
+      .rejects.toThrow(/destination-ip-not-public/);
+    expect(resolve).toHaveBeenCalledWith("example.com", { all: true, verbatim: true });
+  });
+
+  it("pins one validated public DNS address and rejects private IP literals", async () => {
+    const resolve = vi.fn(async () => [
+      { address: "93.184.216.34", family: 4 },
+      { address: "1.1.1.1", family: 4 },
+    ]);
+    await expect(broker.resolvePinnedEgressAddress("example.com", resolve as never))
+      .resolves.toEqual({ address: "93.184.216.34", family: 4 });
+    await expect(broker.resolvePinnedEgressAddress("127.0.0.1", resolve as never))
+      .rejects.toThrow(/destination-ip-not-public/);
+  });
+
   it("parses only strict HTTPS origins from the owner allowlist env", () => {
     const policy = broker.egressPolicyFromEnv({ RYZE_RESEARCH_EGRESS_ALLOWLIST: "https://example.com, http://insecure.test, https://user:pw@x.test, https://docs.python.org/" } as NodeJS.ProcessEnv);
     expect(policy.allowlist).toEqual(["https://docs.python.org", "https://example.com"]);
