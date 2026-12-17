@@ -67,20 +67,31 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
   const stdoutFile = path.join(dir, "stdout.txt");
   const stderrFile = path.join(dir, "stderr.txt");
   const requestFile = path.join(dir, "request.json");
+  const cleanupRequestFile = path.join(dir, "cleanup.json");
+  const appContainerName = APP_CONTAINER_PREFIX + crypto.randomBytes(16).toString("hex");
+  const readOnlyPaths = request.readOnlyPaths.map(p => path.resolve(p));
+  const writablePaths = request.writablePaths.map(p => path.resolve(p));
+  const cleanupProfile = () => {
+    try {
+      fs.writeFileSync(cleanupRequestFile, JSON.stringify({ cleanupOnly: true, appContainerName, readOnlyPaths, writablePaths, stdoutFile, stderrFile }), { mode: 0o600 });
+      const cleanup = spawnSync(powershell(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", windowsSandboxLauncherPath(), "-RequestFile", cleanupRequestFile], { encoding: "utf8", timeout: 60_000, windowsHide: true });
+      return cleanup.status === 0 && (cleanup.stdout ?? "").includes("RYZE_SANDBOX_CLEANUP:");
+    } catch { return false; }
+  };
   const maxBytes = Math.min(request.maxOutputBytes ?? 1024 * 1024, 4 * 1024 * 1024);
   fs.writeFileSync(requestFile, JSON.stringify({
     command: request.command,
     args: request.args,
     cwd: path.resolve(request.cwd),
     env: withWindowsBaselineEnv(request.env, path.resolve(request.writablePaths[0] ?? path.resolve(request.cwd))),
-    readOnlyPaths: request.readOnlyPaths.map(p => path.resolve(p)),
-    writablePaths: request.writablePaths.map(p => path.resolve(p)),
+    readOnlyPaths,
+    writablePaths,
     timeoutMs: Math.min(Math.max(1, Math.floor(request.timeoutMs)), 1_800_000),
     stdoutFile,
     stderrFile,
     // A unique AppContainer SID per invocation prevents ACL grants from one
     // workspace/run from accumulating into a shared identity for later runs.
-    appContainerName: `${APP_CONTAINER_PREFIX}${crypto.randomBytes(16).toString("hex")}`,
+    appContainerName,
     maxProcesses: 64,
   }), { mode: 0o600 });
   const read = (file: string) => {
