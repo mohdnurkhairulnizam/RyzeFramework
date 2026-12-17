@@ -99,7 +99,7 @@ function assertImplementerEvidence(result: Awaited<ReturnType<typeof runGoverned
   if (independentTest.status !== "passed" || independentTest.exitCode !== 0) {
     // Keep the bounded verifier output so failures can be diagnosed from evidence.
     const rawDetail = (independentTest.stderr || independentTest.stdout || "No verifier output was captured.")
-      .replace(/(bearer|token|password|api[_-]?key)\\s*[:=]\\s*[^\\s]+/gi, "$1=[REDACTED]")
+      .replace(/(bearer|token|password|api[_-]?key)\s*[:=]\s*[^\s]+/gi, "$1=[REDACTED]")
       .slice(0, 600);
     throw new Error("Implementer independent test verification " + independentTest.status + " (exit " + (independentTest.exitCode ?? "none") + "): " + rawDetail);
   }
