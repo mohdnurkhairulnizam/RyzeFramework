@@ -75,7 +75,7 @@ export function egressPolicyFromEnv(env: NodeJS.ProcessEnv = process.env): Egres
 }
 
 export function egressPolicyDigest(policy: EgressBrokerPolicy) {
-  return crypto.createHash("sha256").update(JSON.stringify({ allowlist: [...policy.allowlist].sort(), maxRequests: policy.maxRequests, maxResponseBytes: policy.maxResponseBytes, maxTotalBytes: policy.maxTotalBytes, timeoutMs: policy.timeoutMs, maxConcurrent: policy.maxConcurrent })).digest("hex");
+  return crypto.createHash("sha256").update(JSON.stringify({ allowlist: [...policy.allowlist].sort(), maxRequests: policy.maxRequests, maxResponseBytes: policy.maxResponseBytes, maxTotalBytes: policy.maxTotalBytes, timeoutMs: policy.timeoutMs, maxConcurrent: policy.maxConcurrent, testOnlyInsecureLoopback: policy.testOnlyInsecureLoopback === true })).digest("hex");
 }
 
 function isLoopbackTestAllowed(policy: EgressBrokerPolicy) {
