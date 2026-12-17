@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { getVerifiedSandboxProvider, inspectSandboxBoundary, resetSandboxProbeCache } from "./sandboxBoundary";
 
 /**
@@ -20,6 +21,42 @@ describe.skipIf(process.platform !== "win32")("Windows AppContainer + Job Object
     expect(boundary.childProcessCoverage).toBe("verified");
     expect(boundary.filesystemIsolation).toBe("verified");
   }, 180_000);
+
+  it("uses a fresh AppContainer SID per run and removes its temporary ACL grants", async () => {
+    const provider = await getVerifiedSandboxProvider();
+    expect(provider?.id).toBe("windows-appcontainer-job");
+    if (!provider) return;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-win-sandbox-identity-"));
+    try {
+      const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      const request = {
+        command: powershell,
+        args: ["-NoProfile", "-NonInteractive", "-Command", "Write-Output 'identity-check'"],
+        cwd: dir,
+        env: {},
+        readOnlyPaths: [],
+        writablePaths: [dir],
+        timeoutMs: 30_000,
+      };
+      const first = await provider.run(request);
+      expect(first.status, first.stderr).toBe("succeeded");
+      expect(first.sandboxIdentity).toMatch(/^S-1-15-2-/);
+      const firstAcl = spawnSync("icacls.exe", [dir], { encoding: "utf8", windowsHide: true });
+      expect(firstAcl.status).toBe(0);
+      expect(firstAcl.stdout + firstAcl.stderr).not.toContain(first.sandboxIdentity!);
+
+      const second = await provider.run(request);
+      expect(second.status, second.stderr).toBe("succeeded");
+      expect(second.sandboxIdentity).toMatch(/^S-1-15-2-/);
+      expect(second.sandboxIdentity).not.toBe(first.sandboxIdentity);
+      const secondAcl = spawnSync("icacls.exe", [dir], { encoding: "utf8", windowsHide: true });
+      expect(secondAcl.status).toBe(0);
+      expect(secondAcl.stdout + secondAcl.stderr).not.toContain(first.sandboxIdentity!);
+      expect(secondAcl.stdout + secondAcl.stderr).not.toContain(second.sandboxIdentity!);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   it("allows a granted command to run and write only inside its writable root", async () => {
     const provider = await getVerifiedSandboxProvider();
