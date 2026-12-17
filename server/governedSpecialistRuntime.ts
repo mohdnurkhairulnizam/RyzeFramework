@@ -8,6 +8,7 @@ import { assignmentEvidenceDigest, createSpecialistAssignment, transitionSpecial
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { executeIndependentTest, inventoryWorkspaceChanges, type VerificationCommand } from "./governedTestVerifier";
 
 export type SpecialistProcessOverrides = {
@@ -23,6 +24,73 @@ export type SpecialistProcessOverrides = {
 function boundedSummary(stdout: string, stderr: string) {
   const text = stdout.trim() || stderr.trim();
   return text.slice(0, 2000) || "The governed specialist process returned no bounded summary.";
+}
+
+const protectedValidationPaths = new Set([
+  "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json",
+  "vitest.config.ts", "vite.config.ts", ".npmrc",
+]);
+
+function isProtectedValidationPath(relative: string) {
+  const normalized = relative.replace(/\\/g, "/").toLowerCase();
+  return protectedValidationPaths.has(normalized)
+    || /^tsconfig(?:\.[^/]+)?\.json$/.test(normalized)
+    || /^pnpm-lock\.yaml$/.test(normalized);
+}
+
+function createIndependentValidationWorkspace(input: {
+  snapshot: ApprovedSourceSnapshot;
+  workspace: ReturnType<typeof createGovernedWorkspaceForOpenCode>;
+  changes: ReturnType<typeof inventoryWorkspaceChanges>;
+}) {
+  const protectedChanges = input.changes.filter(change => isProtectedValidationPath(change.path));
+  if (protectedChanges.length) {
+    throw new Error("Implementer changed protected validation configuration; independent verification is blocked until those changes are reviewed separately.");
+  }
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-specialist-validation-"));
+  try {
+    materializeApprovedGitSnapshot({
+      snapshot: input.snapshot,
+      workspaceRoot: root,
+      allowedPaths: input.snapshot.files.map(file => file.path),
+    });
+
+    for (const change of input.changes) {
+      const source = path.resolve(input.workspace.root, change.path);
+      const target = path.resolve(root, change.path);
+      if (target !== root && !target.startsWith(root + path.sep)) throw new Error("Implementer validation overlay escaped its temporary root.");
+      if (change.change === "deleted") {
+        fs.rmSync(target, { force: true });
+        continue;
+      }
+      if (!fs.existsSync(source) || !fs.statSync(source).isFile()) throw new Error("Implementer change is missing from the retained workspace.");
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.copyFileSync(source, target);
+    }
+
+    // The approved source checkout supplies dependencies installed from its
+    // frozen lockfile. The verifier runs only the trusted TypeScript compiler;
+    // it never executes project scripts, tests, generated code or agent output.
+    const nodeModules = path.join(input.snapshot.repositoryRoot, "node_modules");
+    const tscPath = path.join(nodeModules, "typescript", "bin", "tsc");
+    const packagePath = path.join(input.snapshot.repositoryRoot, "package.json");
+    if (!fs.existsSync(tscPath) || !fs.existsSync(packagePath)) {
+      throw new Error("Independent TypeScript verification requires frozen-lockfile dependencies in the approved source checkout.");
+    }
+    const projectPackage = JSON.parse(fs.readFileSync(packagePath, "utf8")) as { devDependencies?: Record<string, string>; dependencies?: Record<string, string> };
+    const expectedVersion = projectPackage.devDependencies?.typescript ?? projectPackage.dependencies?.typescript;
+    const installedPackage = JSON.parse(fs.readFileSync(path.join(nodeModules, "typescript", "package.json"), "utf8")) as { version?: string };
+    if (!expectedVersion || installedPackage.version !== expectedVersion) {
+      throw new Error("The approved source checkout TypeScript version does not match package.json.");
+    }
+    fs.symlinkSync(nodeModules, path.join(root, "node_modules"), process.platform === "win32" ? "junction" : "dir");
+    if (!fs.existsSync(path.join(root, "tsconfig.json"))) throw new Error("Approved source snapshot does not contain tsconfig.json.");
+    return { root, tscPath };
+  } catch (error) {
+    fs.rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 function assertImplementerEvidence(result: Awaited<ReturnType<typeof runGovernedOpenCodeProcess>>, plan: SpecialistDelegationPlan, actualChanges: ReturnType<typeof inventoryWorkspaceChanges>, independentTest: Awaited<ReturnType<typeof executeIndependentTest>>) {
@@ -101,7 +169,16 @@ export async function executeSpecialistThroughGovernedOpenCode(input: {
       if (result.status !== "succeeded") throw new Error(`Governed specialist process ${result.status} (exit ${result.exitCode}): ${result.stderr.slice(0, 500)}`);
       if (received.specialist === "implementer") {
         const actualChanges = inventoryWorkspaceChanges({ snapshot: input.approvedSourceSnapshot, workspaceRoot: workspace.root, allowedPaths: received.allowedPaths });
-        const independentTest = await executeIndependentTest(input.verificationCommand, workspace.root, workspace.limits.maxSeconds);
+        const validation = createIndependentValidationWorkspace({ snapshot: input.approvedSourceSnapshot, workspace, changes: actualChanges });
+        let independentTest: Awaited<ReturnType<typeof executeIndependentTest>>;
+        try {
+          independentTest = await executeIndependentTest({
+            executable: process.execPath,
+            args: [validation.tscPath, "--noEmit", "--project", path.join(validation.root, "tsconfig.json")],
+          }, validation.root, workspace.limits.maxSeconds);
+        } finally {
+          fs.rmSync(validation.root, { recursive: true, force: true });
+        }
         try { assertImplementerEvidence(result, received, actualChanges, independentTest); }
         finally { cleanupWorkspace(workspace.workspaceId); }
         return {
