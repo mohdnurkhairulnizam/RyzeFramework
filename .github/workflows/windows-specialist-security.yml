@@ -54,10 +54,13 @@ jobs:
         run: pnpm exec vitest run server/sandboxBoundary.windows.test.ts
       - name: Run researcher egress broker security regressions
         shell: pwsh
-        run: pnpm exec vitest run server/governedEgressBroker.test.ts server/governedResearch.test.ts
+        run: pnpm exec vitest run server/governedEgressBroker.test.ts
       - name: Run Windows sandboxed researcher helper acceptance
         shell: pwsh
-        run: pnpm exec vitest run server/governedSandboxedResearch.windows.test.ts server/governedResearch.test.ts
+        run: pnpm exec vitest run server/governedSandboxedResearch.windows.test.ts
+      - name: Run authenticated governed research bridge acceptance
+        shell: pwsh
+        run: pnpm exec vitest run server/governedResearch.test.ts
       - name: Run Windows ACL acceptance
         shell: pwsh
         run: pnpm exec vitest run server/governedOpenCodeWorkspace.windows.test.ts
