@@ -4,6 +4,7 @@ import path from "node:path";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { getVerifiedSandboxProvider, inspectSandboxBoundary, type SandboxBoundary, type SandboxRunResult, type VerifiedSandboxProvider } from "./sandboxBoundary";
+import { executableSkillProviderSupports } from "./sandboxRunBundle";
 import {
   assertOwnerId, assertSkillId, canonicalJson, digest, inspectExecutableSkillSource, skillFindingsDigest, permissionSubset,
   permissionsDigest, sha256, validateSkillJsonSchema,
@@ -120,7 +121,7 @@ async function verifiedProvider(): Promise<{ provider: VerifiedSandboxProvider; 
   const boundary = await inspectSandboxBoundary();
   if (boundary.status !== "enforced" || !boundary.evidence?.passed || boundary.childProcessCoverage !== "verified" || boundary.filesystemIsolation !== "verified") return null;
   const provider = await getVerifiedSandboxProvider();
-  return provider ? { provider, boundary } : null;
+  return provider && executableSkillProviderSupports(provider.capabilities) ? { provider, boundary } : null;
 }
 function boundaryEvidence(boundary: SandboxBoundary) {
   if (!boundary.evidence || boundary.status !== "enforced") throw new Error("An independently verified OS sandbox boundary is required.");

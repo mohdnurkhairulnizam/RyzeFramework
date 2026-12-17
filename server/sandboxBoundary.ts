@@ -19,7 +19,24 @@ import { spawn } from "node:child_process";
  * token, or passing unit tests are never accepted as proof.
  */
 
-export type SandboxProviderId = "windows-appcontainer-job" | "linux-netns";
+export type SandboxProviderId = "windows-appcontainer-job" | "windows-hyperv-container" | "linux-netns";
+
+/** Capabilities required before a provider may run governed JavaScript. */
+export type SandboxProviderCapabilities = {
+  supportsJavaScriptRuntime: boolean;
+  supportsNetworkDeniedProbe: boolean;
+  supportsReadOnlySource: boolean;
+  supportsDedicatedWritableOutput: boolean;
+  supportsCancellation: boolean;
+};
+
+export const EXECUTABLE_SKILL_SANDBOX_CAPABILITIES: SandboxProviderCapabilities = {
+  supportsJavaScriptRuntime: true,
+  supportsNetworkDeniedProbe: true,
+  supportsReadOnlySource: true,
+  supportsDedicatedWritableOutput: true,
+  supportsCancellation: true,
+};
 
 export type SandboxProbeCheckId =
   | "tcp_loopback_connect"
@@ -91,6 +108,8 @@ export type SandboxRunResult = {
 
 export interface VerifiedSandboxProvider {
   readonly id: SandboxProviderId;
+  /** Optional for legacy boundary-only providers; required by executable skills. */
+  readonly capabilities?: SandboxProviderCapabilities;
   /** Digest of the native launcher / helper files that implement the boundary. */
   launcherDigest(): string;
   /** Mechanism string for evidence. */
