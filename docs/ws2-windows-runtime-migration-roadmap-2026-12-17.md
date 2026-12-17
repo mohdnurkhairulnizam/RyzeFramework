@@ -10,6 +10,14 @@ Do not use process-isolated Windows containers for hostile executable skills. Th
 
 The existing Linux provider remains unchanged. Existing Linux revisions keep their current provider evidence. A revision tested under one provider must not be activated under another provider without retesting and a fresh exact owner approval.
 
+## Compatibility-spike findings
+
+The hosted Windows Hyper-V spike built a custom Server Core worker with Node `20.20.2` and successfully started Node inside `--isolation=hyperv`. Read-only source protection, writable output transfer and the basic worker lifecycle also worked.
+
+The network boundary did not pass. Docker `--network=none` denied DNS but still allowed the HTTP probe. A Docker NAT network reporting `Internal=true` also allowed DNS and HTTP egress. Microsoft documents `--internal` as unsupported on Windows Server 2022,[5] so that setting is not accepted as evidence of isolation. Proxy variables were cleared in both uppercase and lowercase forms before the final probe.
+
+Decision: do not implement `windows-hyperv-container` on the current Docker/HNS network path. The worker image and Hyper-V startup remain reusable, but the production target now moves to a dedicated Hyper-V VM worker with its virtual NIC disabled or an independently verified host-level egress-deny policy. The AppContainer, Job Object-only and broad-capability alternatives remain rejected.
+
 ## Migration rules
 
 The migration changes the Windows execution provider, not the governed lifecycle. The following remain authoritative:
@@ -300,7 +308,7 @@ WS2 is ready for owner live testing only after all of these conditions pass:
 
 Implement Workstream 1 first: the provider capability seam, immutable run-bundle builder and fake-provider tests. This slice is platform-independent, preserves the current fail-closed behavior and gives the Hyper-V worker a stable contract.
 
-Immediately after that slice, run Workstream 0 on a Windows host. Do not build the production Hyper-V provider before confirming that a pinned Node runtime can start inside a Hyper-V-isolated worker with networking disabled. If the host spike fails, switch the target to a dedicated Hyper-V VM before implementing Workstream 3.
+Immediately after that slice, run Workstream 0 on a Windows host. The hosted spike has confirmed Node startup but rejected the available Docker/HNS network modes. Therefore do not build the production container provider around those modes. Switch the target to a dedicated Hyper-V VM with a verified disabled or broker-only virtual NIC before implementing Workstream 3.
 
 ## References
 
@@ -312,3 +320,4 @@ Windows Sandbox is hypervisor-backed and disposable. It is useful for manual own
 [2]: https://learn.microsoft.com/en-us/virtualization/windowscontainers/manage-containers/container-security "Microsoft Learn: Secure Windows containers"
 [3]: https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/ "Microsoft Learn: Windows Sandbox"
 [4]: https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-configure-using-wsb-file "Microsoft Learn: Use and configure Windows Sandbox"
+[5]: https://learn.microsoft.com/en-us/virtualization/windowscontainers/container-networking/architecture "Microsoft Learn: Windows container networking architecture; --internal is unsupported on Windows Server 2022"
