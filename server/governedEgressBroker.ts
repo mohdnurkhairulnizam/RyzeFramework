@@ -188,6 +188,14 @@ export async function fetchPinnedEgressHttps(url: URL, options: RequestInit): Pr
         if (Array.isArray(value)) responseHeaders.set(key, value.join(", "));
         else if (typeof value === "string") responseHeaders.set(key, value);
       }
+      const status = response.statusCode && response.statusCode >= 200 && response.statusCode <= 599 ? response.statusCode : 502;
+      // These statuses are bodyless. Destroy any unexpected payload rather than
+      // attaching an unread stream that could accumulate bytes outside the broker cap.
+      if ([204, 205, 304].includes(status)) {
+        response.destroy();
+        resolve(new Response(null, { status, statusText: response.statusMessage, headers: responseHeaders }));
+        return;
+      }
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
           response.on("data", chunk => controller.enqueue(new Uint8Array(Buffer.from(chunk))));
@@ -196,9 +204,7 @@ export async function fetchPinnedEgressHttps(url: URL, options: RequestInit): Pr
         },
         cancel() { response.destroy(); },
       });
-      const status = response.statusCode && response.statusCode >= 200 && response.statusCode <= 599 ? response.statusCode : 502;
-      // Fetch Response forbids a non-null body for 204, 205 and 304.
-      resolve(new Response([204, 205, 304].includes(status) ? null : stream, { status, statusText: response.statusMessage, headers: responseHeaders }));
+      resolve(new Response(stream, { status, statusText: response.statusMessage, headers: responseHeaders }));
     });
     request.once("error", reject);
     request.end();
