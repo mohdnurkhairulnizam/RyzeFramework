@@ -104,12 +104,15 @@ export function selectPinnedEgressAddress(records: EgressResolvedAddress[]): Egr
   return records[0];
 }
 
-async function resolvePinnedEgressAddress(hostname: string): Promise<EgressResolvedAddress> {
+export async function resolvePinnedEgressAddress(
+  hostname: string,
+  lookupImpl: typeof dnsLookup = dnsLookup,
+): Promise<EgressResolvedAddress> {
   if (isIP(hostname)) {
     if (!isPublicEgressAddress(hostname)) throw new Error("destination-ip-not-public");
     return { address: hostname, family: isIP(hostname) };
   }
-  const records = await dnsLookup(hostname, { all: true, verbatim: true });
+  const records = await lookupImpl(hostname, { all: true, verbatim: true });
   return selectPinnedEgressAddress(records);
 }
 
