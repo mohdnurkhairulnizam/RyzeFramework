@@ -109,6 +109,7 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_browser_prepare_action",
         "ryze_browser_submit_form",
         "ryze_browser_download_url",
+        "ryze_desktop_list_windows",
         "ryze_account_status",
         "ryze_account_prepare_action",
         "ryze_account_execute_prepared_action",

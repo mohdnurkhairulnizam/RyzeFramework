@@ -634,6 +634,13 @@ export default {
         execute: (input, context) => callRyze("ryze_browser_download_url", input, context),
       });
       editor.add({
+        name: "ryze_desktop_list_windows",
+        description: "Read-only list of visible top-level window titles and processes on the owner's own Windows session; disabled unless RYZE_DESKTOP_INSPECTION_ENABLED=1. No input injection, window activation, screen capture or cross-session access.",
+        input: {"type":"object","properties":{},"additionalProperties":false},
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_desktop_list_windows", input, context),
+      });
+      editor.add({
         name: "ryze_account_status",
         description: "List only the owner's connected account providers, masked identities, granted scopes and last verification/readiness. Never returns tokens. Optional verify performs a bounded real identity/auth check.",
         input: {
@@ -824,6 +831,7 @@ const toolPermissions = [
   { action: "ryze_browser_prepare_action", resource: "*", effect: "allow" },
   { action: "ryze_browser_submit_form", resource: "*", effect: "allow" },
   { action: "ryze_browser_download_url", resource: "*", effect: "allow" },
+  { action: "ryze_desktop_list_windows", resource: "*", effect: "allow" },
   { action: "ryze_account_status", resource: "*", effect: "allow" },
   { action: "ryze_account_prepare_action", resource: "*", effect: "allow" },
   { action: "ryze_account_execute_prepared_action", resource: "*", effect: "allow" },

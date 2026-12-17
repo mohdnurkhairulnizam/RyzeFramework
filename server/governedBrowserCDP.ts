@@ -75,13 +75,16 @@ export class GovernedCDPClient {
     if (!Number.isFinite(bytes) || bytes > 6 * 1024 * 1024) throw new Error("CDP parameters exceed bounds.");
     const id = ++this.sequence;
     if (id > 1_000_000) throw new Error("CDP call budget exhausted.");
-    return new Promise<T>((resolve, reject) => {
+    const promise = new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); this.pendingMethods.delete(id); reject(new Error(`CDP method ${method} timed out.`)); }, this.callTimeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       this.pendingMethods.set(id, method);
       try { this.socket!.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })); }
       catch { clearTimeout(timer); this.pending.delete(id); this.pendingMethods.delete(id); reject(new Error("CDP send failed.")); }
     });
+    // Fire-and-forget sends (dialog dismissal, teardown) must not surface as unhandled rejections when the socket closes.
+    promise.catch(() => undefined);
+    return promise;
   }
   on(method: string, listener: (event: BrowserCDPEvent) => void): () => void {
     if (this.closed) return () => undefined;
