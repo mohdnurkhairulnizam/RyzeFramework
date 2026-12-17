@@ -45,14 +45,37 @@ describe.skipIf(process.platform !== "win32")("Windows AppContainer + Job Object
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-win-sandbox-cancel-"));
     const controller = new AbortController();
     try {
-      const script = "const {spawn}=require('node:child_process');spawn(process.execPath,['-e',\"setTimeout(()=>require('fs').writeFileSync(process.env.TEMP+'/child.txt','alive'),2500)\"],{stdio:'ignore'});setTimeout(()=>{},60000)";
-      const running = provider.run({ command: process.execPath, args: ["-e", script], cwd: dir, env: { TEMP: dir, TMP: dir }, readOnlyPaths: [path.dirname(process.execPath)], writablePaths: [dir], timeoutMs: 90_000, signal: controller.signal });
+      const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      const childScript = path.join(dir, "child.ps1");
+      const parentScript = path.join(dir, "parent.ps1");
+      const marker = path.join(dir, "child.txt");
+      fs.writeFileSync(childScript, "[System.Threading.Thread]::Sleep(4000); [System.IO.File]::WriteAllText($env:RYZE_CHILD_MARKER, 'alive')\\n");
+      fs.writeFileSync(parentScript, [
+        "$info = [System.Diagnostics.ProcessStartInfo]::new()",
+        "$info.FileName = $env:RYZE_PROBE_POWERSHELL",
+        "$info.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \\"' + $env:RYZE_CHILD_SCRIPT + '\\"'",
+        "$info.UseShellExecute = $false",
+        "$info.CreateNoWindow = $true",
+        "[void][System.Diagnostics.Process]::Start($info)",
+        "[System.Threading.Thread]::Sleep(60000)",
+        "",
+      ].join("\\n"));
+      const running = provider.run({
+        command: powershell,
+        args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", parentScript],
+        cwd: dir,
+        env: { TEMP: dir, TMP: dir, RYZE_CHILD_MARKER: marker, RYZE_PROBE_POWERSHELL: powershell, RYZE_CHILD_SCRIPT: childScript },
+        readOnlyPaths: [],
+        writablePaths: [dir],
+        timeoutMs: 90_000,
+        signal: controller.signal,
+      });
       await new Promise(resolve => setTimeout(resolve, 1500));
       controller.abort();
       const result = await running;
       expect(result.status).toBe("cancelled");
       await new Promise(resolve => setTimeout(resolve, 5000));
-      expect(fs.existsSync(path.join(dir, "child.txt"))).toBe(false);
+      expect(fs.existsSync(marker)).toBe(false);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
