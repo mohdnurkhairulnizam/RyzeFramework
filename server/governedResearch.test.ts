@@ -19,6 +19,9 @@ vi.stubEnv("RYZE_FREELLMAPI_API_KEY", "synthetic-model-key");
 const broker = await import("./governedEgressBroker");
 const runs = await import("./governedResearchRuns");
 const sandboxed = await import("./governedSandboxedResearch");
+const sandboxBoundary = await import("./sandboxBoundary");
+const hostSandboxProvider = process.platform === "linux" ? await sandboxBoundary.getVerifiedSandboxProvider() : null;
+const hasVerifiedLinuxSandbox = Boolean(hostSandboxProvider);
 const profile = await import("./researchOpenCodeProfile");
 const db = await import("./db");
 const bridgeModule = await import("./openCodeToolBridge");
@@ -290,7 +293,7 @@ describe("research OpenCode profile", () => {
   });
 });
 
-describe.runIf(process.platform === "linux")("sandboxed research operations", () => {
+describe.runIf(hasVerifiedLinuxSandbox)("sandboxed research operations", () => {
   let root: string;
   beforeAll(() => {
     root = path.join(dataRoot, "snapshot");
@@ -457,7 +460,13 @@ describe("research bridge endpoint", () => {
     const ok = await post({ sessionId: "bridge_session_1", toolName: "ryze_research_read_file", input: { path: "note.txt" } }, { "x-ryze-research-run-token": token });
     expect(ok.status).toBe(200);
     expect(ok.body.status).toBe("completed");
-    expect(JSON.stringify(ok.body.value)).toContain("bridge-snapshot-content");
+    if (hasVerifiedLinuxSandbox) {
+      expect(JSON.stringify(ok.body.value)).toContain("bridge-snapshot-content");
+    } else {
+      // Hosted Linux runners may not expose user/network namespaces. The bridge
+      // remains authenticated, but the actual helper must fail closed.
+      expect(ok.body.value).toMatchObject({ ok: false, error: "sandbox-unavailable" });
+    }
     const foreign = await post({ sessionId: "bridge_session_1", toolName: "ryze_write_memory", input: {} }, { "x-ryze-research-run-token": token });
     expect(foreign.status).toBe(403);
     const rebound = await post({ sessionId: "bridge_session_other", toolName: "ryze_research_read_file", input: { path: "note.txt" } }, { "x-ryze-research-run-token": token });
@@ -474,7 +483,7 @@ describe("research bridge endpoint", () => {
   }, 30_000);
 });
 
-describe.runIf(process.platform === "linux")("end-to-end governed research process", () => {
+describe.runIf(hasVerifiedLinuxSandbox)("end-to-end governed research process", () => {
   const fakeOpenCode = path.join(dataRoot, "fake-opencode.mjs");
   let server: http.Server;
 
