@@ -52,7 +52,8 @@ function Resolve-InSnapshot([string]$relative, [bool]$allowRoot) {
   if ([string]::IsNullOrWhiteSpace($relative)) {
     if ($allowRoot) { $relative = '.' } else { throw 'invalid-path' }
   }
-  if ($relative -notmatch '^[A-Za-z0-9._/-]{1,240}
+  if ($relative -notmatch '^[A-Za-z0-9._/-]{1,240}$') { throw 'invalid-path' }
+  $normalized = $relative.Replace('\', '/')
   if ($normalized.StartsWith('/') -or $normalized -match '^[A-Za-z]:' -or $normalized.Split('/').Contains('..')) {
     throw 'path-escape-rejected'
   }
