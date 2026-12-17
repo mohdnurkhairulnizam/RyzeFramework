@@ -111,8 +111,12 @@ describe.skipIf(process.platform !== "win32")("Windows AppContainer + Job Object
       controller.abort();
       const result = await running;
       expect(result.status).toBe("cancelled");
+      expect(result.sandboxIdentity).toMatch(/^S-1-15-2-/);
       await new Promise(resolve => setTimeout(resolve, 5000));
       expect(fs.existsSync(marker)).toBe(false);
+      const acl = spawnSync("icacls.exe", [dir], { encoding: "utf8", windowsHide: true });
+      expect(acl.status).toBe(0);
+      expect(acl.stdout + acl.stderr).not.toContain(result.sandboxIdentity!);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
