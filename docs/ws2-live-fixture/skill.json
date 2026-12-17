@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "bounded-math",
+  "version": "1.0.0",
+  "entrypoint": "./index.mjs",
+  "testCommand": ["node", "./test.mjs"],
+  "permissions": ["L0_READ", "L1_LOCAL_WRITE", "L2_EXECUTE_SANDBOXED"],
+  "dependencies": [],
+  "author": "Ryze WS2 owner acceptance fixture",
+  "licence": "MIT",
+  "origin": "local test fixture; no remote source",
+  "readPaths": ["input.json", "output.json"],
+  "writePaths": ["output.json"],
+  "outputFile": "output.json",
+  "inputSchema": {
+    "type": "object",
+    "properties": {"value": {"type": "integer", "minimum": -1000, "maximum": 1000}},
+    "required": ["value"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {"sum": {"type": "integer"}},
+    "required": ["sum"],
+    "additionalProperties": false
+  },
+  "runArgs": [],
+  "testArgs": []
+}

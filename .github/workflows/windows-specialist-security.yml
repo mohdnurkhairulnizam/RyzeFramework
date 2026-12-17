@@ -3,7 +3,7 @@ name: Windows specialist security acceptance
 on:
   workflow_dispatch:
   push:
-    branches: [ryzegpt, 'ci/**']
+    branches: [ryzegpt, WS2, 'ci/**']
 
 jobs:
   windows-specialist-security:
@@ -35,6 +35,9 @@ jobs:
       - name: Run Windows AppContainer + Job Object sandbox boundary acceptance
         shell: pwsh
         run: pnpm exec vitest run server/sandboxBoundary.windows.test.ts
+      - name: Run Windows executable-skill lifecycle acceptance
+        shell: pwsh
+        run: pnpm exec vitest run server/governedExecutableSkills.windows.test.ts
       - name: Run Windows ACL acceptance
         shell: pwsh
         run: pnpm exec vitest run server/governedOpenCodeWorkspace.windows.test.ts
