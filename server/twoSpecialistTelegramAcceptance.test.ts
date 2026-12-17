@@ -119,7 +119,7 @@ describe("authenticated Telegram two-specialist acceptance", () => {
     });
     expect(response.status).toBe(202);
     const body = await response.json() as { specialistWorkflow: string; replyQueued: boolean };
-    expect(body).toMatchObject({ specialistWorkflow: "rejected", replyQueued: true });
+    expect(body).toMatchObject({ specialistWorkflow: "blocked", replyQueued: true });
     const session = await db.ensureSession(ownerId);
     const history = await db.getSessionTaskHistory(ownerId, session.id);
     const blockedTask = history.tasks.find(task => task.prompt.includes("blocked researcher check"));
