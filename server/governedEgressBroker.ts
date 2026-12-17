@@ -439,7 +439,14 @@ export function createResearchEgressBroker(input: {
       // without another network call; a changed file with a used id is a conflict.
       const already = handled.get(requestId);
       if (already !== undefined && already === crypto.createHash("sha256").update(raw).digest("hex")) continue;
-      const task = handle(file, raw).finally(() => inflight.delete(task));
+      const requestDigest = crypto.createHash("sha256").update(raw).digest("hex");
+      const task = handle(file, raw).catch(() => {
+        // Do not let a local filesystem failure create an unbounded drain loop.
+        // The caller will time out safely if no response could be persisted.
+        handled.set(requestId, requestDigest);
+        summary.denied += 1;
+        record({ requestId, decision: "denied", reason: "broker-internal-error", urlOrigin: null });
+      }).finally(() => inflight.delete(task));
       inflight.add(task);
     }
   };
@@ -456,7 +463,10 @@ export function createResearchEgressBroker(input: {
       // Drain already-queued requests in bounded batches. The former scan()
       // call was a no-op after setting stopped=true, leaving requests pending
       // until the tool timeout and omitting them from the final evidence.
-      while (true) {
+      let drainCycles = 0;
+      const maxDrainCycles = policy.maxRequests + 2;
+      while (drainCycles < maxDrainCycles) {
+        drainCycles += 1;
         scan(true);
         const batch = Array.from(inflight);
         if (batch.length) await Promise.allSettled(batch);
@@ -473,6 +483,7 @@ export function createResearchEgressBroker(input: {
           });
         } catch { pending = false; }
         if (!pending && inflight.size === 0) break;
+        if (batch.length === 0 && inflight.size === 0) break;
       }
       summary.stoppedAt = (input.now?.() ?? new Date()).toISOString();
       return this.summary();
