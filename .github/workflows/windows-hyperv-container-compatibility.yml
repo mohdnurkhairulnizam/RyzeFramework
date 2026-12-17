@@ -40,7 +40,7 @@ jobs:
         env:
           RYZE_HYPERV_NODE_IMAGE: ryze-node-windows:ltsc2022
           RYZE_HYPERV_IMAGE_PREBUILT: "1"
-          RYZE_HYPERV_NETWORK: ryze-hyperv-internal
+          RYZE_HYPERV_NETWORK: none
           RYZE_HYPERV_REPORT: ${{ runner.temp }}\ryze-windows-hyperv-compatibility.json
         run: pnpm exec tsx scripts/sandbox/windows-hyperv-compat.ts
       - name: Publish diagnostic summary

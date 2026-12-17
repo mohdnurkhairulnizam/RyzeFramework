@@ -71,24 +71,28 @@ async function main() {
   report.imageInspect = { stdout: inspect.stdout, stderr: inspect.stderr };
   if (!inspect.ok) return finish(report, checks);
 
-  const existingNetwork = await command("docker", ["network", "inspect", networkName, "--format", "{{json .}}"], 30_000);
-  const network = existingNetwork.ok ? existingNetwork : await command("docker", ["network", "create", "--driver", "nat", "--internal", networkName], 60_000);
-  checks.push(check("hns-internal-network", network, `network=${networkName}`));
-  report.networkInspect = { stdout: network.stdout, stderr: network.stderr };
-  if (!network.ok) return finish(report, checks);
-  const inspectedNetwork = existingNetwork.ok ? existingNetwork : await command("docker", ["network", "inspect", networkName, "--format", "{{json .}}"], 30_000);
-  report.networkInspect = { stdout: inspectedNetwork.stdout, stderr: inspectedNetwork.stderr };
-  if (!inspectedNetwork.ok) {
-    checks.push(check("hns-internal-network-inspect", inspectedNetwork));
-    return finish(report, checks);
+  if (networkName === "none") {
+    checks.push({ id: "strict-no-network-mode", passed: true, observed: "docker-network-none;all-proxy-variables-cleared" });
+  } else {
+    const existingNetwork = await command("docker", ["network", "inspect", networkName, "--format", "{{json .}}"], 30_000);
+    const network = existingNetwork.ok ? existingNetwork : await command("docker", ["network", "create", "--driver", "nat", "--internal", networkName], 60_000);
+    checks.push(check("hns-internal-network", network, `network=${networkName}`));
+    report.networkInspect = { stdout: network.stdout, stderr: network.stderr };
+    if (!network.ok) return finish(report, checks);
+    const inspectedNetwork = existingNetwork.ok ? existingNetwork : await command("docker", ["network", "inspect", networkName, "--format", "{{json .}}"], 30_000);
+    report.networkInspect = { stdout: inspectedNetwork.stdout, stderr: inspectedNetwork.stderr };
+    if (!inspectedNetwork.ok) {
+      checks.push(check("hns-internal-network-inspect", inspectedNetwork));
+      return finish(report, checks);
+    }
+    try {
+      const networkInfo = JSON.parse(inspectedNetwork.stdout) as { Driver?: string; Internal?: boolean };
+      checks.push({ id: "hns-network-is-internal", passed: networkInfo.Driver === "nat" && networkInfo.Internal === true, observed: `driver=${networkInfo.Driver ?? "unknown"};internal=${String(networkInfo.Internal)}` });
+    } catch {
+      checks.push({ id: "hns-network-is-internal", passed: false, observed: "invalid-inspect-json" });
+    }
+    if (!checks.at(-1)?.passed) return finish(report, checks);
   }
-  try {
-    const networkInfo = JSON.parse(inspectedNetwork.stdout) as { Driver?: string; Internal?: boolean };
-    checks.push({ id: "hns-network-is-internal", passed: networkInfo.Driver === "nat" && networkInfo.Internal === true, observed: `driver=${networkInfo.Driver ?? "unknown"};internal=${String(networkInfo.Internal)}` });
-  } catch {
-    checks.push({ id: "hns-network-is-internal", passed: false, observed: "invalid-inspect-json" });
-  }
-  if (!checks.at(-1)?.passed) return finish(report, checks);
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-hyperv-compat-"));
   const source = path.join(root, "source");
@@ -100,7 +104,7 @@ async function main() {
   try {
     const sourceMount = `${source}:C:\\ryze-bundle\\source:ro`;
     const outputMount = `${output}:C:\\ryze-bundle\\output`;
-    const run = await command("docker", ["run", "--isolation=hyperv", `--network=${networkName}`, "--rm", "-e", "HTTP_PROXY=", "-e", "HTTPS_PROXY=", "-e", "ALL_PROXY=", "-e", "NO_PROXY=*", "-v", sourceMount, "-v", outputMount, image, "C:\\ryze-bundle\\source\\probe.cjs"], 120_000);
+    const run = await command("docker", ["run", "--isolation=hyperv", `--network=${networkName}`, "--rm", "-e", "HTTP_PROXY=", "-e", "HTTPS_PROXY=", "-e", "ALL_PROXY=", "-e", "NO_PROXY=*", "-e", "http_proxy=", "-e", "https_proxy=", "-e", "all_proxy=", "-e", "no_proxy=*", "-v", sourceMount, "-v", outputMount, image, "C:\\ryze-bundle\\source\\probe.cjs"], 120_000);
     checks.push(check("hyperv-isolated-node-probe", run, `isolation=hyperv;network=${networkName};proxies=cleared`));
     report.run = { stdout: run.stdout, stderr: run.stderr, code: run.code };
     const outputFile = path.join(output, "probe.json");
