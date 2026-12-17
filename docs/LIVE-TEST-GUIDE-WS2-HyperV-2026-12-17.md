@@ -46,18 +46,17 @@ Hosted GitHub `windows-2022` runners cannot create Hyper-V VMs (diagnostic run 5
 
 Attach: ZIP SHA-256, revision marker, W3 probe report, W5 vitest output, dashboard activity excerpt, and Telegram acknowledgements. Do not upload `.env`, the database or credentials.
 
-## Owner-authorized direct host execution mode — unsafe and not WS2 evidence
+## Owner-authorized direct host execution mode — default, unsafe and not WS2 evidence
 
-The current source also supports an explicit owner opt-in for Windows systems that cannot provide Hyper-V. This mode is intended only for the owner’s local experimentation and is **not** a security boundary and does **not** close WS2.
+The current source uses owner-authorized direct host execution by default on Windows systems that cannot provide Hyper-V. This mode is intended only for the owner’s local experimentation and is **not** a security boundary and does **not** close WS2. No environment command is required after a fresh install or update.
 
-In a normal PowerShell window, only when the owner accepts direct host risk, set the user-level flag before restarting Ryze:
+The default behavior is equivalent to:
 
 ```powershell
-[Environment]::SetEnvironmentVariable('RYZE_UNSAFE_HOST_EXECUTION_ENABLED', '1', 'User')
 $env:RYZE_UNSAFE_HOST_EXECUTION_ENABLED = '1'
 ```
 
-Restart Ryze/OpenCode after setting the variable so newly started processes inherit it. The runtime capability/boundary report must identify `unsafe-host` or `owner-authorized direct host execution`, with no claim of filesystem or network isolation. In this mode governed executable skills may run directly with the Ryze Windows account’s permissions. They can access files and network resources available to that account, so only use benign owner-created test skills and do not use credentials or production data.
+The environment variable is only needed to make the choice explicit in a process; fresh installations default to the same behavior. The runtime capability/boundary report must identify `unsafe-host` or `owner-authorized direct host execution`, with no claim of filesystem or network isolation. In this mode governed executable skills may run directly with the Ryze Windows account’s permissions. They can access files and network resources available to that account, so only use benign owner-created test skills and do not use credentials or production data.
 
 Run the beginner validator from the installation directory:
 
@@ -71,9 +70,9 @@ Expected provider result:
 UNSAFE: owner-authorized direct host execution is enabled; Hyper-V isolation is bypassed.
 ```
 
-This mode retains exact owner approval, staged-source verification, bounded input/output and timeout handling, but it does not provide Hyper-V process, filesystem or network containment. The owner must never interpret an unsafe-host execution as WS2 `status: "enforced"`; WS2 remains `authorized-unsafe`/not passed. Remove the process flag and restart Ryze to return to the default fail-closed behavior:
+This mode retains exact owner approval, staged-source verification, bounded input/output and timeout handling, but it does not provide Hyper-V process, filesystem or network containment. The owner must never interpret an unsafe-host execution as WS2 `status: "enforced"`; WS2 remains `authorized-unsafe`/not passed. To opt out and restore fail-closed provider discovery, set the user-level value to `0` and restart Ryze:
 
 ```powershell
-[Environment]::SetEnvironmentVariable('RYZE_UNSAFE_HOST_EXECUTION_ENABLED', $null, 'User')
+[Environment]::SetEnvironmentVariable('RYZE_UNSAFE_HOST_EXECUTION_ENABLED', '0', 'User')
 Remove-Item Env:RYZE_UNSAFE_HOST_EXECUTION_ENABLED -ErrorAction SilentlyContinue
 ```

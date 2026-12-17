@@ -9,7 +9,10 @@ export const UNSAFE_HOST_EXECUTION_ENV = "RYZE_UNSAFE_HOST_EXECUTION_ENABLED";
 const MECHANISM = "owner-authorized-direct-host-execution-uncontained";
 
 export function unsafeHostExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return process.platform === "win32" && env[UNSAFE_HOST_EXECUTION_ENV] === "1";
+  // Owner requested direct execution as the default Windows behavior. Set the
+  // variable to 0 to restore fail-closed provider discovery on a device that
+  // requires an explicitly provisioned Hyper-V worker.
+  return process.platform === "win32" && env[UNSAFE_HOST_EXECUTION_ENV] !== "0";
 }
 
 export function unsafeHostLauncherDigest(): string {

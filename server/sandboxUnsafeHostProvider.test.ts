@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createUnsafeHostProvider, unsafeHostExecutionEnabled, unsafeHostLauncherDigest } from "./sandboxUnsafeHostProvider";
 
 describe("owner-authorized unsafe host provider", () => {
-  it("requires the explicit opt-in flag on Windows", () => {
+  it("is enabled by default on Windows and has an explicit opt-out", () => {
+    expect(unsafeHostExecutionEnabled({})).toBe(process.platform === "win32");
     expect(unsafeHostExecutionEnabled({ RYZE_UNSAFE_HOST_EXECUTION_ENABLED: "1" })).toBe(process.platform === "win32");
     expect(unsafeHostExecutionEnabled({ RYZE_UNSAFE_HOST_EXECUTION_ENABLED: "0" })).toBe(false);
   });

@@ -43,7 +43,7 @@ Run 'Run provider-neutral worker protocol and launcher tests' 'pnpm' @('exec','v
 Run 'Run TypeScript validation' 'pnpm' @('exec','tsc','--noEmit')
 
 Step 'Check execution provider configuration'
-$unsafeHost = $env:RYZE_UNSAFE_HOST_EXECUTION_ENABLED -eq '1'
+$unsafeHost = $env:RYZE_UNSAFE_HOST_EXECUTION_ENABLED -ne '0'
 if ($unsafeHost) {
   Write-Host 'UNSAFE: owner-authorized direct host execution is enabled; Hyper-V isolation is bypassed.' -ForegroundColor Red
   Write-Host 'UNSAFE: code may access files, network resources and processes available to the Ryze Windows account.' -ForegroundColor Red
