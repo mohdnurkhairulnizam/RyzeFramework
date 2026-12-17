@@ -12,7 +12,7 @@ import type { SandboxRunRequest, SandboxRunResult, VerifiedSandboxProvider } fro
  */
 
 const MECHANISM = "windows-appcontainer-security-capabilities+job-object-kill-on-close";
-const APP_CONTAINER_NAME = "ryze.sandbox.research.v1";
+const APP_CONTAINER_PREFIX = "Ryze.Sandbox.Research.";
 
 export function windowsSandboxLauncherPath() {
   return path.resolve(process.cwd(), "scripts", "sandbox", "ryze-sandbox-launcher.ps1");
@@ -20,7 +20,7 @@ export function windowsSandboxLauncherPath() {
 
 export function windowsSandboxLauncherDigest() {
   const launcher = fs.readFileSync(windowsSandboxLauncherPath());
-  return crypto.createHash("sha256").update(MECHANISM).update(APP_CONTAINER_NAME).update(launcher).digest("hex");
+  return crypto.createHash("sha256").update(MECHANISM).update(APP_CONTAINER_PREFIX).update(launcher).digest("hex");
 }
 
 function powershell() {
@@ -37,7 +37,7 @@ function launcherAvailable(): boolean {
       fs.writeFileSync(requestFile, JSON.stringify({
         command: powershell(), args: ["-NoProfile", "-NonInteractive", "-Command", "exit 0"], cwd: dir,
         env: {}, readOnlyPaths: [], writablePaths: [dir], timeoutMs: 30_000,
-        stdoutFile: path.join(dir, "out.txt"), stderrFile: path.join(dir, "err.txt"), appContainerName: APP_CONTAINER_NAME,
+        stdoutFile: path.join(dir, "out.txt"), stderrFile: path.join(dir, "err.txt"), appContainerName: `${APP_CONTAINER_PREFIX}${crypto.randomBytes(16).toString("hex")}`,
       }));
       const result = spawnSync(powershell(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", windowsSandboxLauncherPath(), "-RequestFile", requestFile], { encoding: "utf8", timeout: 60_000, windowsHide: true });
       return /"ok":"true"/.test(result.stdout ?? "");
@@ -78,7 +78,9 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
     timeoutMs: Math.min(Math.max(1, Math.floor(request.timeoutMs)), 1_800_000),
     stdoutFile,
     stderrFile,
-    appContainerName: APP_CONTAINER_NAME,
+    // A unique AppContainer SID per invocation prevents ACL grants from one
+    // workspace/run from accumulating into a shared identity for later runs.
+    appContainerName: `${APP_CONTAINER_PREFIX}${crypto.randomBytes(16).toString("hex")}`,
     maxProcesses: 64,
   }), { mode: 0o600 });
   const read = (file: string) => {
