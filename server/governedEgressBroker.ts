@@ -198,10 +198,25 @@ export async function fetchPinnedEgressHttps(url: URL, options: RequestInit): Pr
       }
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
-          response.on("data", chunk => controller.enqueue(new Uint8Array(Buffer.from(chunk))));
-          response.on("end", () => controller.close());
-          response.on("error", error => controller.error(error));
+          let settled = false;
+          response.on("data", chunk => {
+            if (settled) return;
+            try {
+              controller.enqueue(new Uint8Array(Buffer.from(chunk)));
+              // Keep the native socket paused while the consumer processes the
+              // current bounded chunk; resume only from the stream pull callback.
+              if ((controller.desiredSize ?? 0) <= 0) response.pause();
+            } catch {
+              settled = true;
+              response.destroy();
+            }
+          });
+          response.on("end", () => { if (!settled) { settled = true; controller.close(); } });
+          response.on("error", error => { if (!settled) { settled = true; controller.error(error); } });
+          response.on("aborted", () => { if (!settled) { settled = true; controller.error(new Error("egress-response-aborted")); } });
+          response.pause();
         },
+        pull() { response.resume(); },
         cancel() { response.destroy(); },
       });
       resolve(new Response(stream, { status, statusText: response.statusMessage, headers: responseHeaders }));
