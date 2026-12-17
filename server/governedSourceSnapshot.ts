@@ -44,7 +44,10 @@ function listFiles(repositoryRoot: string, commit: string) {
   const files: string[] = [];
   for (const entry of output.split("\0").filter(Boolean)) {
     const match = entry.match(/^([0-9]{6}) (blob|tree|commit) [0-9a-f]{40}\t(.+)$/);
-    if (!match || match[1] !== "100644" || match[2] !== "blob") throw new Error("Approved source snapshot contains a non-regular file.");
+    // Git mode 100755 is still a regular file (executable bit only). Reject
+    // symlinks (120000), submodules and non-blob entries, but preserve scripts
+    // needed by build/test workflows as ordinary snapshot content.
+    if (!match || !["100644", "100755"].includes(match[1]!) || match[2] !== "blob") throw new Error("Approved source snapshot contains a non-regular file.");
     files.push(match[3]!);
   }
   if (files.length > MAX_FILES) throw new Error("Approved source snapshot contains too many files.");
