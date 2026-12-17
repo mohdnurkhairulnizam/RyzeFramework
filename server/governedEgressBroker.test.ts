@@ -160,7 +160,7 @@ describe("research egress broker", () => {
       fetchImpl,
       pollMs: 5,
     });
-    const id = "m".repeat(16);
+    const id = "6".repeat(16);
     writeRequest(root, id);
     await waitFor(() => fs.existsSync(path.join(root, "responses", id + ".json")));
     expect(Buffer.from(String(readResponse(root, id).bodyBase64), "base64").toString("utf8")).toBe("AAA");
@@ -195,7 +195,7 @@ describe("research egress broker", () => {
     const root = makeRoot();
     const fetchImpl = vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://evil.example/" } })) as unknown as typeof fetch;
     const broker = createResearchEgressBroker({ directory: root, policy: makePolicy(), fetchImpl, pollMs: 5 });
-    const id = "g".repeat(16);
+    const id = "1".repeat(16);
     writeRequest(root, id);
     await waitFor(() => fs.existsSync(path.join(root, "responses", id + ".json")));
     expect(readResponse(root, id)).toMatchObject({ status: "denied", error: "redirect-not-followed" });
@@ -217,7 +217,7 @@ describe("research egress broker", () => {
       fetchImpl,
       pollMs: 5,
     });
-    const ids = ["h".repeat(16), "i".repeat(16)];
+    const ids = ["2".repeat(16), "3".repeat(16)];
     ids.forEach(id => writeRequest(root, id));
     await waitFor(() => broker.summary().requestsSeen === 2);
     release();
@@ -231,7 +231,7 @@ describe("research egress broker", () => {
     const root = makeRoot();
     const fetchImpl = vi.fn(async () => new Response("drained", { headers: { "content-type": "text/plain" } })) as unknown as typeof fetch;
     const broker = createResearchEgressBroker({ directory: root, policy: makePolicy(), fetchImpl, pollMs: 60_000 });
-    const id = "j".repeat(16);
+    const id = "4".repeat(16);
     writeRequest(root, id);
     const summary = await broker.stop();
     expect(readResponse(root, id)).toMatchObject({ status: "ok", httpStatus: 200 });
@@ -244,7 +244,7 @@ describe("research egress broker", () => {
     const root = makeRoot();
     const fetchImpl = vi.fn(async () => new Response("once")) as unknown as typeof fetch;
     const broker = createResearchEgressBroker({ directory: root, policy: makePolicy(), fetchImpl, pollMs: 5 });
-    const id = "k".repeat(16);
+    const id = "5".repeat(16);
     writeRequest(root, id);
     await waitFor(() => fs.existsSync(path.join(root, "responses", id + ".json")));
     await new Promise(resolve => setTimeout(resolve, 30));
