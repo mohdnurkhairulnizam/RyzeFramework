@@ -56,11 +56,18 @@ function Test-Http([int]$Port) {
 }
 
 function Test-Dns {
-  try { [void][System.Net.Dns]::GetHostAddresses("example.com"); return "allowed" }
-  catch {
+  $lookup = $null
+  try {
+    $lookup = [System.Net.Dns]::BeginGetHostAddresses("example.com", $null, $null)
+    # AppContainer WFP may silently drop DNS. Bound the asynchronous operation:
+    # a timed-out DNS request is denied, never an inconclusive/unbounded child.
+    if (-not $lookup.AsyncWaitHandle.WaitOne(3000)) { return "denied" }
+    [void][System.Net.Dns]::EndGetHostAddresses($lookup)
+    return "allowed"
+  } catch {
     if (Test-Denied $_ @("SocketException")) { return "denied" }
     return ("error:" + (Get-RootException $_).GetType().Name)
-  }
+  } finally { if ($lookup -and $lookup.AsyncWaitHandle) { $lookup.AsyncWaitHandle.Dispose() } }
 }
 
 function Test-ExternalTcp {
