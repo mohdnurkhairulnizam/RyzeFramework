@@ -66,7 +66,7 @@ export type ExecutableSkillEvidence = {
   command: { entrypoint: string; testFile?: string };
   result: { status: SandboxRunResult["status"]; exitCode: number | null; durationMs: number; stdoutBytes: number; stderrBytes: number; stdoutDigest: string; stderrDigest: string };
   fileChanges: { beforeDigest: string; afterDigest: string; added: number; changed: number; removed: number; changedPaths: string[] };
-  networkAttempt?: { scope: "fixed-probe-in-same-sandbox-before-skill"; status: "denied" | "not-denied" | "unknown"; probeDigest: string };
+  networkAttempt?: { scope: "fixed-probe-in-same-sandbox-before-skill"; status: "denied" | "not-denied" | "unknown"; probeDigest: string; result: ReturnType<typeof resultSummary> };
   outputDigest?: string;
   recordedAt: string;
 };
@@ -140,7 +140,7 @@ async function networkAttempt(provider: VerifiedSandboxProvider, stagedDir: stri
   const runtimeRoot = path.dirname(process.execPath);
   const result = await provider.run({ command: process.execPath, args: ["-e", source], cwd: runDir, env: { RYZE_NETWORK_PROBE_PORT: String(port ?? 1) }, readOnlyPaths: [stagedDir, runDir, runtimeRoot], writablePaths: [runDir], timeoutMs: Math.min(timeoutMs, 5000), maxOutputBytes: 4096, signal });
   const status = result.status === "succeeded" && result.exitCode === 0 ? "denied" as const : result.status === "succeeded" && result.exitCode === 7 ? "not-denied" as const : "unknown" as const;
-  return { scope: "fixed-probe-in-same-sandbox-before-skill" as const, status, probeDigest: digest({ sourceDigest: sha256(source), result: resultSummary(result) }) };
+  return { scope: "fixed-probe-in-same-sandbox-before-skill" as const, status, probeDigest: digest({ sourceDigest: sha256(source), result: resultSummary(result) }), result: resultSummary(result) };
 }
 type NetworkAttempt = Awaited<ReturnType<typeof networkAttempt>>;
 async function runSkillCommand(input: {
@@ -169,7 +169,7 @@ async function runSkillCommand(input: {
   const network = input.phase === "test" ? await networkAttempt(verified.provider, input.revision.stagedDir, runDir, input.signal, input.timeoutMs, input.port) : undefined;
   if (network && network.status !== "denied") {
     const after = collectStagedFiles(runDir);
-    return { output: null, evidence: null, networkAttempt: network, reason: `Network-attempt probe was ${network.status}; skill testing failed closed.`, result: null, fileChanges: fileChanges(before, after) };
+    return { output: null, evidence: null, networkAttempt: network, reason: `Network-attempt probe was ${network.status} (${network.result.status}/${network.result.exitCode}); skill testing failed closed.`, result: null, fileChanges: fileChanges(before, after) };
   }
   assertSignal(input.signal);
   verifyStagedFiles(input.revision, input.root);
