@@ -22,13 +22,14 @@ fs.writeFileSync(path.join(sourceRepo, "package.json"), JSON.stringify({ name: "
 fs.writeFileSync(path.join(sourceRepo, "tsconfig.json"), JSON.stringify({ compilerOptions: { target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", strict: true, skipLibCheck: true, noEmit: true }, include: ["src/**/*.ts"] }, null, 2) + "\n");
 const fixtureNodeModules = path.resolve(process.cwd(), "node_modules");
 if (!fs.existsSync(path.join(fixtureNodeModules, "typescript", "bin", "tsc"))) throw new Error("Runtime tests require TypeScript in the repository node_modules.");
-fs.symlinkSync(fixtureNodeModules, path.join(sourceRepo, "node_modules"), process.platform === "win32" ? "junction" : "dir");
+
 execFileSync("git", ["-C", sourceRepo, "init", "-q"]);
 execFileSync("git", ["-C", sourceRepo, "config", "user.email", "test@example.invalid"]);
 execFileSync("git", ["-C", sourceRepo, "config", "user.name", "Test"]);
 execFileSync("git", ["-C", sourceRepo, "add", "."]);
 execFileSync("git", ["-C", sourceRepo, "commit", "-qm", "baseline"]);
 const approvedSourceSnapshot = inspectApprovedGitSnapshot({ repositoryRoot: sourceRepo, commit: execFileSync("git", ["-C", sourceRepo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), snapshotId: "snapshot_runtime" });
+fs.symlinkSync(fixtureNodeModules, path.join(sourceRepo, "node_modules"), process.platform === "win32" ? "junction" : "dir");
 
 class FakeChild extends EventEmitter {
   stdout = new EventEmitter();
