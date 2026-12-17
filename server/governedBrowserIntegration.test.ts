@@ -10,9 +10,11 @@ import * as browserLauncherDiagnostics from "./governedBrowserLauncher";
 import { discoverBrowserBinary } from "./governedBrowserLauncher";
 import { GovernedBrowserRuntime, type BrowserFileAccess, type BrowserToolContext } from "./governedBrowserRuntime";
 import { recordGovernedBrowserEvidence } from "./governedBrowserTools";
+import { getVerifiedSandboxProvider } from "./sandboxBoundary";
 async function waitForProcessExit(pid:number,timeoutMs=5000):Promise<boolean>{const deadline=Date.now()+timeoutMs;while(Date.now()<deadline){try{process.kill(pid,0);}catch(error){if((error as NodeJS.ErrnoException).code==="ESRCH")return true;}await new Promise(resolve=>setTimeout(resolve,50));}return false;}
 const executable=await discoverBrowserBinary();
-const suite=describe.skipIf(!executable);
+const browserSandboxProvider = process.platform === "linux" ? await getVerifiedSandboxProvider() : null;
+const suite=describe.skipIf(!executable || (process.platform === "linux" && !browserSandboxProvider));
 suite("real Chromium-family sandbox/Linux interactive-browser acceptance", () => {
   let sqlite:Database.Database;let runtime:GovernedBrowserRuntime;let root:string;let origin:string;let server:ReturnType<typeof createServer>;let postCount=0;let uploadedPath:string;let downloadBytes:Buffer;
   const ctx:BrowserToolContext={ownerId:1,ownerConfirmed:false,origin:{chatId:"1",senderId:"1"}};
