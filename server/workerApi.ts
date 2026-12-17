@@ -818,6 +818,7 @@ export function registerWorkerRoutes(app: Express) {
       }
     }
     if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && /^\/specialists(?:@\w+)?\s+/i.test(input.data.text)) {
+      let specialistParentTaskId: string | null = null;
       try {
         const command = parseTwoSpecialistCommand(input.data.text);
         if (!command) throw new Error("Use /specialists run <bounded goal> --path <relative file>.");
@@ -831,6 +832,7 @@ export function registerWorkerRoutes(app: Express) {
         }
         const session = await ensureSession(userId);
         const task = await createTask(userId, session.id, input.data.text, "specialist_workflow");
+        specialistParentTaskId = task.id;
         const approvedSourceSnapshot = inspectConfiguredApprovedGitSnapshot({ snapshotId: `telegram_${task.id}` });
         await addTaskLog(userId, task.id, "system", "info", "Owner requested a two-specialist workflow; researcher and implementer delivery remain bound to this private Telegram chat.");
         const controller = new AbortController();
@@ -863,8 +865,34 @@ export function registerWorkerRoutes(app: Express) {
         return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, specialistWorkflow: outcome.status });
       } catch (error) {
         const message = error instanceof Error ? error.message : "The specialist workflow was rejected safely.";
-        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, "specialist-workflow-rejected");
-        return void res.status(202).json({ accepted: true, replyQueued: queued, specialistWorkflow: "rejected" });
+        let replyTaskId: string | undefined;
+        let disposition: "rejected" | "blocked" = "rejected";
+        if (specialistParentTaskId) {
+          const parent = await getTask(userId, specialistParentTaskId);
+          if (parent && parent.lifecycleState !== "COMPLETED" && parent.lifecycleState !== "CANCELLED") {
+            if (parent.lifecycleState !== "BLOCKED" && parent.lifecycleState !== "FAILED") {
+              await updateTask(userId, specialistParentTaskId, {
+                status: "FAILED",
+                lifecycleState: "BLOCKED",
+                summary: "The specialist workflow could not pass its preflight or execution gate.",
+                stopReason: message.slice(0, 1000),
+                nextAction: "Resolve the recorded preflight or specialist failure, then submit a new owner-private specialist request.",
+                completedAt: new Date(),
+                taskCompletedAt: new Date(),
+              });
+            }
+            await addTaskLog(userId, specialistParentTaskId, "system", "error", `Specialist workflow stopped safely: ${message.slice(0, 1000)}`);
+            replyTaskId = specialistParentTaskId;
+            disposition = "blocked";
+          } else if (parent) {
+            // Do not turn an already completed/cancelled workflow into a failure
+            // because a later notification or reply step threw.
+            replyTaskId = specialistParentTaskId;
+            disposition = parent.lifecycleState === "COMPLETED" ? "blocked" : "rejected";
+          }
+        }
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, replyTaskId, disposition === "blocked" ? "specialist-workflow-blocked" : "specialist-workflow-rejected");
+        return void res.status(202).json({ ...(replyTaskId ? { taskId: replyTaskId } : {}), accepted: true, replyQueued: queued, specialistWorkflow: disposition });
       }
     }
     if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && isGovernedBrowserTelegramCommand(input.data.text)) {
