@@ -134,7 +134,9 @@ try {
     if (-not [IO.Directory]::Exists($target)) { Emit-Error 'not-a-directory' }
     $items = [IO.Directory]::GetFileSystemEntries($target)
     $jsonItems = @()
-    foreach ($item in ($items | Select-Object -First 500)) {
+    $count = [Math]::Min(500, $items.Length)
+    for ($itemIndex = 0; $itemIndex -lt $count; $itemIndex++) {
+      $item = $items[$itemIndex]
       $name = [IO.Path]::GetFileName($item)
       if ($Forbidden -contains $name.ToLowerInvariant()) { continue }
       try {
