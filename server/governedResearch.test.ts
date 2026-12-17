@@ -119,6 +119,84 @@ describe("research egress broker", () => {
     expect(fakeFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("reserves aggregate response bytes across concurrent broker requests", async () => {
+    const dir = path.join(dataRoot, "broker-concurrent-budget");
+    const fakeFetch = vi.fn(async () => {
+      await new Promise(resolve => setTimeout(resolve, 40));
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(Buffer.alloc(80, 0x61)));
+          controller.close();
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "text/plain" } });
+    });
+    const b = broker.createResearchEgressBroker({
+      directory: dir,
+      policy: { ...basePolicy, maxConcurrent: 2, maxResponseBytes: 80, maxTotalBytes: 100 },
+      fetchImpl: fakeFetch as never,
+      pollMs: 5,
+    });
+    const ids = ["a".repeat(16), "b".repeat(16)];
+    for (const id of ids) {
+      fs.writeFileSync(path.join(dir, "requests", id + ".json"), JSON.stringify({ requestId: id, method: "GET", url: "https://example.com/" + id }));
+    }
+    const responseFiles = ids.map(id => path.join(dir, "responses", id + ".json"));
+    await waitFor(() => responseFiles.every(file => fs.existsSync(file)));
+    const summary = await b.stop();
+    const lengths = responseFiles.map(file => Buffer.from(JSON.parse(fs.readFileSync(file, "utf8")).bodyBase64, "base64").length).sort((a, b) => a - b);
+    expect(lengths).toEqual([20, 80]);
+    expect(summary.totalBytes).toBe(100);
+  });
+
+  it("never exceeds the configured in-flight request concurrency", async () => {
+    const dir = path.join(dataRoot, "broker-concurrency");
+    let active = 0;
+    let maximumActive = 0;
+    const fakeFetch = vi.fn(async () => {
+      active += 1;
+      maximumActive = Math.max(maximumActive, active);
+      await new Promise(resolve => setTimeout(resolve, 35));
+      active -= 1;
+      return new Response("ok", { status: 200, headers: { "content-type": "text/plain" } });
+    });
+    const b = broker.createResearchEgressBroker({ directory: dir, policy: { ...basePolicy, maxConcurrent: 1 }, fetchImpl: fakeFetch as never, pollMs: 5 });
+    const ids = ["c".repeat(16), "d".repeat(16), "e".repeat(16)];
+    for (const id of ids) {
+      fs.writeFileSync(path.join(dir, "requests", id + ".json"), JSON.stringify({ requestId: id, method: "GET", url: "https://example.com/" + id }));
+    }
+    await waitFor(() => ids.every(id => fs.existsSync(path.join(dir, "responses", id + ".json"))));
+    await b.stop();
+    expect(maximumActive).toBe(1);
+    expect(fakeFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("cancels a streaming response as soon as its bounded response budget is full", async () => {
+    const dir = path.join(dataRoot, "broker-stream-limit");
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array(Buffer.alloc(1024, 0x62))); },
+      cancel() { cancelled = true; },
+    });
+    const fakeFetch = vi.fn(async () => new Response(stream, { status: 200, headers: { "content-type": "text/plain" } }));
+    const b = broker.createResearchEgressBroker({ directory: dir, policy: { ...basePolicy, maxResponseBytes: 8, maxTotalBytes: 8 }, fetchImpl: fakeFetch as never, pollMs: 5 });
+    const id = "f".repeat(16);
+    fs.writeFileSync(path.join(dir, "requests", id + ".json"), JSON.stringify({ requestId: id, method: "GET", url: "https://example.com/large" }));
+    const file = path.join(dir, "responses", id + ".json");
+    await waitFor(() => fs.existsSync(file));
+    const response = JSON.parse(fs.readFileSync(file, "utf8"));
+    await b.stop();
+    expect(Buffer.from(response.bodyBase64, "base64")).toHaveLength(8);
+    expect(response.truncated).toBe(true);
+    expect(cancelled).toBe(true);
+  });
+
+  it("includes concurrency and canonical allowlist order in the egress policy digest", () => {
+    const digest = broker.egressPolicyDigest(basePolicy);
+    expect(broker.egressPolicyDigest({ ...basePolicy, maxConcurrent: basePolicy.maxConcurrent + 1 })).not.toBe(digest);
+    expect(broker.egressPolicyDigest({ ...basePolicy, allowlist: [...basePolicy.allowlist].reverse() })).toBe(digest);
+  });
+
   it("parses only strict HTTPS origins from the owner allowlist env", () => {
     const policy = broker.egressPolicyFromEnv({ RYZE_RESEARCH_EGRESS_ALLOWLIST: "https://example.com, http://insecure.test, https://user:pw@x.test, https://docs.python.org/" } as NodeJS.ProcessEnv);
     expect(policy.allowlist).toEqual(["https://docs.python.org", "https://example.com"]);
