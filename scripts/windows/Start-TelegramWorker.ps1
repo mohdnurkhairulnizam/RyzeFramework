@@ -24,6 +24,17 @@ foreach ($line in Get-Content -LiteralPath $envFile) {
 $env:PYTHONUNBUFFERED = '1'
 $env:NO_PROXY = '127.0.0.1,localhost'
 
+if ($Command -eq 'run') {
+  $existingWorkers = @(Get-CimInstance Win32_Process | Where-Object {
+    $_.Name -match '^pythonw?\.exe$' -and $_.CommandLine -and
+    $_.CommandLine -match 'ryze_telegram_worker\.py'
+  })
+  if ($existingWorkers.Count -gt 0) {
+    $details = ($existingWorkers | ForEach-Object { "PID $($_.ProcessId): $($_.CommandLine)" }) -join ' | '
+    throw "A Ryze Telegram worker is already running. Refusing to start a duplicate. $details"
+  }
+}
+
 & $python -u $entry $Command
 $exitCode = $LASTEXITCODE
 if ($exitCode -ne 0) { throw "Telegram worker '$Command' exited with code $exitCode." }
