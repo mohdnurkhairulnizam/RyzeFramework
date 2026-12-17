@@ -32,6 +32,23 @@ jobs:
       - name: Run Python worker tests
         shell: pwsh
         run: python3 -m unittest discover -s worker -p "test_*.py"
+      - name: Parse Windows sandbox and researcher helper PowerShell sources
+        shell: pwsh
+        run: |
+          $files = @(
+            'scripts\\sandbox\\ryze-sandbox-launcher.ps1',
+            'scripts\\sandbox\\windows-sandbox-probe.ps1',
+            'scripts\\sandbox\\research-helper.windows.ps1'
+          )
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell parser rejected $file."
+            }
+          }
       - name: Run Windows AppContainer + Job Object sandbox boundary acceptance
         shell: pwsh
         run: pnpm exec vitest run server/sandboxBoundary.windows.test.ts
