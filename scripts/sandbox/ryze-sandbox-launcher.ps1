@@ -142,6 +142,8 @@ public static class RyzeSandboxNative
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool TerminateJobObject(IntPtr job, uint exitCode);
     [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool TerminateProcess(IntPtr process, uint exitCode);
+    [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern IntPtr CreateFile(string name, uint access, uint share, ref SECURITY_ATTRIBUTES attributes, uint disposition, uint flags, IntPtr template);
@@ -207,6 +209,8 @@ public static class RyzeSandboxNative
         IntPtr sid = IntPtr.Zero, job = IntPtr.Zero, attrList = IntPtr.Zero, envBlock = IntPtr.Zero;
         IntPtr hOut = IntPtr.Zero, hErr = IntPtr.Zero, hStdoutList = IntPtr.Zero, hStderrList = IntPtr.Zero;
         PROCESS_INFORMATION pi = new PROCESS_INFORMATION();
+        bool processAssignedToJob = false;
+        bool processWaitCompleted = false;
         try
         {
             int hr = DeriveAppContainerSidFromAppContainerName(appContainerName, out sid);
@@ -263,12 +267,14 @@ public static class RyzeSandboxNative
                 envBlock, cwd, ref si, out pi);
             if (!ok) throw new Exception("CreateProcess(AppContainer) failed: " + Marshal.GetLastWin32Error());
             if (!AssignProcessToJobObject(job, pi.hProcess)) throw new Exception("AssignProcessToJobObject failed: " + Marshal.GetLastWin32Error());
+            processAssignedToJob = true;
             if (ResumeThread(pi.hThread) == 0xFFFFFFFF) throw new Exception("ResumeThread failed: " + Marshal.GetLastWin32Error());
             result["pid"] = pi.dwProcessId.ToString();
 
             uint wait = WaitForSingleObject(pi.hProcess, (uint)Math.Max(1, timeoutMs));
-            if (wait == WAIT_TIMEOUT) { result["timedOut"] = "true"; TerminateJobObject(job, 1); WaitForSingleObject(pi.hProcess, 5000); }
+            if (wait == WAIT_TIMEOUT) { result["timedOut"] = "true"; TerminateJobObject(job, 1); WaitForSingleObject(pi.hProcess, 5000); processWaitCompleted = true; }
             else if (wait == WAIT_FAILED) throw new Exception("WaitForSingleObject failed: " + Marshal.GetLastWin32Error());
+            else processWaitCompleted = true;
             uint code;
             if (!GetExitCodeProcess(pi.hProcess, out code)) throw new Exception("GetExitCodeProcess failed: " + Marshal.GetLastWin32Error());
             result["exitCode"] = code.ToString();
@@ -278,6 +284,16 @@ public static class RyzeSandboxNative
         }
         catch (Exception error)
         {
+            // CreateProcess starts suspended. If assigning it to the Job Object
+            // fails, closing its handles would leave an orphaned suspended process
+            // outside the job. Terminate the process directly in that case; once
+            // assigned, terminate the entire job tree.
+            if (!processWaitCompleted && pi.hProcess != IntPtr.Zero)
+            {
+                if (processAssignedToJob && job != IntPtr.Zero) TerminateJobObject(job, 1);
+                else TerminateProcess(pi.hProcess, 1);
+                WaitForSingleObject(pi.hProcess, 5000);
+            }
             result["ok"] = "false";
             result["error"] = error.Message;
             return result;
