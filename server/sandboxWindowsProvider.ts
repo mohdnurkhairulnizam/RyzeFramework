@@ -59,7 +59,7 @@ export function createWindowsSandboxProvider(): VerifiedSandboxProvider | null {
   };
 }
 
-type LauncherResult = { ok?: string; exitCode?: string; timedOut?: string; pid?: string; error?: string };
+type LauncherResult = { ok?: string; exitCode?: string; timedOut?: string; pid?: string; appContainerSid?: string; error?: string };
 
 async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxRunResult> {
   const started = Date.now();
@@ -127,7 +127,7 @@ async function runInWindowsSandbox(request: SandboxRunRequest): Promise<SandboxR
       }
       const childExit = Number.parseInt(launcher.exitCode ?? "-1", 10);
       const finalStatus: SandboxRunResult["status"] = status === "cancelled" ? "cancelled" : launcher.timedOut === "true" ? "timed_out" : childExit === 0 ? "succeeded" : "failed";
-      resolve({ status: finalStatus, exitCode: Number.isFinite(childExit) ? childExit : null, stdout, stderr, durationMs: Date.now() - started, processId: launcher.pid ? Number.parseInt(launcher.pid, 10) : null });
+      resolve({ status: finalStatus, exitCode: Number.isFinite(childExit) ? childExit : null, stdout, stderr, durationMs: Date.now() - started, processId: launcher.pid ? Number.parseInt(launcher.pid, 10) : null, sandboxIdentity: launcher.appContainerSid });
     });
   });
 }
