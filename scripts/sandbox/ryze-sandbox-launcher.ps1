@@ -272,9 +272,17 @@ public static class RyzeSandboxNative
             result["pid"] = pi.dwProcessId.ToString();
 
             uint wait = WaitForSingleObject(pi.hProcess, (uint)Math.Max(1, timeoutMs));
-            if (wait == WAIT_TIMEOUT) { result["timedOut"] = "true"; TerminateJobObject(job, 1); WaitForSingleObject(pi.hProcess, 5000); processWaitCompleted = true; }
+            if (wait == WAIT_TIMEOUT)
+            {
+                result["timedOut"] = "true";
+                if (!TerminateJobObject(job, 1)) throw new Exception("TerminateJobObject failed: " + Marshal.GetLastWin32Error());
+                uint terminatedWait = WaitForSingleObject(pi.hProcess, 5000);
+                if (terminatedWait != 0) throw new Exception("Timed-out process did not terminate with its Job Object.");
+                processWaitCompleted = true;
+            }
             else if (wait == WAIT_FAILED) throw new Exception("WaitForSingleObject failed: " + Marshal.GetLastWin32Error());
-            else processWaitCompleted = true;
+            else if (wait == 0) processWaitCompleted = true;
+            else throw new Exception("WaitForSingleObject returned an unexpected status.");
             uint code;
             if (!GetExitCodeProcess(pi.hProcess, out code)) throw new Exception("GetExitCodeProcess failed: " + Marshal.GetLastWin32Error());
             result["exitCode"] = code.ToString();
