@@ -91,7 +91,8 @@ describe("authenticated Telegram two-specialist acceptance", () => {
     });
     expect(response.status).toBe(202);
     const body = await response.json() as { taskId: string; specialistWorkflow: string; replyQueued: boolean };
-    expect(body).toMatchObject({ specialistWorkflow: "completed", replyQueued: true });
+    expect(body.specialistWorkflow, `specialist workflow failure: ${body.failureReason ?? "no failure reason returned"}`).toBe("completed");
+    expect(body.replyQueued).toBe(true);
     const taskHistory = await db.getSessionTaskHistory(ownerId, (await db.ensureSession(ownerId)).id);
     expect(taskHistory.tasks.find(task => task.id === body.taskId)?.lifecycleState).toBe("COMPLETED");
     const database = await db.getDb();
@@ -121,7 +122,8 @@ describe("authenticated Telegram two-specialist acceptance", () => {
     });
     expect(response.status).toBe(202);
     const body = await response.json() as { specialistWorkflow: string; replyQueued: boolean };
-    expect(body).toMatchObject({ specialistWorkflow: "blocked", replyQueued: true });
+    expect(body.specialistWorkflow, `expected fail-closed boundary; actual reason: ${body.failureReason ?? "no failure reason returned"}`).toBe("blocked");
+    expect(body.replyQueued).toBe(true);
     const session = await db.ensureSession(ownerId);
     const history = await db.getSessionTaskHistory(ownerId, session.id);
     const blockedTask = history.tasks.find(task => task.prompt.includes("blocked researcher check"));
