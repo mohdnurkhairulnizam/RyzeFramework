@@ -360,14 +360,24 @@ function Grant-RyzePath([string]$path, [string]$rights) {
     $aclArgs = @($resolved, '/grant', "*$sid`:$rights", '/Q', '/C')
   }
   $output = & icacls.exe @aclArgs 2>&1 | Out-String
-  return ($LASTEXITCODE -eq 0)
+  $partialFailure = $output -match '(?im)Failed processing\\s+[1-9]\\d*\\s+files?'
+  $explicitFailure = $output -match '(?im)(Access is denied|The system cannot find the path specified|No mapping between account names and security IDs)'
+  return ($LASTEXITCODE -eq 0 -and -not $partialFailure -and -not $explicitFailure)
 }
 
 try {
   # AppContainer tokens are default-deny: grant only the explicit roots.
   $grantedRead = 0; $grantedWrite = 0
-  foreach ($p in @($request.readOnlyPaths)) { if (Grant-RyzePath ([string]$p) 'RX') { $grantedRead++ } }
-  foreach ($p in @($request.writablePaths)) { if (Grant-RyzePath ([string]$p) 'M') { $grantedWrite++ } }
+  foreach ($p in @($request.readOnlyPaths)) {
+    if (-not (Test-Path -LiteralPath ([string]$p))) { throw 'A required read-only sandbox path is missing.' }
+    if (-not (Grant-RyzePath ([string]$p) 'RX')) { throw 'A required read-only sandbox ACL grant failed.' }
+    $grantedRead++
+  }
+  foreach ($p in @($request.writablePaths)) {
+    if (-not (Test-Path -LiteralPath ([string]$p))) { throw 'A required writable sandbox path is missing.' }
+    if (-not (Grant-RyzePath ([string]$p) 'M')) { throw 'A required writable sandbox ACL grant failed.' }
+    $grantedWrite++
+  }
   foreach ($f in @($request.stdoutFile, $request.stderrFile)) { Grant-RyzePath ([string]$f) 'M' | Out-Null }
 } catch {
   Fail ('Sandbox ACL grants failed: ' + $_.Exception.Message)
