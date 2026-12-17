@@ -96,7 +96,13 @@ function createIndependentValidationWorkspace(input: {
 function assertImplementerEvidence(result: Awaited<ReturnType<typeof runGovernedOpenCodeProcess>>, plan: SpecialistDelegationPlan, actualChanges: ReturnType<typeof inventoryWorkspaceChanges>, independentTest: Awaited<ReturnType<typeof executeIndependentTest>>) {
   const evidence = result.evidenceSummary;
   if (!result.workspaceRetained || !evidence || actualChanges.length === 0) throw new Error(`Implementer evidence must include an actual changed file from the retained governed workspace. Provider output: ${result.stdout.slice(0, 500)}`);
-  if (independentTest.status !== "passed" || independentTest.exitCode !== 0) throw new Error("Implementer independent test verification did not pass.");
+  if (independentTest.status !== "passed" || independentTest.exitCode !== 0) {
+    // Keep the bounded verifier output so failures can be diagnosed from evidence.
+    const rawDetail = (independentTest.stderr || independentTest.stdout || "No verifier output was captured.")
+      .replace(/(bearer|token|password|api[_-]?key)\\s*[:=]\\s*[^\\s]+/gi, "$1=[REDACTED]")
+      .slice(0, 600);
+    throw new Error("Implementer independent test verification " + independentTest.status + " (exit " + (independentTest.exitCode ?? "none") + "): " + rawDetail);
+  }
   for (const file of actualChanges) {
     if (!plan.allowedPaths.some(allowed => file.path === allowed || file.path.startsWith(`${allowed}/`))) throw new Error("Implementer changed-file evidence exceeded the delegated workspace paths.");
     if (file.change === "deleted") continue;
