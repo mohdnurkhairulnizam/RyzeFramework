@@ -1,0 +1,56 @@
+name: Windows Hyper-V container compatibility diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [WS2]
+
+jobs:
+  windows-hyperv-container-compatibility:
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Enable pnpm through Corepack
+        shell: pwsh
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.5 --activate
+      - name: Install dependencies
+        shell: pwsh
+        run: pnpm install --frozen-lockfile
+      - name: Run Hyper-V container compatibility spike
+        id: compatibility
+        shell: pwsh
+        env:
+          RYZE_HYPERV_NODE_IMAGE: node:20-windowsservercore-ltsc2022
+          RYZE_HYPERV_REPORT: ${{ runner.temp }}\ryze-windows-hyperv-compatibility.json
+        run: pnpm exec tsx scripts/sandbox/windows-hyperv-compat.ts
+      - name: Publish diagnostic summary
+        if: always()
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}\ryze-windows-hyperv-compatibility.json
+        run: |
+          if (Test-Path $env:REPORT) {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## Windows Hyper-V container compatibility"
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```json'
+            Get-Content $env:REPORT | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
+          } else {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'Hyper-V compatibility diagnostic did not produce a report.'
+          }
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-hyperv-container-compatibility
+          path: ${{ runner.temp }}\ryze-windows-hyperv-compatibility.json
+          if-no-files-found: warn
