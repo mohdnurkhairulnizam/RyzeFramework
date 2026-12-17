@@ -213,11 +213,22 @@ export function createResearchToolRegistry(run: ResearchRun, broker: ResearchEgr
       const deadline = Date.now() + 30_000;
       while (Date.now() < deadline) {
         if (fs.existsSync(responseFile)) {
-          const response = JSON.parse(fs.readFileSync(responseFile, "utf8")) as { status: string; httpStatus?: number; contentType?: string; bodyBase64?: string; truncated?: boolean; error?: string };
-          if (response.status !== "ok") return { ok: false, error: String(response.error ?? "denied").slice(0, 120) };
-          const body = Buffer.from(response.bodyBase64 ?? "", "base64");
-          const isText = /^(text\/|application\/(json|xml|xhtml\+xml|ld\+json|javascript|yaml))/.test(response.contentType ?? "text/plain") || !response.contentType;
-          return { ok: true, status: response.httpStatus ?? 0, contentType: response.contentType ?? "", text: isText ? body.subarray(0, 65536).toString("utf8") : "[binary content omitted]", truncated: Boolean(response.truncated) || body.length > 65536 };
+          const response = JSON.parse(fs.readFileSync(responseFile, "utf8")) as Record<string, unknown> & { digest?: string };
+          const { digest, ...payload } = response;
+          const expectedDigest = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+          if (payload.requestId !== requestId || typeof digest !== "string" || digest !== expectedDigest) {
+            return { ok: false, error: "egress-response-integrity-failed" };
+          }
+          if (payload.status !== "ok") return { ok: false, error: String(payload.error ?? "denied").slice(0, 120) };
+          if (typeof payload.bodyBase64 !== "string" || payload.bodyBase64.length > 3 * 1024 * 1024
+            || (payload.bodyBase64.length > 0 && !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(payload.bodyBase64))) {
+            return { ok: false, error: "egress-response-invalid-body" };
+          }
+          const body = Buffer.from(payload.bodyBase64, "base64");
+          if (body.length > 2 * 1024 * 1024) return { ok: false, error: "egress-response-invalid-body" };
+          const contentType = typeof payload.contentType === "string" ? payload.contentType.slice(0, 120) : "";
+          const isText = /^(text\/|application\/(json|xml|xhtml\+xml|ld\+json|javascript|yaml))/.test(contentType || "text/plain");
+          return { ok: true, status: typeof payload.httpStatus === "number" ? payload.httpStatus : 0, contentType, text: isText ? body.subarray(0, 65536).toString("utf8") : "[binary content omitted]", truncated: payload.truncated === true || body.length > 65536 };
         }
         await new Promise(resolve => setTimeout(resolve, 100));
       }
