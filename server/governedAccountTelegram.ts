@@ -64,7 +64,7 @@ export async function handleAccountTelegramCommand(input: { userId: number; owne
   if (command.action === "request") {
     const { requestAccountActionApproval } = await import("./accountActionApproval");
     const approval = await requestAccountActionApproval(input.userId, command.actionId);
-    return { reply: boundedReply(`Approval required for prepared action ${command.actionId}.\nApproval id: ${approval.approvalId}\nTo approve and execute: /account approve ${command.actionId} ${approval.approvalId}\nTo deny: /account deny ${command.actionId} ${approval.approvalId}\nReview with /account pending first. Approvals are single-use, bound to this action, and expire with the action.`), status: "ok" };
+    return { reply: boundedReply(`Approval required for prepared action ${command.actionId}.\nApproval id: ${approval.approvalId}\nApproval expires: ${approval.expiresAt.toISOString()}\nTo approve and execute: /account approve ${command.actionId} ${approval.approvalId}\nTo deny: /account deny ${command.actionId} ${approval.approvalId}\nReview with /account pending first. Approvals are single-use, bound to this action, and expire at the earlier of this time or the action expiry.`), status: "ok" };
   }
   if (command.action === "deny") {
     const { resolveAccountActionApproval } = await import("./accountActionApproval");

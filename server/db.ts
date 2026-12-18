@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, like, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, like, lte, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -49,7 +49,7 @@ import {
 import { ensureStage2SchemaCompatibility } from "./stage2SchemaCompatibility";
 import { assertImmutableApprovedFields, assertSkillStatusTransition, assertValidRollbackPointer, assertValidSkillRegistryRevision, redactSkillRegistryRevision, type SkillRegistryRevision, type SkillStatus } from "./skillRegistry";
 import { encryptProfileExport, decryptProfileExport, encryptStoredApiKey, maskApiKey, profileView, decryptProfileSecret, validateProfileInput } from "./freeLlmApiProfiles";
-import { approvalArgumentKeys } from "./approvalRequests";
+import { approvalArgumentKeys, approvalExpiresAt, isApprovalCurrent } from "./approvalRequests";
 import { continuationInputDigest, isContinuationExpired, validateContinuationText, type OwnerContinuationKind } from "./ownerContinuation";
 import { reconcileRyzePlannerContractsOnStartup } from "./ryzePlannerContractStore";
 
@@ -313,12 +313,22 @@ export async function createApprovalRequest(input: {
   input: unknown;
 }) {
   const db = await requireDb();
+  const now = new Date();
+  await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(
+    eq(ryzeApprovalRequests.userId, input.userId),
+    eq(ryzeApprovalRequests.sessionId, input.sessionId),
+    eq(ryzeApprovalRequests.toolName, input.toolName),
+    eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    eq(ryzeApprovalRequests.status, "pending"),
+    lte(ryzeApprovalRequests.expiresAt, now),
+  ));
   const [existing] = await db.select().from(ryzeApprovalRequests).where(and(
     eq(ryzeApprovalRequests.userId, input.userId),
     eq(ryzeApprovalRequests.sessionId, input.sessionId),
     eq(ryzeApprovalRequests.toolName, input.toolName),
     eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
     eq(ryzeApprovalRequests.status, "pending"),
+    gt(ryzeApprovalRequests.expiresAt, now),
   )).orderBy(desc(ryzeApprovalRequests.requestedAt)).limit(1);
   if (existing) return existing;
   const id = `approval_${nanoid(16)}`;
@@ -330,36 +340,48 @@ export async function createApprovalRequest(input: {
     risk: input.risk,
     inputDigest: input.inputDigest,
     argumentKeys: JSON.stringify(approvalArgumentKeys(input.input)),
+    expiresAt: approvalExpiresAt(now),
   }).returning();
   return row!;
 }
 
 export async function listPendingApprovalRequests(userId: number) {
   const db = await requireDb();
+  const now = new Date();
+  await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), lte(ryzeApprovalRequests.expiresAt, now)));
   const rows = await db.select().from(ryzeApprovalRequests)
-    .where(and(eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending")))
+    .where(and(eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), gt(ryzeApprovalRequests.expiresAt, now)))
     .orderBy(desc(ryzeApprovalRequests.requestedAt));
   return rows.map(row => ({ ...row, argumentKeys: JSON.parse(row.argumentKeys) as string[] }));
 }
 
 export async function resolveApprovalRequest(userId: number, id: string, status: "approved" | "denied", resolutionRef: string) {
   const db = await requireDb();
+  const now = new Date();
+  await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), lte(ryzeApprovalRequests.expiresAt, now)));
   const result = await db.update(ryzeApprovalRequests).set({ status, resolvedAt: new Date(), resolutionRef })
-    .where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending")));
+    .where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), gt(ryzeApprovalRequests.expiresAt, now)));
   return result.changes > 0;
 }
 
 export async function consumeApprovedApprovalRequest(input: { userId: number; sessionId: string; toolName: string; inputDigest: string }) {
   const db = await requireDb();
+  const now = new Date();
+  await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(
+    eq(ryzeApprovalRequests.userId, input.userId), eq(ryzeApprovalRequests.sessionId, input.sessionId),
+    eq(ryzeApprovalRequests.toolName, input.toolName), eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    eq(ryzeApprovalRequests.status, "approved"), lte(ryzeApprovalRequests.expiresAt, now),
+  ));
   const [row] = await db.select().from(ryzeApprovalRequests).where(and(
     eq(ryzeApprovalRequests.userId, input.userId),
     eq(ryzeApprovalRequests.sessionId, input.sessionId),
     eq(ryzeApprovalRequests.toolName, input.toolName),
     eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
     eq(ryzeApprovalRequests.status, "approved"),
+    gt(ryzeApprovalRequests.expiresAt, now),
   )).orderBy(desc(ryzeApprovalRequests.resolvedAt)).limit(1);
-  if (!row) return null;
-  const result = await db.update(ryzeApprovalRequests).set({ status: "consumed" }).where(and(eq(ryzeApprovalRequests.id, row.id), eq(ryzeApprovalRequests.status, "approved")));
+  if (!row || !isApprovalCurrent(row.expiresAt, now)) return null;
+  const result = await db.update(ryzeApprovalRequests).set({ status: "consumed" }).where(and(eq(ryzeApprovalRequests.id, row.id), eq(ryzeApprovalRequests.status, "approved"), gt(ryzeApprovalRequests.expiresAt, now)));
   return result.changes > 0 ? row : null;
 }
 

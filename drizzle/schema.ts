@@ -148,9 +148,11 @@ export const ryzeApprovalRequests = sqliteTable("ryze_approval_requests", {
   requestedAt: timestampMs("requestedAt"),
   resolvedAt: integer("resolvedAt", { mode: "timestamp_ms" }),
   resolutionRef: text("resolutionRef"),
+  expiresAt: integer("expiresAt", { mode: "timestamp_ms" }),
 }, (table) => [
   index("ryze_approval_requests_owner_status_idx").on(table.userId, table.status, table.requestedAt),
   index("ryze_approval_requests_match_idx").on(table.userId, table.sessionId, table.toolName, table.inputDigest, table.status),
+  index("ryze_approval_requests_expiry_idx").on(table.userId, table.status, table.expiresAt),
 ]);
 
 export const ryzeMemory = sqliteTable("ryze_memory", {

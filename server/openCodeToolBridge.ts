@@ -100,7 +100,7 @@ export function registerOpenCodeToolBridge(app: Express): void {
       }, "enabled");
       if (result.status === "confirmation_required") {
         const request = await createApprovalRequest({ userId: owner.id, sessionId: parsed.data.sessionId, toolName: parsed.data.toolName, risk: result.audit.risk ?? "L2_CONTROLLED_EXECUTION", inputDigest, input: parsed.data.input });
-        res.status(409).json({ ...result, approvalRequest: { id: request.id, status: request.status, toolName: request.toolName, risk: request.risk, sessionId: request.sessionId, argumentKeys: JSON.parse(request.argumentKeys) } });
+        res.status(409).json({ ...result, approvalRequest: { id: request.id, status: request.status, toolName: request.toolName, risk: request.risk, sessionId: request.sessionId, expiresAt: request.expiresAt?.toISOString() ?? null, argumentKeys: JSON.parse(request.argumentKeys) } });
         return;
       }
       res.status(result.status === "rejected" ? 403 : 200).json(result);
