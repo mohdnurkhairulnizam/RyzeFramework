@@ -1,7 +1,7 @@
 # Stage 3 Continuation and Acceptance Ledger
 
-Branch: `ryzegpt` · Repository: https://github.com/mohdnurkhairulnizam/RyzeFramework
-Owner: mohdnurkhairulnizam · Last updated: 2026-12-16
+Branch: `WS2` · Repository: https://github.com/mohdnurkhairulnizam/RyzeFramework
+Owner: mohdnurkhairulnizam · Last updated: 2026-12-18
 
 This is the single authoritative ledger for the Stage 3 takeover. Read this file and the latest
 source before continuing. Older handoff documents are historical evidence; they must not override
@@ -689,3 +689,12 @@ Implemented on `WS2` and pushed to `origin/WS2` as commit `6446394069a05abccd935
 - Focused planner, contract-store, and router integration tests passed **24/24**. They cover valid envelope serialization, owner/task/session/digest/ID mismatch rejection, extra-field rejection, contract-row-to-envelope equality, and task-evidence propagation. Full `pnpm test` passed **134 files / 788 tests**, with **6 files / 17 tests skipped**. `pnpm check` passed; `pnpm worker:test` passed **25/25**; `pnpm build:local` succeeded (658.21 kB browser chunk and 1.9 MB server bundle produced non-fatal size warnings); `git diff --check` passed.
 
 This is repository/sandbox evidence, not Windows packaging or owner-side acceptance. It establishes correlation for the single NerdAgent handoff, not persisted specialist assignments for future multi-agent fan-out, an OS/process execution identity, per-tool attribution, or approval-bridge task binding. Distinct multi-agent delegation/execution identities, bounded correction/recovery, OpenCode provider unification, live cancellation integration, stale-approval/replay integration, and intended-environment Windows evidence remain open. Direct-host execution remains uncontained. **Stage 3 and WS2 containment remain incomplete.**
+
+### Bounded durable owner-approval expiry slice — 2026-12-18
+
+Implemented and pushed to `origin/WS2` as `b2398733a184bd0c80352b69fbaf00a133d11255` (`Add bounded expiry to owner approvals`). Local `HEAD` and `origin/WS2` matched after push, with a clean worktree.
+
+- Added SQLite migration `0031_approval_request_expiry`: nullable `expiresAt`, backfill of existing rows to `requestedAt + 15 minutes`, and an expiry index. Generic OpenCode bridge, executable-skill, and account-action approvals now receive finite expiry; expired requests transition to `expired` and cannot be resolved or consumed. Single-use consumption retains conditional status/expiry guards. Account-action approval expiry is capped at the earlier of its own 15-minute TTL or the prepared action's expiry.
+- OpenCode approval responses and owner-private account-action request replies expose the expiry timestamp. Missing/null expiry fails closed; this improves staleness bounds but does **not** bind approvals to the durable planner task/contract identity across the router/approval bridge.
+- Evidence: focused approval/migration suite 5 files / 18 tests passed; a fresh in-memory database through the production migration runner applied all **32/32** journaled migrations and verified migration 0031, `expiresAt`, and the expiry index. Full Vitest passed **136 files / 794 tests**, with **6 files / 17 tests skipped**. `pnpm check`, `pnpm worker:test` (**25/25**), `pnpm build:local`, `pnpm exec drizzle-kit check`, and `git diff --check` passed. Build emitted only the existing non-fatal bundle-size warnings.
+- This remains repository/sandbox evidence. It does not close stale-identity/replay integration at the planner approval boundary, intended Windows owner acceptance, Hyper-V/OS containment, or WS2. Direct-host execution remains uncontained. **Stage 3 remains incomplete.**
