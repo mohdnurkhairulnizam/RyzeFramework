@@ -657,6 +657,8 @@ The initial Ryze planner/provider/verifier slice is now implemented as recorded 
 
 Implemented on WS2 in the current sandbox (implementation evidence only; not Windows owner acceptance):
 
+Commit `83e81a418d33182db51bdefcb7b2d5d9458d8f29` (`feat: add bounded Ryze planner and provider profiles`) was pushed to `origin/WS2`. The branch was synchronized with the remote after the push.
+
 - Added a provider-neutral bounded structured-chat interface with FreeLLMAPI and Ollama profiles. Ollama accepts only plain HTTP loopback URLs; provider errors and health statuses are sanitized, response bytes and text are bounded, and the profile reports privacy class, authorization state, capabilities, and health without returning credentials.
 - Added a strict bounded planning schema and a complex-request routing heuristic. Ryze sets owner, task, session, planner provider, fixed NerdAgent/OpenCode provider (`freellmapi`), permission, workspace/path policy, limits, and escalation policy itself; malformed output blocks before OpenCode session creation/dispatch. A digest is included in the dispatch prompt and final task evidence.
 - Complex chat dispatch now carries the complete bounded contract to NerdAgent/OpenCode (over 5,000 characters is retained, up to a fail-closed 32,000-character ceiling). Owner request and attachment content are bounded, JSON-encoded untrusted data. Simple requests retain the existing path.
