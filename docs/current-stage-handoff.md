@@ -57,3 +57,12 @@ The expanded OpenCode plan is recorded there with L0_READ through L6_SELF_EVOLUT
 The owner-approved target is documented in [`ryze-two-layer-ai-architecture.md`](./ryze-two-layer-ai-architecture.md). Ryze is the high-layer AI planner/supervisor and final result layer. NerdAgent is the first governed sub-agent through OpenCode. FreeLLMAPI is a peer model-provider service that can later be replaced or supplemented by Ollama or another owner-approved provider.
 
 The required future flow is Ryze planning model → validated task contract → NerdAgent/OpenCode execution → structured evidence → Ryze verification and final furnishing. The continuation prompt for the next Manus AI is [`NEXT-MANUS-CONTINUATION-PROMPT.md`](./NEXT-MANUS-CONTINUATION-PROMPT.md).
+
+
+## Cross-cutting Ryze planner lifecycle update — 18 December 2026
+
+The durable planner-contract slice is implemented and pushed on `WS2` at `6ab69e3dd2e19bb56f3fa9ee12d47f1a31081911`. SQLite migration 0030 and a first-class lifecycle store now bind the contract snapshot/digest to the owner, task, session, and provider IDs; persist before OpenCode dispatch; reject duplicate owner/task dispatch; apply guarded terminal transitions; and interrupt uncertain `PREPARED`/`DISPATCHED` work at startup without replay. Evidence acceptance now requires explicit terminal-success status plus matching tool name/call identity. The planner/verifier reuse one provider instance, and unverified complex responses no longer claim success or an undispatched continuation.
+
+Repository evidence: focused tests 46/46; full `pnpm test` 134 files passed / 6 skipped, 787 tests passed / 17 skipped; `pnpm check` passed; `pnpm worker:test` 25/25; runtime migration parsing recognized all 31 migrations and the actual application runner created the new table on a fresh in-memory database; `pnpm exec drizzle-kit check` passed; `pnpm build:local` succeeded with non-fatal bundle-size warnings; `git diff --check` passed. Details and boundaries are in the [Stage 3 continuation ledger](./stage-3-continuation-ledger.md).
+
+This is sandbox/repository evidence, not a Windows package install, owner acceptance, or Hyper-V boundary result. Stage 3 and WS2 remain incomplete. Next work: unify the OpenCode provider profile, add bounded correction/recovery, integrate cancellation and stale-approval/replay guards across active router flows, bind explicit multi-agent delegation identities, package for Windows, and obtain intended-environment owner evidence.
