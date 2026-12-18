@@ -234,7 +234,25 @@ BLOCKED — browser setup required
 
 `Bridge retrieval PASS` alone is not interactive-browser acceptance. Desktop mouse/keyboard control and screen capture are not implemented and should remain reported as unavailable.
 
-## 8. Evidence collection and reporting
+## 8. Group listening timer validation
+
+This feature is scoped separately for each Telegram group. An inactive group still requires an `@Ryze` mention. The first owner-authorized mention starts a pending activation and Ryze asks:
+
+```text
+Choose how long I should listen in this group: 5min, 15min, 30min, or custom (for example 45min or 60min). Reply with one duration.
+```
+
+Reply in that same group with an exact duration such as `5min`, `15min`, `30min`, `45min`, or `60min`. The supported maximum is 24 hours (`1440min`). Once accepted, ordinary group messages are processed without another mention until the selected time expires. Private-only commands, file handling, recovery codes, and other private capabilities remain blocked in the group.
+
+To validate the lifecycle, send one addressed message such as `@Ryze please listen to this group`, reply `5min`, then send a normal unmentioned message and confirm that Ryze responds. After expiry, Ryze must send exactly:
+
+```text
+Ryze listening timer has ended. Mention @Ryze again if you want to continue.
+```
+
+After the notice, send another unmentioned message and confirm it is ignored. Mention `@Ryze` again to create a new pending activation. Invalid choices such as `custom`, `5`, `0min`, `-5min`, or `99999min` must receive the duration prompt again and must not activate listening. A restart during an active window must preserve the persisted window; the five-second wake loop reconciles expiry and queues the notice once.
+
+## 9. Evidence collection and reporting
 
 For a WS2 owner acceptance record, attach the package SHA-256, installed revision marker, Hyper-V probe report, W5 Vitest output, dashboard activity excerpt, and Telegram acknowledgements. Do not attach `.env`, databases, credentials, browser profiles, or private personal files.
 

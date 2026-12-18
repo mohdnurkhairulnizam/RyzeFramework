@@ -75,6 +75,7 @@ export async function getDb() {
     ensureResearchRunSchema(_sqlite);
     ensureExecutableSkillsSchema(_sqlite);
     ensureGovernedBrowserSchema(_sqlite);
+    ensureGroupListeningSchema(_sqlite);
   }
   return _db;
 }
@@ -83,6 +84,31 @@ export async function getSqliteDatabase() {
   await getDb();
   if (!_sqlite) throw new Error("Ryze SQLite database is not initialized.");
   return _sqlite;
+}
+
+export function getSqlite() {
+  if (!_sqlite) throw new Error("Ryze SQLite database is not initialized.");
+  return _sqlite;
+}
+
+export function ensureGroupListeningSchema(sqlite: Database.Database) {
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS ryze_group_listening_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    chatId TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending','active','expired')),
+    requestedBy TEXT NOT NULL,
+    workerId TEXT NOT NULL,
+    senderId TEXT NOT NULL,
+    messageId TEXT NOT NULL,
+    durationMinutes INTEGER,
+    activeUntil INTEGER,
+    notifiedAt INTEGER,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    UNIQUE(userId, chatId)
+  );
+  CREATE INDEX IF NOT EXISTS ryze_group_listening_expiry_idx ON ryze_group_listening_sessions(status, activeUntil, notifiedAt);`);
 }
 
 export function ensureExternalConsultationSchema(sqlite: Database.Database) {

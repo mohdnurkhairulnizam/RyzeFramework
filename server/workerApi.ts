@@ -62,6 +62,7 @@ import { requestParentSpecialistCancellation } from "./specialistAssignments";
 import { createSQLiteConsultationStore } from "./governedExternalConsultationStore";
 import { handleConsultationTelegramCommand, isConsultationTelegramCommand } from "./governedExternalConsultationTelegram";
 import { requestConsultationCancellation, startGovernedExternalConsultation } from "./governedExternalConsultationRuntime";
+import { activateGroupListening, beginGroupListening, getGroupListeningState, GROUP_LISTENING_PROMPT, parseGroupListeningDuration } from "./groupListening";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ANALYSIS_BYTES = 64 * 1024;
@@ -757,6 +758,8 @@ export function registerWorkerRoutes(app: Express) {
     const userId = await ownerId();
     const isPrivate = input.data.isPrivate ?? input.data.chatId === input.data.senderId;
     const isGroup = input.data.isGroup ?? !isPrivate;
+    const groupListeningState = isGroup && input.data.source !== "timer" ? getGroupListeningState(userId, input.data.chatId) : null;
+    let activeGroupListeningParticipant = false;
     if (isPrivate && input.data.chatId !== input.data.senderId) {
       await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Telegram message ignored because private-chat identity binding failed.", status: "ignored-private-binding" });
       return void res.status(202).json({ accepted: false, ignored: true });
@@ -766,8 +769,12 @@ export function registerWorkerRoutes(app: Express) {
       return void res.status(202).json({ accepted: false, ignored: true });
     }
     if (isGroup && input.data.source !== "timer" && input.data.isAddressed !== true) {
-      await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Telegram group message ignored because mention or reply-to-Ryze addressing was not detected.", status: "ignored-not-addressed" });
-      return void res.status(202).json({ accepted: false, ignored: true });
+      activeGroupListeningParticipant = groupListeningState?.status === "active" && (groupListeningState.activeUntil ?? 0) > Date.now();
+      const pendingRequester = groupListeningState?.status === "pending" && groupListeningState.requestedBy === input.data.senderId;
+      if (!activeGroupListeningParticipant && !pendingRequester) {
+        await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Telegram group message ignored because mention or reply-to-Ryze addressing was not detected.", status: "ignored-not-addressed" });
+        return void res.status(202).json({ accepted: false, ignored: true });
+      }
     }
     let authorization = await getTelegramSenderAuthorization(userId, input.data.senderId, input.data.senderUsername);
     const temporarilyAuthorized = !isGroup && authorization ? false : (!isGroup ? await authorizeTelegramSender(userId, input.data.senderId, input.data.text) : false);
@@ -792,9 +799,36 @@ export function registerWorkerRoutes(app: Express) {
         : "Ryze: This message matched a recovery code and was not sent to the assistant.", undefined, "recovery-code-not-forwarded");
       return void res.status(202).json({ accepted: true, replyQueued: queued, recoveryCode: "not-forwarded" });
     }
+    if (!authorization && activeGroupListeningParticipant) {
+      // Ordinary group conversation is allowed during the owner-started window.
+      // It is deliberately represented as an owner-scoped group session; private
+      // capabilities remain blocked by the existing group-only guards below.
+      authorization = { kind: "owner", telegramUserId: input.data.senderId, displayName: "", permission: "owner" };
+    }
     if (!authorization) {
       await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Message ignored because sender is not authorized.", status: "ignored-unauthorized" });
       return void res.status(202).json({ accepted: false, ignored: true, replySent: false });
+    }
+    if (activeGroupListeningParticipant && /^\//.test(input.data.text.trim())) {
+      const queued = await queueTextReply(userId, { ...input.data, isGroup }, "Ryze: Active group listening accepts normal conversation only. Mention @Ryze to request a new group action.", undefined, "group-listening-command-denied");
+      return void res.status(202).json({ accepted: true, replyQueued: queued, denied: "group-listening-command" });
+    }
+    if (isGroup && input.data.source !== "timer") {
+      const current = getGroupListeningState(userId, input.data.chatId);
+      if (current?.status === "pending" && current.requestedBy === input.data.senderId && input.data.isAddressed !== true) {
+        const minutes = parseGroupListeningDuration(input.data.text);
+        if (minutes === null) {
+          const queued = await queueTextReply(userId, { ...input.data, isGroup }, `Ryze: ${GROUP_LISTENING_PROMPT}`, undefined, "group-listening-duration-invalid");
+          return void res.status(202).json({ accepted: true, replyQueued: queued, listening: "pending" });
+        }
+        activateGroupListening(userId, input.data.chatId, minutes);
+        const queued = await queueTextReply(userId, { ...input.data, isGroup }, `Ryze: I will listen and respond to this group for ${minutes} minute${minutes === 1 ? "" : "s"}.`, undefined, "group-listening-activated");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, listening: "active", durationMinutes: minutes });
+      }
+      if (authorization.kind === "owner" && input.data.isAddressed === true && (!current || current.status === "expired")) {
+        beginGroupListening(userId, input.data.chatId, input.data.senderId, input.data.workerId, input.data.senderId, input.data.messageId);
+        await queueTextReply(userId, { ...input.data, isGroup }, `Ryze: ${GROUP_LISTENING_PROMPT}`, undefined, "group-listening-prompt");
+      }
     }
     const replyInput = { ...input.data, isGroup, displayName: authorization.kind === "subadmin" ? authorization.displayName : undefined };
     if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && isConsultationTelegramCommand(input.data.text)) {
@@ -1086,7 +1120,7 @@ export function registerWorkerRoutes(app: Express) {
       const queued = await queueTextReply(userId, replyInput, "Ryze: file features are not enabled for your role.", undefined, "role-denied-file");
       return void res.status(202).json({ accepted: true, replyQueued: queued, fileAnalyzed: false, denied: "role" });
     }
-    const teaching = authorization.kind === "owner" ? await handleConversationalTeaching(userId, session.id, input.data.text) : { handled: false as const };
+    const teaching = authorization.kind === "owner" && !activeGroupListeningParticipant ? await handleConversationalTeaching(userId, session.id, input.data.text) : { handled: false as const };
     if (teaching.handled) {
       const teachingTask = await createTask(userId, session.id, input.data.text, "owner_correction");
       await updateTask(userId, teachingTask.id, {

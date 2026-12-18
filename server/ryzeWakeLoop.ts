@@ -1,10 +1,12 @@
 import { and, eq, lte, ne } from "drizzle-orm";
-import { addTaskLog, getDb, updateTask } from "./db";
+import { addTaskLog, addTelegramLog, getDb, getWorkerForUser, queueWorkerCommand, updateTask } from "./db";
 import { executeApprovedImageProposal } from "./selfModification";
 import { ryzeSelfModificationProposals, ryzeTasks, users } from "../drizzle/schema";
 import { recoverGovernedOpenCodeStartup } from "./governedOpenCodeRecovery";
 import { reconcileGovernedDispatchJobs } from "./governedTaskDispatcher";
 import { reconcileSpecialistAssignments } from "./specialistAssignments";
+import { claimExpiredGroupListening, GROUP_LISTENING_EXPIRY_NOTICE, listeningReplyKey, releaseExpiredGroupListeningClaim } from "./groupListening";
+import crypto from "node:crypto";
 
 export const RYZE_WAKE_INTERVAL_MS = 5_000;
 export const RYZE_IMAGE_TASK_TIMEOUT_MS = 2 * 60 * 1_000;
@@ -70,6 +72,23 @@ export async function runApprovedWorkWake(now = new Date()): Promise<WakeResult>
       .where(and(eq(ryzeSelfModificationProposals.status, "owner_approved"), eq(ryzeSelfModificationProposals.capabilityKey, "ryze_image_generation")));
     let executed = 0;
     let errors = recoveryErrors;
+    for (const listening of claimExpiredGroupListening(checkedAt.epochMs)) {
+      try {
+        const worker = await getWorkerForUser(listening.userId, listening.workerId);
+        if (!worker || worker.status !== "online" || worker.automationPaused) { releaseExpiredGroupListeningClaim(listening); continue; }
+        const replyKey = listeningReplyKey(listening);
+        const contentHash = crypto.createHash("sha256").update(GROUP_LISTENING_EXPIRY_NOTICE).digest("hex");
+        await queueWorkerCommand(listening.userId, listening.workerId, "send_message", {
+          chatId: listening.chatId, text: GROUP_LISTENING_EXPIRY_NOTICE,
+          sourceMessageId: listening.messageId, replyKey, contentHash,
+        });
+        await addTelegramLog(listening.userId, { direction: "system", telegramUserId: listening.senderId, chatId: listening.chatId, messagePreview: GROUP_LISTENING_EXPIRY_NOTICE, status: `group-listening-expired:${replyKey}` });
+        executed += 1;
+      } catch {
+        releaseExpiredGroupListeningClaim(listening);
+        errors += 1;
+      }
+    }
     for (const row of rows) {
       if (!row.approvalId) { errors += 1; continue; }
       try {
