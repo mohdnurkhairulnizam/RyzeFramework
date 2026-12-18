@@ -66,3 +66,12 @@ The durable planner-contract slice is implemented and pushed on `WS2` at `6ab69e
 Repository evidence: focused tests 46/46; full `pnpm test` 134 files passed / 6 skipped, 787 tests passed / 17 skipped; `pnpm check` passed; `pnpm worker:test` 25/25; runtime migration parsing recognized all 31 migrations and the actual application runner created the new table on a fresh in-memory database; `pnpm exec drizzle-kit check` passed; `pnpm build:local` succeeded with non-fatal bundle-size warnings; `git diff --check` passed. Details and boundaries are in the [Stage 3 continuation ledger](./stage-3-continuation-ledger.md).
 
 This is sandbox/repository evidence, not a Windows package install, owner acceptance, or Hyper-V boundary result. Stage 3 and WS2 remain incomplete. Next work: unify the OpenCode provider profile, add bounded correction/recovery, integrate cancellation and stale-approval/replay guards across active router flows, bind explicit multi-agent delegation identities, package for Windows, and obtain intended-environment owner evidence.
+
+
+## Single-NerdAgent delegation identity update — 18 December 2026
+
+The single-executor handoff identity slice is implemented and pushed on `WS2` at `6446394069a05abccd935f25ca666fbab12892e5`. The router derives `agentId`, a `delegationId` aliased to the durable contract UUID, and owner/task/session/digest from the persisted contract record. The builder verifies the exact envelope and contract digest before OpenCode session acquisition; the same correlation-only identity is included with the validated prompt and final task evidence, without adding permissions or authority.
+
+Validation: focused planner/store/router suites 24/24; full `pnpm test` 134 files and 788 tests passed, with 6 files/17 tests skipped; `pnpm check`; `pnpm worker:test` 25/25; `pnpm build:local` succeeded with non-fatal bundle-size warnings; `git diff --check` passed. The [Stage 3 continuation ledger](./stage-3-continuation-ledger.md) has exact evidence and limits.
+
+This is a single NerdAgent correlation envelope, not multi-agent assignment or process identity, per-tool attribution, approval-request task binding, or Windows owner acceptance. Next: provider unification, bounded recovery, active cancellation and stale-approval/replay integration, distinct persisted identities for future multi-agent fan-out, package/intended-environment testing, and owner-side evidence. **Stage 3 remains incomplete; direct-host execution remains uncontained and WS2 containment gates remain open.**
