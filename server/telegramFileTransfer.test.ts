@@ -348,6 +348,10 @@ describe("Telegram file transfer boundary", () => {
     const groupSession = await db.ensureTelegramGroupSession(ownerId, groupId);
     expect(groupTask!.sessionId).toBe(groupSession.id);
     expect(groupTask!.sessionId).not.toBe(privateSession.id);
+    const durationReply = await sendGroup("5min", "9312");
+    expect(await durationReply.json()).toMatchObject({ accepted: true, listening: "active", durationMinutes: 5 });
+    const ordinaryGroupMessage = await sendGroup("hello everyone", "9313");
+    expect(await ordinaryGroupMessage.json()).toMatchObject({ accepted: true, replyQueued: true });
     const groupReplies = (await db.listWorkerCommands(ownerId, "primary", 0))
       .filter(command => command.command === "send_message")
       .map(command => JSON.parse(command.payload ?? "{}") as { chatId?: string });

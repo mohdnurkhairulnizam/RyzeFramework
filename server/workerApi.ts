@@ -760,6 +760,7 @@ export function registerWorkerRoutes(app: Express) {
     const isGroup = input.data.isGroup ?? !isPrivate;
     const groupListeningState = isGroup && input.data.source !== "timer" ? getGroupListeningState(userId, input.data.chatId) : null;
     let activeGroupListeningParticipant = false;
+    const pendingDurationReply = groupListeningState?.status === "pending" && parseGroupListeningDuration(input.data.text) !== null;
     if (isPrivate && input.data.chatId !== input.data.senderId) {
       await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Telegram message ignored because private-chat identity binding failed.", status: "ignored-private-binding" });
       return void res.status(202).json({ accepted: false, ignored: true });
@@ -771,7 +772,7 @@ export function registerWorkerRoutes(app: Express) {
     if (isGroup && input.data.source !== "timer" && input.data.isAddressed !== true) {
       activeGroupListeningParticipant = groupListeningState?.status === "active" && (groupListeningState.activeUntil ?? 0) > Date.now();
       const pendingRequester = groupListeningState?.status === "pending" && groupListeningState.requestedBy === input.data.senderId;
-      if (!activeGroupListeningParticipant && !pendingRequester) {
+      if (!activeGroupListeningParticipant && !pendingRequester && !pendingDurationReply) {
         await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Telegram group message ignored because mention or reply-to-Ryze addressing was not detected.", status: "ignored-not-addressed" });
         return void res.status(202).json({ accepted: false, ignored: true });
       }
@@ -799,7 +800,7 @@ export function registerWorkerRoutes(app: Express) {
         : "Ryze: This message matched a recovery code and was not sent to the assistant.", undefined, "recovery-code-not-forwarded");
       return void res.status(202).json({ accepted: true, replyQueued: queued, recoveryCode: "not-forwarded" });
     }
-    if (!authorization && activeGroupListeningParticipant) {
+    if (!authorization && (activeGroupListeningParticipant || pendingDurationReply)) {
       // Ordinary group conversation is allowed during the owner-started window.
       // It is deliberately represented as an owner-scoped group session; private
       // capabilities remain blocked by the existing group-only guards below.
@@ -815,7 +816,8 @@ export function registerWorkerRoutes(app: Express) {
     }
     if (isGroup && input.data.source !== "timer") {
       const current = getGroupListeningState(userId, input.data.chatId);
-      if (current?.status === "pending" && current.requestedBy === input.data.senderId && !input.data.fileId && !/\/timer\b/i.test(input.data.text)) {
+      if (current?.status === "pending" && !input.data.fileId && !/\/timer\b/i.test(input.data.text)
+        && (current.requestedBy === input.data.senderId || parseGroupListeningDuration(input.data.text) !== null)) {
         const minutes = parseGroupListeningDuration(input.data.text);
         if (minutes === null) {
           const queued = await queueTextReply(userId, { ...input.data, isGroup }, `Ryze: ${GROUP_LISTENING_PROMPT}`, undefined, "group-listening-duration-invalid");
