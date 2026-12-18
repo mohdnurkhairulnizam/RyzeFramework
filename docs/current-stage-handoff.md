@@ -38,3 +38,10 @@ This bounded Windows/Telegram smoke test is **PASS — owner-confirmed**. It clo
 - Desktop input injection and pixel capture remain unavailable by design (elevation-safe automation requires a signed UIAccess application installed in a protected path; UIPI blocks cross-integrity input). The capability inventory now separates `desktop.window_metadata_inspection` from `browser.desktop_os_automation`.
 - Tests: doctor/desktop suite 12/12; browser tools registry 12/12; generator parity tests pass. Full suite and Windows runtime acceptance (owner device) remain as before. Stage 3 remains **INCOMPLETE**.
 - Hosted Windows CI run 50079788096 (commit 13b377d) green; local 744/17. Owner update package: `RyzeFramework-Windows-x64-UpdatePackage-78dec99.zip`. Live-test guide: `docs/LIVE-TEST-GUIDE-WS2-HyperV-2026-12-17.md`.
+
+
+## Latest owner acceptance — Telegram group listening — 18 December 2026
+
+The owner confirmed the live Windows flow: `@Ryze_Victus hello` → duration prompt → plain `5min` reply → ordinary unmentioned group messages receive replies. The root cause of the preceding failures was an unconditional `if not is_addressed: return` in the Telegram worker, which prevented pending duration replies and active-window messages from reaching the server. The worker now forwards group text; the server applies the durable listening gate.
+
+Validated package: `RyzeFramework-Windows-x64-UpdatePackage-ba2a9c9.zip`; revision `ba2a9c9e8352c318c964356fcaf55822971eded8`; SHA-256 `2ab93f2019d90f7a8a9f4bf51492307ead673ae0b4197fc5ddbb86cfecc37243`. Python worker 11/11, focused server 23/23, TypeScript and package audit PASS. Preserve the status distinction: Telegram group listening is owner-confirmed, but WS2 executable-skill containment and overall Stage 3 are still incomplete.

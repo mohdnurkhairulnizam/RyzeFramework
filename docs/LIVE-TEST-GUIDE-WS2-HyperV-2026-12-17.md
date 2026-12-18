@@ -301,3 +301,16 @@ After the test, remove the temporary copy using the cleanup command printed by t
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\windows\Prepare-Ryze-BenignSkillTest.ps1' -Clean
 ```
+
+
+## 10. Owner-confirmed group-listening result — 18 December 2026
+
+The owner confirmed this exact live sequence on Windows:
+
+```text
+@Ryze_Victus hello
+5min
+hello
+```
+
+The addressed message produced the duration prompt, the plain unmentioned `5min` reply activated the timer, and the ordinary unmentioned group message was handled during the active window. The final fix was in the Telegram worker: it previously discarded all unmentioned group messages before delivery to the server. Package `RyzeFramework-Windows-x64-UpdatePackage-ba2a9c9.zip` contains the fix; SHA-256 is `2ab93f2019d90f7a8a9f4bf51492307ead673ae0b4197fc5ddbb86cfecc37243`; revision is `ba2a9c9e8352c318c964356fcaf55822971eded8`. This owner-confirmed result closes the requested Telegram group-listening behavior only; it does not close the Hyper-V/executable-skill gates or Stage 3.

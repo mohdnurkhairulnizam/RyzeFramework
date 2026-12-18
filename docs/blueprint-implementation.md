@@ -395,3 +395,12 @@ The provider-neutral run-bundle contract is now implemented by a dedicated Hyper
 - Added governed read-only desktop window metadata inspection (`server/governedDesktopInspection.ts`): Windows-only, disabled unless `RYZE_DESKTOP_INSPECTION_ENABLED=1`, one fixed bounded PowerShell query (4 s timeout, 64 KB output, 40 entries, sanitized titles). Registered as `ryze_desktop_list_windows` (L0_READ) in the live registry and the Windows OpenCode plugin/permission list.
 - Desktop input injection and pixel capture remain unavailable by design (elevation-safe automation requires a signed UIAccess application installed in a protected path; UIPI blocks cross-integrity input). The capability inventory now separates `desktop.window_metadata_inspection` from `browser.desktop_os_automation`.
 - Tests: doctor/desktop suite 12/12; browser tools registry 12/12; generator parity tests pass. Full suite and Windows runtime acceptance (owner device) remain as before. Stage 3 remains **INCOMPLETE**.
+
+
+## Current implementation addendum — Telegram group listening verified 18 December 2026
+
+The Telegram bridge now implements a durable, group-scoped listening window. An authorized owner or sub-admin mention starts a pending activation; Ryze asks for `5min`, `15min`, `30min`, or an explicit custom duration such as `45min` or `60min`. A valid duration reply may be unmentioned. During the active window, ordinary group messages are forwarded by the Telegram worker and routed by the server without requiring another mention. Expiry is reconciled by the five-second wake loop and produces one idempotent notice; a new mention is required for another window.
+
+The worker/server boundary is intentional: `worker/ryze_telegram_worker.py` forwards group text events, `server/workerApi.ts` enforces inactive/pending/active state, `server/groupListening.ts` owns durable SQLite state and strict duration parsing, and `server/ryzeWakeLoop.ts` handles expiry claims and retry-safe notification. Owner live evidence is recorded in `docs/project-memory.md` and `docs/stage-3-continuation-ledger.md`.
+
+This is a verified Telegram interaction capability, not general autonomous execution. It does not change the blueprint disposition: Stage 3 remains incomplete, WS2 executable-skill Windows containment remains open, and Stage 4 remains design-only.

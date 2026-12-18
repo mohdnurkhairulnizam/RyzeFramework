@@ -625,3 +625,18 @@ The owner completed the benign local `bounded-math` lifecycle on the Windows ins
 The owner then ran `/skills executable run bounded-math --input '{"value":7}'`. Ryze reported completion for revision `skill_revision_QqcACtysLEq7KWH_`, journal `skill_event_0XQm2BVAJ80xyZpd`, evidence `a839517b99c735e78e489d0f2f49bf4eb5417628530811d22171262b19a0ed29`, and schema-validated output `{"sum":14}`. This is **owner-confirmed PASS for the bounded executable-skill lifecycle and output contract**.
 
 This evidence does not by itself close the dedicated Hyper-V WS2 security gate. If the active provider was `authorized-unsafe`/`unsafe-host`, it remains owner-authorized uncontained execution rather than verified isolation; the owner’s capability/provider report and the Hyper-V worker probe determine the security disposition. WS2 security acceptance and Stage 3 remain open unless the dedicated Hyper-V evidence is separately captured.
+
+
+## 7. Owner-confirmed Telegram group listening — 2026-12-18
+
+| Evidence | Result |
+|---|---|
+| Addressed group mention starts activation prompt | PASS — owner-confirmed on Windows |
+| Plain unmentioned duration reply (`5min`) activates the pending session | PASS — owner-confirmed after worker forwarding fix |
+| Ordinary unmentioned group message during active window receives a response | PASS — owner-confirmed |
+| Worker/server boundary | PASS — worker forwards group text; server remains the durable inactive/pending/active gate |
+| Expiry and reactivation design | Implemented and locally tested; owner expiry notice evidence remains a separate timing observation |
+| Package | `RyzeFramework-Windows-x64-UpdatePackage-ba2a9c9.zip`, SHA-256 `2ab93f2019d90f7a8a9f4bf51492307ead673ae0b4197fc5ddbb86cfecc37243` |
+| Revision | `ba2a9c9e8352c318c964356fcaf55822971eded8` |
+
+Focused evidence for this change is Python worker tests 11/11, server group/timer tests 23/23, TypeScript check PASS, and package audit PASS. This closes the requested Telegram group-listening behavior for the tested owner installation. It does not close the independent Windows executable-skill/Hyper-V containment gates, so WS2 and Stage 3 remain incomplete.

@@ -72,3 +72,12 @@ This does not enable a Windows executable-skill provider. Hyper-V/VM identity, r
 - Added governed read-only desktop window metadata inspection (`server/governedDesktopInspection.ts`): Windows-only, disabled unless `RYZE_DESKTOP_INSPECTION_ENABLED=1`, one fixed bounded PowerShell query (4 s timeout, 64 KB output, 40 entries, sanitized titles). Registered as `ryze_desktop_list_windows` (L0_READ) in the live registry and the Windows OpenCode plugin/permission list.
 - Desktop input injection and pixel capture remain unavailable by design (elevation-safe automation requires a signed UIAccess application installed in a protected path; UIPI blocks cross-integrity input). The capability inventory now separates `desktop.window_metadata_inspection` from `browser.desktop_os_automation`.
 - Tests: doctor/desktop suite 12/12; browser tools registry 12/12; generator parity tests pass. Full suite and Windows runtime acceptance (owner device) remain as before. Stage 3 remains **INCOMPLETE**.
+
+
+## Owner-confirmed Telegram group listening — 18 December 2026
+
+The owner confirmed the complete group-listening lifecycle on Windows using the WS2 update package lineage ending in commit `ba2a9c9e8352c318c964356fcaf55822971eded8`. The verified sequence was: an addressed `@Ryze_Victus hello` started the group-specific activation prompt; a plain, unmentioned `5min` reply selected the duration; subsequent ordinary unmentioned group messages were handled during the active window; and the worker/server routing no longer required a second mention.
+
+The final defect was in `worker/ryze_telegram_worker.py`: it discarded every unmentioned group message before sending it to the authenticated server API. The worker now forwards group text events, while `server/workerApi.ts` remains the authority that ignores inactive groups, accepts pending duration choices, and processes active listening windows. This preserves the security boundary while enabling the requested behavior.
+
+Owner-tested package: `RyzeFramework-Windows-x64-UpdatePackage-ba2a9c9.zip`; SHA-256 `2ab93f2019d90f7a8a9f4bf51492307ead673ae0b4197fc5ddbb86cfecc37243`; 714 files; package audit PASS. Repository evidence: Python worker tests 11/11, focused server group/timer tests 23/23, TypeScript check PASS. This is owner-confirmed Telegram functionality evidence; it does not close WS2 executable-skill containment, Hyper-V/VM, or the overall Stage 3 gates.
