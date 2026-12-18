@@ -60,7 +60,8 @@ New-Item -ItemType Directory -Path $TestFolder -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $FixturePath 'skill.json') -Destination $TestFolder
 Copy-Item -LiteralPath (Join-Path $FixturePath 'index.mjs') -Destination $TestFolder
 Copy-Item -LiteralPath (Join-Path $FixturePath 'test.mjs') -Destination $TestFolder
-Set-Content -LiteralPath (Join-Path $TestFolder 'input.json') -Value '{"value":7}' -Encoding UTF8
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText((Join-Path $TestFolder 'input.json'), '{"value":7}', $utf8NoBom)
 
 Pass 'Verified the local bounded-math fixture (no remote source and no dependencies).'
 Pass "Prepared isolated owner-local copy: $TestFolder"
