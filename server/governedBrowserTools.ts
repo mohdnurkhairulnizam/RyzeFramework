@@ -88,10 +88,10 @@ export function parseGovernedBrowserTelegramCommand(text: string): GovernedBrows
   const close=/^\/browser(?:@\w+)?\s+close\s+([A-Za-z0-9_-]{8,100})$/i.exec(normalized);if(close)return {action:"close",sessionId:close[1]};return null;
 }
 export type BrowserTelegramReply = { reply:string; status:"handled" | "rejected"; command?:GovernedBrowserTelegramCommand };
-export async function handleGovernedBrowserTelegramCommand(input: {userId:number;ownerScope:string;text:string;isPrivate?:boolean;chatId?:string;senderId?:string;store?:SQLiteBrowserSessionStore;onCancel?:(sessionId:string)=>Promise<unknown>|unknown}): Promise<BrowserTelegramReply> {
+export async function handleGovernedBrowserTelegramCommand(input: {userId:number;ownerScope:string;text:string;isPrivate?:boolean;ownerGroupAuthorized?:boolean;chatId?:string;senderId?:string;store?:SQLiteBrowserSessionStore;onCancel?:(sessionId:string)=>Promise<unknown>|unknown}): Promise<BrowserTelegramReply> {
   if(!Number.isSafeInteger(input.userId)||input.userId<1||input.ownerScope!==`owner:${input.userId}`)throw new Error("Browser Telegram commands require the authenticated owner scope.");
   const reject=(message:string):BrowserTelegramReply=>({reply:`Browser command rejected: ${message}`.slice(0,3500),status:"rejected"});
-  if(input.isPrivate===false||input.chatId&&input.chatId!==String(input.userId)||input.senderId&&input.senderId!==String(input.userId))return reject("owner-private Telegram chat only.");
+  if(!input.ownerGroupAuthorized&&(input.isPrivate===false||input.chatId&&input.chatId!==String(input.userId)||input.senderId&&input.senderId!==String(input.userId)))return reject("owner-authorized Telegram chat only.");
   const footerDoctor="Doctor is advisory; navigation still fails closed unless the origin allowlist is valid.";
   const command=parseGovernedBrowserTelegramCommand(input.text);if(!command)return reject("Use /browser status, /browser sessions, /browser doctor, or /browser close <sessionId>.");
   if(command.action==="doctor"){const report=await inspectBrowserConfiguration();return {status:"handled",command,reply:`${formatBrowserConfigurationReport(report)}\n${footerDoctor}`.slice(0,3500)};}
