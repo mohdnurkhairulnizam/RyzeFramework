@@ -232,6 +232,13 @@
       "when": 1797609000000,
       "tag": "0032_planner_opencode_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797696000000,
+      "tag": "0033_approval_planner_identity",
+      "breakpoints": true
     }
   ]
 }

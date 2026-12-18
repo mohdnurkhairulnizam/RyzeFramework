@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, like, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, lte, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -306,6 +306,84 @@ export async function ensureSettings(userId: number) {
   return rows[0]!;
 }
 
+type PlannerApprovalBinding = {
+  contractId: string;
+  ownerId: number;
+  taskId: string;
+  sessionId: string;
+  contractDigest: string;
+  status: string;
+};
+
+type ApprovalRequestRow = typeof ryzeApprovalRequests.$inferSelect;
+
+function approvalPlannerIdentityFilters(binding: PlannerApprovalBinding | null) {
+  return binding
+    ? [
+      eq(ryzeApprovalRequests.plannerContractId, binding.contractId),
+      eq(ryzeApprovalRequests.plannerTaskId, binding.taskId),
+      eq(ryzeApprovalRequests.plannerContractDigest, binding.contractDigest),
+    ]
+    : [
+      isNull(ryzeApprovalRequests.plannerContractId),
+      isNull(ryzeApprovalRequests.plannerTaskId),
+      isNull(ryzeApprovalRequests.plannerContractDigest),
+    ];
+}
+
+function hasPlannerApprovalIdentity(row: ApprovalRequestRow) {
+  return row.plannerContractId !== null || row.plannerTaskId !== null || row.plannerContractDigest !== null;
+}
+
+async function isCurrentPlannerApprovalIdentity(row: ApprovalRequestRow) {
+  const values = [row.plannerContractId, row.plannerTaskId, row.plannerContractDigest];
+  if (values.every(value => value === null)) return true;
+  if (values.some(value => value === null)) return false;
+  try {
+    const binding = await getPlannerOpenCodeSessionBinding(row.userId, row.sessionId);
+    return Boolean(binding
+      && binding.status === "DISPATCHED"
+      && binding.contractId === row.plannerContractId
+      && binding.taskId === row.plannerTaskId
+      && binding.contractDigest === row.plannerContractDigest);
+  } catch {
+    return false;
+  }
+}
+
+function plannerApprovalStillDispatched() {
+  return sql`EXISTS (
+    SELECT 1
+    FROM ryze_planner_opencode_sessions AS planner_session
+    JOIN ryze_planner_contracts AS planner_contract ON planner_contract.contractId = planner_session.contractId
+    WHERE planner_session.contractId = ${ryzeApprovalRequests.plannerContractId}
+      AND planner_session.ownerId = ${ryzeApprovalRequests.userId}
+      AND planner_session.openCodeSessionId = ${ryzeApprovalRequests.sessionId}
+      AND planner_session.ryzeSessionId = planner_contract.sessionId
+      AND planner_contract.ownerId = ${ryzeApprovalRequests.userId}
+      AND planner_contract.taskId = ${ryzeApprovalRequests.plannerTaskId}
+      AND planner_contract.contractDigest = ${ryzeApprovalRequests.plannerContractDigest}
+      AND planner_contract.status = 'DISPATCHED'
+  )`;
+}
+
+async function expireStalePlannerApprovalRequests(userId: number) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeApprovalRequests).where(and(
+    eq(ryzeApprovalRequests.userId, userId),
+    inArray(ryzeApprovalRequests.status, ["pending", "approved"]),
+    or(isNotNull(ryzeApprovalRequests.plannerContractId), isNotNull(ryzeApprovalRequests.plannerTaskId), isNotNull(ryzeApprovalRequests.plannerContractDigest)),
+  ));
+  for (const row of rows) {
+    if (await isCurrentPlannerApprovalIdentity(row)) continue;
+    await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(
+      eq(ryzeApprovalRequests.id, row.id),
+      eq(ryzeApprovalRequests.userId, userId),
+      inArray(ryzeApprovalRequests.status, ["pending", "approved"]),
+    ));
+  }
+}
+
 export async function createApprovalRequest(input: {
   userId: number;
   sessionId: string;
@@ -315,12 +393,16 @@ export async function createApprovalRequest(input: {
   input: unknown;
 }) {
   const db = await requireDb();
+  const plannerBinding = await getPlannerOpenCodeSessionBinding(input.userId, input.sessionId);
+  if (plannerBinding && plannerBinding.status !== "DISPATCHED") throw new Error("Planner-bound approval requires the current server-bound contract to be dispatched.");
+  const plannerIdentity = approvalPlannerIdentityFilters(plannerBinding);
   const now = new Date();
   await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(
     eq(ryzeApprovalRequests.userId, input.userId),
     eq(ryzeApprovalRequests.sessionId, input.sessionId),
     eq(ryzeApprovalRequests.toolName, input.toolName),
     eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    ...plannerIdentity,
     eq(ryzeApprovalRequests.status, "pending"),
     lte(ryzeApprovalRequests.expiresAt, now),
   ));
@@ -329,6 +411,7 @@ export async function createApprovalRequest(input: {
     eq(ryzeApprovalRequests.sessionId, input.sessionId),
     eq(ryzeApprovalRequests.toolName, input.toolName),
     eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    ...plannerIdentity,
     eq(ryzeApprovalRequests.status, "pending"),
     gt(ryzeApprovalRequests.expiresAt, now),
   )).orderBy(desc(ryzeApprovalRequests.requestedAt)).limit(1);
@@ -338,6 +421,9 @@ export async function createApprovalRequest(input: {
     id,
     userId: input.userId,
     sessionId: input.sessionId,
+    plannerContractId: plannerBinding?.contractId ?? null,
+    plannerTaskId: plannerBinding?.taskId ?? null,
+    plannerContractDigest: plannerBinding?.contractDigest ?? null,
     toolName: input.toolName,
     risk: input.risk,
     inputDigest: input.inputDigest,
@@ -350,6 +436,7 @@ export async function createApprovalRequest(input: {
 export async function listPendingApprovalRequests(userId: number) {
   const db = await requireDb();
   const now = new Date();
+  await expireStalePlannerApprovalRequests(userId);
   await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), lte(ryzeApprovalRequests.expiresAt, now)));
   const rows = await db.select().from(ryzeApprovalRequests)
     .where(and(eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), gt(ryzeApprovalRequests.expiresAt, now)))
@@ -360,18 +447,27 @@ export async function listPendingApprovalRequests(userId: number) {
 export async function resolveApprovalRequest(userId: number, id: string, status: "approved" | "denied", resolutionRef: string) {
   const db = await requireDb();
   const now = new Date();
+  await expireStalePlannerApprovalRequests(userId);
   await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), lte(ryzeApprovalRequests.expiresAt, now)));
+  const [request] = await db.select().from(ryzeApprovalRequests).where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId))).limit(1);
+  if (!request || !await isCurrentPlannerApprovalIdentity(request)) return false;
+  const plannerIdentityIsCurrent = hasPlannerApprovalIdentity(request) ? plannerApprovalStillDispatched() : undefined;
   const result = await db.update(ryzeApprovalRequests).set({ status, resolvedAt: new Date(), resolutionRef })
-    .where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), gt(ryzeApprovalRequests.expiresAt, now)));
+    .where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), gt(ryzeApprovalRequests.expiresAt, now), ...(plannerIdentityIsCurrent ? [plannerIdentityIsCurrent] : [])));
+  if (result.changes === 0 && hasPlannerApprovalIdentity(request)) await expireStalePlannerApprovalRequests(userId);
   return result.changes > 0;
 }
 
 export async function consumeApprovedApprovalRequest(input: { userId: number; sessionId: string; toolName: string; inputDigest: string }) {
   const db = await requireDb();
+  const plannerBinding = await getPlannerOpenCodeSessionBinding(input.userId, input.sessionId);
+  const plannerIdentity = approvalPlannerIdentityFilters(plannerBinding);
   const now = new Date();
+  await expireStalePlannerApprovalRequests(input.userId);
   await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(
     eq(ryzeApprovalRequests.userId, input.userId), eq(ryzeApprovalRequests.sessionId, input.sessionId),
     eq(ryzeApprovalRequests.toolName, input.toolName), eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    ...plannerIdentity,
     eq(ryzeApprovalRequests.status, "approved"), lte(ryzeApprovalRequests.expiresAt, now),
   ));
   const [row] = await db.select().from(ryzeApprovalRequests).where(and(
@@ -379,11 +475,28 @@ export async function consumeApprovedApprovalRequest(input: { userId: number; se
     eq(ryzeApprovalRequests.sessionId, input.sessionId),
     eq(ryzeApprovalRequests.toolName, input.toolName),
     eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    ...plannerIdentity,
     eq(ryzeApprovalRequests.status, "approved"),
     gt(ryzeApprovalRequests.expiresAt, now),
   )).orderBy(desc(ryzeApprovalRequests.resolvedAt)).limit(1);
   if (!row || !isApprovalCurrent(row.expiresAt, now)) return null;
-  const result = await db.update(ryzeApprovalRequests).set({ status: "consumed" }).where(and(eq(ryzeApprovalRequests.id, row.id), eq(ryzeApprovalRequests.status, "approved"), gt(ryzeApprovalRequests.expiresAt, now)));
+  if (!await isCurrentPlannerApprovalIdentity(row)) {
+    await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(eq(ryzeApprovalRequests.id, row.id), eq(ryzeApprovalRequests.status, "approved")));
+    return null;
+  }
+  const plannerIdentityIsCurrent = hasPlannerApprovalIdentity(row) ? plannerApprovalStillDispatched() : undefined;
+  const result = await db.update(ryzeApprovalRequests).set({ status: "consumed" }).where(and(
+    eq(ryzeApprovalRequests.id, row.id),
+    eq(ryzeApprovalRequests.userId, input.userId),
+    eq(ryzeApprovalRequests.sessionId, input.sessionId),
+    eq(ryzeApprovalRequests.toolName, input.toolName),
+    eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    ...plannerIdentity,
+    eq(ryzeApprovalRequests.status, "approved"),
+    gt(ryzeApprovalRequests.expiresAt, now),
+    ...(plannerIdentityIsCurrent ? [plannerIdentityIsCurrent] : []),
+  ));
+  if (result.changes === 0 && hasPlannerApprovalIdentity(row)) await expireStalePlannerApprovalRequests(input.userId);
   return result.changes > 0 ? row : null;
 }
 

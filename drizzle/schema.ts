@@ -151,6 +151,9 @@ export const ryzeApprovalRequests = sqliteTable("ryze_approval_requests", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
   sessionId: text("sessionId").notNull(),
+  plannerContractId: text("plannerContractId").references(() => ryzePlannerContracts.contractId, { onDelete: "cascade" }),
+  plannerTaskId: text("plannerTaskId"),
+  plannerContractDigest: text("plannerContractDigest"),
   toolName: text("toolName").notNull(),
   risk: text("risk").notNull(),
   inputDigest: text("inputDigest").notNull(),
@@ -163,6 +166,7 @@ export const ryzeApprovalRequests = sqliteTable("ryze_approval_requests", {
 }, (table) => [
   index("ryze_approval_requests_owner_status_idx").on(table.userId, table.status, table.requestedAt),
   index("ryze_approval_requests_match_idx").on(table.userId, table.sessionId, table.toolName, table.inputDigest, table.status),
+  index("ryze_approval_requests_planner_binding_idx").on(table.userId, table.plannerContractId, table.plannerTaskId, table.status),
   index("ryze_approval_requests_expiry_idx").on(table.userId, table.status, table.expiresAt),
 ]);
 

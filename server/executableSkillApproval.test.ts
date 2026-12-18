@@ -4,7 +4,7 @@ vi.mock("./db", async () => {
   const Database = (await import("better-sqlite3")).default;
   const { drizzle } = await import("drizzle-orm/better-sqlite3");
   const sqlite = new Database(":memory:");
-  sqlite.exec(`CREATE TABLE ryze_approval_requests (id text primary key, userId integer not null, sessionId text not null, toolName text not null, risk text not null, inputDigest text not null, argumentKeys text not null default '[]', status text not null default 'pending', requestedAt integer, resolvedAt integer, resolutionRef text, expiresAt integer);`);
+  sqlite.exec(`CREATE TABLE ryze_approval_requests (id text primary key, userId integer not null, sessionId text not null, plannerContractId text, plannerTaskId text, plannerContractDigest text, toolName text not null, risk text not null, inputDigest text not null, argumentKeys text not null default '[]', status text not null default 'pending', requestedAt integer, resolvedAt integer, resolutionRef text, expiresAt integer);`);
   const db = drizzle(sqlite);
   return { getDb: async () => db, getSqliteDatabase: async () => sqlite };
 });
