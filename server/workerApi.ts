@@ -809,13 +809,13 @@ export function registerWorkerRoutes(app: Express) {
       await addTelegramLog(userId, { direction: "system", telegramUserId: input.data.senderId, chatId: input.data.chatId, messagePreview: "Message ignored because sender is not authorized.", status: "ignored-unauthorized" });
       return void res.status(202).json({ accepted: false, ignored: true, replySent: false });
     }
-    if (activeGroupListeningParticipant && /^\//.test(input.data.text.trim())) {
+    if (activeGroupListeningParticipant && /(^|\s)\//.test(input.data.text.trim()) && !/\/timer\b/i.test(input.data.text)) {
       const queued = await queueTextReply(userId, { ...input.data, isGroup }, "Ryze: Active group listening accepts normal conversation only. Mention @Ryze to request a new group action.", undefined, "group-listening-command-denied");
       return void res.status(202).json({ accepted: true, replyQueued: queued, denied: "group-listening-command" });
     }
     if (isGroup && input.data.source !== "timer") {
       const current = getGroupListeningState(userId, input.data.chatId);
-      if (current?.status === "pending" && current.requestedBy === input.data.senderId && input.data.isAddressed !== true) {
+      if (current?.status === "pending" && current.requestedBy === input.data.senderId && !input.data.fileId && !/\/timer\b/i.test(input.data.text)) {
         const minutes = parseGroupListeningDuration(input.data.text);
         if (minutes === null) {
           const queued = await queueTextReply(userId, { ...input.data, isGroup }, `Ryze: ${GROUP_LISTENING_PROMPT}`, undefined, "group-listening-duration-invalid");

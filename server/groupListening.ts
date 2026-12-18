@@ -31,7 +31,8 @@ function rowToState(row: Record<string, unknown>): GroupListeningState {
 }
 
 export function parseGroupListeningDuration(text: string): number | null {
-  const value = text.trim().toLowerCase().match(/^(\d+)\s*min(?:ute|utes)?$/)?.[1];
+  const normalized = text.trim().replace(/^@[A-Za-z0-9_]{1,64}\s+/, "");
+  const value = normalized.toLowerCase().match(/^(\d+)\s*min(?:ute|utes)?$/)?.[1];
   if (!value) return null;
   const minutes = Number(value);
   if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > GROUP_LISTENING_MAX_MINUTES) return null;
