@@ -56,6 +56,7 @@ function dependencies(overrides: Partial<CapabilityInventoryDependencies> = {}):
     }),
     listTools: () => createOpenCodeLiveToolRegistry().list().map(tool => ({ name: tool.name, description: tool.description, risk: tool.risk })),
     integrationStatus: async () => ({ localMode: true, openCode: "connected", freeLlmApi: "connected", chatReady: true }),
+    plannerProvider: async () => ({ profile: { id: "ollama", displayName: "Ollama (local loopback)", apiCompatibility: "ollama-native-chat", model: "qwen2.5", privacy: "local_loopback", configured: true, authorization: "none_required", capabilities: { chat: true, structuredJson: true, toolCalling: false } }, health: "connected" }),
     browserBridgeStatus: async () => ({ prepared: true, running: false, supervised: false, health: "unreachable", startOnRyzeStart: false }) as never,
     watchdogActivity: () => ({ state: "running", serviceStatuses: {}, failureCounts: {}, restartCounts: {}, rollbackRequired: false }) as never,
     memoryHealth: async () => ({ mode: "sqlite", enabled: true, searchable: true, failClosed: false, reconciliationStatus: "ok", canonicalSqliteAvailable: true }),
@@ -146,6 +147,9 @@ describe("capability inventory", () => {
     const byId = new Map(inventory.entries.map(entry => [entry.id, entry]));
     expect(byId.get("ai.conversation")).toMatchObject({ disposition: "available_now" });
     expect(byId.get("ai.conversation")!.states).toEqual(expect.arrayContaining(["present_in_source", "installed", "registered", "loaded", "connected", "healthy", "enabled", "tested"]));
+    expect(byId.get("ai.ryze_planner_provider")).toMatchObject({ disposition: "available_now", detail: expect.stringContaining("privacy=local_loopback") });
+    expect(byId.get("ai.ryze_planner_provider")!.states).toEqual(expect.arrayContaining(["configured", "connected", "healthy"]));
+    expect(byId.get("ai.ryze_planner_provider")!.description).toContain("does not configure NerdAgent/OpenCode");
     expect(byId.get("tool.ryze_inspect_capabilities")!.disposition).toBe("available_now");
     expect(byId.get("tool.ryze_list_files")!.states).toContain("unavailable");
     expect(byId.get("tool.ryze_list_files")!.disposition).toBe("unavailable");

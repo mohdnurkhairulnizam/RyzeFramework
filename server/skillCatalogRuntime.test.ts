@@ -12,15 +12,23 @@ const openCodeMocks = vi.hoisted(() => ({
   sendOpenCodePrompt: vi.fn(),
   getIntegrationStatus: vi.fn(),
 }));
+const plannerMocks = vi.hoisted(() => ({
+  buildNerdAgentContractPrompt: vi.fn(() => "[validated contract prompt]"),
+  planRyzeTask: vi.fn(),
+  shouldUseRyzePlanner: vi.fn(() => false),
+  verifyRyzeResult: vi.fn(async () => ({ verified: false, status: "incomplete", criteria: [], limitations: [], evidenceDigest: "evidence-digest" })),
+}));
 
 vi.mock("./db", () => dbMocks);
 vi.mock("./openCode", () => openCodeMocks);
+vi.mock("./ryzePlanner", () => ({ ...plannerMocks, RyzePlannerError: class RyzePlannerError extends Error { category = "provider_failure"; } }));
 
 import { runOpenCodeChat } from "./routers/ryze";
 
 describe("approved skill guidance at OpenCode runtime", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    plannerMocks.shouldUseRyzePlanner.mockReturnValue(false);
     dbMocks.getOpenCodeSessionId.mockResolvedValue("opencode-session");
     dbMocks.listActiveSkillGuidance.mockResolvedValue([
       {
@@ -76,5 +84,29 @@ describe("approved skill guidance at OpenCode runtime", () => {
     const sentPrompt = openCodeMocks.sendOpenCodePrompt.mock.calls[0]?.[1] as string;
     expect(sentPrompt).toMatch(/\[RYZE RUNTIME CONTEXT[^\]]*\]\n\nWhat is 2 plus 2\?$/);
     expect(sentPrompt).not.toContain("Prefer locally suitable plants.");
+  });
+
+  it("blocks before OpenCode session creation or dispatch when complex-request planning fails", async () => {
+    plannerMocks.shouldUseRyzePlanner.mockReturnValue(true);
+    plannerMocks.planRyzeTask.mockRejectedValue(new Error("Ryze rejected the plan."));
+
+    const result = await runOpenCodeChat(73, "session-73", { id: "task-complex", prompt: "Build a report and verify each finding" });
+
+    expect(result.success).toBe(false);
+    expect(openCodeMocks.createOpenCodeConversation).not.toHaveBeenCalled();
+    expect(openCodeMocks.sendOpenCodePrompt).not.toHaveBeenCalled();
+    expect(dbMocks.updateTask).toHaveBeenLastCalledWith(73, "task-complex", expect.objectContaining({ status: "FAILED" }));
+  });
+
+  it("dispatches the server-validated contract rather than replacing it with the raw complex request", async () => {
+    plannerMocks.shouldUseRyzePlanner.mockReturnValue(true);
+    const plan = { contract: { contractVersion: "ryze-task-contract-v1", acceptanceCriteria: ["The report is checked"], executorProviderProfileId: "freellmapi" }, digest: "contract-digest", providerProfileId: "ollama" };
+    plannerMocks.planRyzeTask.mockResolvedValue(plan);
+
+    await runOpenCodeChat(73, "session-73", { id: "task-contract", prompt: "Build a report and verify each finding" });
+
+    expect(plannerMocks.buildNerdAgentContractPrompt).toHaveBeenCalledWith(plan, "Build a report and verify each finding", expect.any(String), undefined);
+    expect(openCodeMocks.sendOpenCodePrompt).toHaveBeenCalledWith("opencode-session", "[validated contract prompt]");
+    expect(plannerMocks.verifyRyzeResult).toHaveBeenCalledWith(expect.objectContaining({ plan, answer: "Summary complete.", toolEvidence: [] }));
   });
 });

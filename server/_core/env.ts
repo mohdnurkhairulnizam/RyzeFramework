@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { RUNTIME_CONFIG_SCHEMA_VERSION } from "../runtimeConfig";
 import { normalizeFreeLlmApiBaseUrl } from "../freeLlmApiUrl";
+import { normalizeOllamaBaseUrl, parseModelProviderId } from "../modelProviderConfig";
 
 const localDataDir = path.resolve(
   process.env.RYZE_DATA_DIR ||
@@ -26,6 +27,19 @@ function getFreeLlmApiBaseUrl() {
   catch { throw new Error("RYZE_FREELLMAPI_BASE_URL must be a valid HTTPS URL (or an HTTP loopback URL). Set the gateway URL in Ryze Settings."); }
 }
 
+function getOllamaBaseUrl() {
+  if (!localMode) return "";
+  const raw = process.env.RYZE_OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434";
+  try { return normalizeOllamaBaseUrl(raw); }
+  catch { throw new Error("RYZE_OLLAMA_BASE_URL must point to an HTTP loopback Ollama service; remote Ollama endpoints are not allowed."); }
+}
+
+function getModelProvider() {
+  if (!localMode) return "freellmapi" as const;
+  try { return parseModelProviderId(process.env.RYZE_MODEL_PROVIDER); }
+  catch { throw new Error("RYZE_MODEL_PROVIDER must be 'freellmapi' or 'ollama'."); }
+}
+
 export const ENV = {
   runtimeConfigSchema: process.env.RYZE_RUNTIME_CONFIG_SCHEMA || RUNTIME_CONFIG_SCHEMA_VERSION,
   appId: process.env.VITE_APP_ID ?? "ryze-local",
@@ -41,6 +55,9 @@ export const ENV = {
   freeLlmApiBaseUrl: getFreeLlmApiBaseUrl(),
   freeLlmApiKey: localMode ? process.env.RYZE_FREELLMAPI_API_KEY ?? "" : "",
   freeLlmApiModel: localMode ? process.env.RYZE_FREELLMAPI_MODEL?.trim() || "auto" : "",
+  ryzeModelProvider: getModelProvider(),
+  ollamaBaseUrl: getOllamaBaseUrl(),
+  ollamaModel: localMode ? process.env.RYZE_OLLAMA_MODEL?.trim() ?? "" : "",
   openCodeBaseUrl: localMode ? process.env.RYZE_OPENCODE_BASE_URL ?? "http://127.0.0.1:4096" : "",
   openCodeServerUsername: localMode ? process.env.RYZE_OPENCODE_SERVER_USERNAME ?? "opencode" : "",
   openCodeServerPassword: localMode ? process.env.RYZE_OPENCODE_SERVER_PASSWORD ?? "" : "",

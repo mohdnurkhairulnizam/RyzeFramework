@@ -16,6 +16,7 @@ import { inspectResearchNetworkBoundary } from "./governedResearchNetworkBoundar
 import { describeExecutableSkillCapabilities } from "./governedExecutableSkills";
 import { inspectSandboxBoundary } from "./sandboxBoundary";
 import { configuredExternalConsultationProfile } from "./governedExternalConsultationRuntime";
+import { describeModelProvider, getSelectedModelProviderHealth, modelProviderSettingsFromEnvironment, type ModelProviderHealth, type ModelProviderProfile } from "./modelProvider";
 
 /**
  * Runtime capability inventory (Stage 3 self-awareness).
@@ -74,6 +75,7 @@ export type CapabilityInventoryDependencies = {
   browserBridgeStatus?: () => Promise<BrowserBridgeStatus>;
   watchdogActivity?: WatchdogReader;
   memoryHealth?: () => Promise<Record<string, unknown>>;
+  plannerProvider?: () => Promise<{ profile: ModelProviderProfile; health: ModelProviderHealth }>;
   skills?: () => Promise<SkillSummary[]>;
   adapters?: () => Promise<AdapterSummary[]>;
   activeBrowserBridge?: () => Promise<{ active: boolean }>;
@@ -184,6 +186,12 @@ async function defaultMasterCodeConfigured(userId: number): Promise<boolean> {
   return Boolean(await getSelfModificationApprovalCodeHash(userId));
 }
 
+async function defaultPlannerProvider() {
+  const profile = describeModelProvider(modelProviderSettingsFromEnvironment());
+  const health = await getSelectedModelProviderHealth();
+  return { profile, health };
+}
+
 // ---------- inventory ----------
 
 export async function buildCapabilityInventory(userId: number, dependencies: CapabilityInventoryDependencies = {}): Promise<CapabilityInventory> {
@@ -196,7 +204,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   };
 
   const identity = (dependencies.identity ?? (() => readRuntimeIdentity(dependencies.rootDir ?? process.cwd())))();
-  const [integration, browserBridge, memory, skills, adapters, activeBrowserBridge, proposals, telegram, masterCode] = await Promise.all([
+  const [integration, browserBridge, memory, skills, adapters, activeBrowserBridge, proposals, telegram, masterCode, plannerProvider] = await Promise.all([
     safe("integration", () => (dependencies.integrationStatus ?? getIntegrationStatus)(), { localMode: false, openCode: "unavailable", freeLlmApi: "unavailable", chatReady: false } as IntegrationStatus),
     safe("browser-bridge", () => (dependencies.browserBridgeStatus ?? browserBridgeStatus)(), { prepared: false, running: false, supervised: false, health: "unreachable", startOnRyzeStart: false } as BrowserBridgeStatus),
     safe("memory", () => (dependencies.memoryHealth ?? getMemoryProviderRuntimeHealth)(), {} as Record<string, unknown>),
@@ -206,6 +214,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     safe("proposals", () => (dependencies.proposals ?? (() => defaultProposals(userId)))(), { pendingApproval: 0, ownerApproved: 0, awaitingProposal: 0, failed: 0 } as PendingProposalSummary),
     safe("telegram", () => (dependencies.telegram ?? (() => defaultTelegram(userId, nowMs)))(), { adminConfigured: false, workerState: "missing", accountConfigured: false } as TelegramSummary),
     safe("master-code", () => (dependencies.masterCodeConfigured ?? (() => defaultMasterCodeConfigured(userId)))(), false),
+    safe("planner-provider", () => (dependencies.plannerProvider ?? defaultPlannerProvider)(), { profile: describeModelProvider({ selected: "freellmapi", freeLlmApiBaseUrl: "", freeLlmApiKey: "", freeLlmApiModel: "", ollamaBaseUrl: "", ollamaModel: "" }), health: "not_configured" } as Awaited<ReturnType<typeof defaultPlannerProvider>>),
   ]);
   let watchdog: WatchdogActivityView;
   try {
@@ -231,6 +240,17 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     description: "Ryze understands requests, plans, and answers using OpenCode with the configured model gateway.",
     states: chatStates,
     detail: integration.freeLlmApi === "unauthorized" ? "The AI gateway rejected its key (HTTP 401); update the key in Ryze Settings." : `OpenCode ${integration.openCode}; gateway ${integration.freeLlmApi}; model ${ENV.freeLlmApiModel || "not set"}.`,
+  }));
+  const plannerProviderStates: CapabilityState[] = ["present_in_source", "installed", "registered"];
+  if (plannerProvider.profile.configured) plannerProviderStates.push("configured");
+  else plannerProviderStates.push("needs_setup");
+  if (plannerProvider.health === "connected") plannerProviderStates.push("connected", "healthy");
+  else if (plannerProvider.health === "unavailable" || plannerProvider.health === "unauthorized") plannerProviderStates.push("degraded");
+  entries.push(makeEntry({
+    id: "ai.ryze_planner_provider", label: `Ryze planning and verification provider: ${plannerProvider.profile.displayName}`, category: "core_ai",
+    description: "Selected provider used by Ryze's structured planner and independent result verifier; this profile does not configure NerdAgent/OpenCode execution.",
+    states: plannerProviderStates,
+    detail: `model=${plannerProvider.profile.model ?? "not set"}; health=${plannerProvider.health}; privacy=${plannerProvider.profile.privacy}; authorization=${plannerProvider.profile.authorization}; structuredJson=${plannerProvider.profile.capabilities.structuredJson}. Provider credentials and endpoint URLs are not exposed.`,
   }));
 
   // OpenCode native capabilities (governed workspace only)

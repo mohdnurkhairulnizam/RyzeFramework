@@ -155,7 +155,7 @@ describe("OpenCode chat adapter", () => {
           info: { id: "message-assistant", role: "assistant", time: { created: now, completed: now }, finish: "stop" },
           parts: [
             { type: "tool-call", name: "ryze_get_weather", callID: "call-weather-1", input: { city: "Kuala Lumpur", units: "metric" } },
-            { type: "tool", tool: "ryze_get_weather", callID: "call-weather-1", state: { status: "completed", output: { temperature: 31, source: "open-meteo" } } },
+            { type: "tool", tool: "ryze_get_weather", callID: "call-weather-1", state: { status: "completed", output: { temperature: 31, source: "open-meteo", api_key: "owner-private-token" } } },
             { type: "text", text: "The weather is 31°C." },
           ],
         }], cursor: { previous: null, next: null } });
@@ -164,13 +164,36 @@ describe("OpenCode chat adapter", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(sendOpenCodePromptDetailed("ses_1234567890", "weather evidence test")).resolves.toMatchObject({
+    const result = await sendOpenCodePromptDetailed("ses_1234567890", "weather evidence test");
+    expect(result).toMatchObject({
       text: "The weather is 31°C.",
       toolEvidence: [
         { kind: "call", callId: "call-weather-1", name: "ryze_get_weather", verifiedResult: false, inputKeys: ["city", "units"] },
-        { kind: "result", callId: "call-weather-1", name: "ryze_get_weather", status: "completed", verifiedResult: true, resultKeys: ["source", "temperature"] },
-      ],
+        { kind: "result", callId: "call-weather-1", name: "ryze_get_weather", status: "completed", verifiedResult: true, resultKeys: ["api_key", "source", "temperature"], resultPreview: expect.stringContaining("[redacted]") },
+    ],
     });
+    expect(JSON.stringify(result.toolEvidence)).not.toContain("owner-private-token");
+  });
+
+  it("preserves complete validated contracts above the legacy prompt limit and fails closed above 32,000 characters", async () => {
+    vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
+    let dispatchedText = "";
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) {
+        dispatchedText = JSON.parse(String(init?.body)).text;
+        return jsonResponse({ data: { id: "message-user" } });
+      }
+      if (url.includes("/message?")) return jsonResponse({ data: [{ type: "assistant", time: { created: Date.now(), completed: Date.now() }, finish: "stop", content: [{ type: "text", text: "accepted" }] }] });
+      throw new Error(`Unexpected URL ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const prompt = `contract:${"x".repeat(5_990)}`;
+    await expect(sendOpenCodePromptDetailed("ses_1234567890", prompt)).resolves.toMatchObject({ text: "accepted" });
+    expect(dispatchedText).toBe(prompt);
+    const priorCalls = fetchMock.mock.calls.length;
+    await expect(sendOpenCodePromptDetailed("ses_1234567890", "x".repeat(32_001))).rejects.toThrow("no request was dispatched");
+    expect(fetchMock).toHaveBeenCalledTimes(priorCalls);
   });
 
   it("captures a tool result returned as a separate message entry", async () => {

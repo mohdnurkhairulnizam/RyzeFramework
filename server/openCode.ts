@@ -23,6 +23,7 @@ export type OpenCodeToolEvidence = {
   status: string | null;
   inputKeys: string[];
   resultKeys: string[];
+  resultPreview?: string;
   verifiedResult: boolean;
 };
 
@@ -168,6 +169,39 @@ function boundedKeys(value: unknown): string[] {
   return Object.keys(value as Record<string, unknown>).sort().slice(0, 40);
 }
 
+function sanitizeEvidenceValue(value: unknown, depth = 0): unknown {
+  if (depth > 4) return "[depth limited]";
+  if (typeof value === "string") return value.slice(0, 300)
+    .replace(/\b(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|cookie|private[_-]?key)\b["']?\s*[:=]\s*["']?[^,;\s"'}`]+/gi, "$1=[redacted]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replace(/\b(?:sk|rk|pk)-[A-Za-z0-9_-]{16,}\b/gi, "[redacted-token]")
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\b/g, "[redacted-jwt]");
+  if (value === null || typeof value === "number" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) return value.slice(0, 8).map(item => sanitizeEvidenceValue(item, depth + 1));
+  if (value && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>).slice(0, 20)) {
+      result[key.slice(0, 80)] = /authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|cookie|private[_-]?key/i.test(key)
+        ? "[redacted]"
+        : sanitizeEvidenceValue(item, depth + 1);
+    }
+    return result;
+  }
+  return "[unsupported value]";
+}
+
+function boundedResultPreview(value: unknown) {
+  if (typeof value === "string") {
+    try { value = JSON.parse(value); } catch { /* keep bounded text */ }
+  }
+  if (Array.isArray(value) && value.length > 0 && typeof value[0] === "object") {
+    const first = value.find(item => item && typeof item === "object") as Record<string, unknown> | undefined;
+    if (first && typeof first.text === "string") { try { value = JSON.parse(first.text); } catch { value = first.text; } }
+  }
+  const serialized = JSON.stringify(sanitizeEvidenceValue(value));
+  return serialized.length > 1500 ? `${serialized.slice(0, 1490)}…[truncated]` : serialized;
+}
+
 function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[] {
   const evidence: OpenCodeToolEvidence[] = [];
   for (const message of messages) {
@@ -194,7 +228,7 @@ function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[
       } else if (hasInput && type === "tool" && !/result/.test(type)) {
         // A single OpenCode tool part holds both the call and its result.
         evidence.push({ ...base, kind: "call", inputKeys: boundedKeys(input), resultKeys: [], verifiedResult: false });
-        evidence.push({ ...base, kind: "result", inputKeys: [], resultKeys: boundedKeys(payload), verifiedResult: isResult && hasStructuredPayload && status !== "error" && status !== "failed" && status !== "rejected" });
+        evidence.push({ ...base, kind: "result", inputKeys: [], resultKeys: boundedKeys(payload), ...(hasStructuredPayload ? { resultPreview: boundedResultPreview(payload) } : {}), verifiedResult: isResult && hasStructuredPayload && status !== "error" && status !== "failed" && status !== "rejected" });
         continue;
       }
       evidence.push({
@@ -202,6 +236,7 @@ function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[
         kind: isResult ? "result" : "call",
         inputKeys: boundedKeys(input),
         resultKeys: boundedKeys(payload),
+        ...(hasStructuredPayload ? { resultPreview: boundedResultPreview(payload) } : {}),
         verifiedResult: isResult && hasStructuredPayload && status !== "error" && status !== "failed" && status !== "rejected",
       });
     }
@@ -229,11 +264,12 @@ function normalizeMessageTime(time: OpenCodeMessage["time"]): OpenCodeMessage["t
 
 export async function sendOpenCodePromptDetailed(sessionId: string, prompt: string): Promise<OpenCodePromptResult> {
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(sessionId)) throw new OpenCodeError("The saved OpenCode conversation ID is invalid.");
+  if (prompt.length > 32_000) throw new OpenCodeError("The Ryze/OpenCode prompt exceeded the bounded 32,000-character limit; no request was dispatched.");
   const encodedId = encodeURIComponent(sessionId);
   const startedAt = Date.now();
   await openCodeRequest(`/api/session/${encodedId}/prompt`, {
     method: "POST",
-    body: JSON.stringify({ text: prompt.slice(0, 5000), resume: true }),
+    body: JSON.stringify({ text: prompt, resume: true }),
   }, 15_000);
 
   const deadline = Date.now() + 120_000;
