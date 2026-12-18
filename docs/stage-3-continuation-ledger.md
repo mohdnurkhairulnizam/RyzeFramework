@@ -608,3 +608,12 @@ The default remains fail-closed when the flag is absent. The Windows validator a
 ### Unsafe host execution default — owner-directed follow-up — 2026-12-18
 
 Per the owner’s follow-up instruction, `RYZE_UNSAFE_HOST_EXECUTION_ENABLED` is now default-on for Windows when absent. Fresh installs and updates therefore do not require an environment command to use owner-authorized direct host execution. Setting the variable to `0` restores fail-closed provider discovery for an owner who wants Hyper-V-only behavior. The runtime still labels the boundary `authorized-unsafe`; this default does not create WS2 security evidence and Stage 3 remains **INCOMPLETE**.
+
+
+### Owner validator follow-up — authorized-unsafe capability reporting correction — 2026-12-18
+
+- The owner-installed `1aa4d5c9f15b` package correctly selected the Windows `unsafe-host` provider by default, but the package still treated `authorized-unsafe` as unavailable in executable-skill staging and capability inventory. The owner validator therefore reported 6 worker/launcher failures (`no verified OS sandbox provider is available`) although the provider was intentionally active.
+- Corrected `server/governedExecutableSkills.ts` so `authorized-unsafe` can proceed through the existing bounded staging/testing flow, evidence is labeled owner-authorized unsafe host execution even when the default-on environment variable is absent, and capability wording explicitly says direct host execution is uncontained rather than verified isolation.
+- Corrected `server/capabilityInventory.ts` so `authorized-unsafe` is reported as usable while preserving the provider, mechanism, egress, and isolation details. It does not claim filesystem/network/descendant isolation or WS2 security acceptance.
+- Focused validation after the correction: 4 files / 69 tests passed (`capabilityAwareness`, `governedExecutableSkills`, `governedExecutableSkills.worker`, `sandboxBoundary`), TypeScript passed, and `git diff --check` passed in the sandbox. The corrected Windows package and owner-side validator rerun remain required.
+- **WS2 remains NOT PASSED and Stage 3 remains INCOMPLETE.** Hyper-V is still the optional verified security boundary; direct host mode is an owner-authorized convenience with residual host-level risk.
