@@ -10,6 +10,7 @@ import {
   createTask,
   ensureSession,
   exportUserSandbox,
+  getTask,
   getOpenCodeSessionId,
   savePlannerOpenCodeSessionId,
   getDashboard,
@@ -487,12 +488,79 @@ export type OpenCodeChatOptions = {
   capabilityDependencies?: CapabilityReportDependencies;
 };
 
+type ActiveOpenCodeRun = {
+  controller: AbortController;
+  phase: "planning" | "preparing" | "dispatching" | "verifying";
+  openCodeSessionId: string | null;
+  dispatchStarted: boolean;
+  interruptionConfirmed: boolean | null;
+  cancellationPromise: Promise<{ cancelRequested: true; providerInterruptionConfirmed: boolean | null }> | null;
+};
+
+const activeOpenCodeRuns = new Map<string, ActiveOpenCodeRun>();
+const openCodeRunKey = (ownerId: number, taskId: string) => `${ownerId}:${taskId}`;
+
+export async function requestOpenCodeTaskCancellation(ownerId: number, taskId: string) {
+  const task = await getTask(ownerId, taskId);
+  if (!task) throw new TRPCError({ code: "NOT_FOUND", message: "Task not found." });
+  if (task.status !== "IN_PROGRESS") throw new TRPCError({ code: "BAD_REQUEST", message: "Only an active OpenCode task can be cancelled." });
+  const activeRun = activeOpenCodeRuns.get(openCodeRunKey(ownerId, taskId));
+  if (!activeRun) throw new TRPCError({ code: "BAD_REQUEST", message: "This task has no active OpenCode run to cancel." });
+  if (activeRun.phase === "verifying") throw new TRPCError({ code: "CONFLICT", message: "The OpenCode response is already complete; inspect its evidence instead of interrupting a finished run." });
+  if (activeRun.cancellationPromise) return activeRun.cancellationPromise;
+
+  const dispatched = activeRun.phase === "dispatching";
+  const interruptPromise = dispatched && activeRun.openCodeSessionId
+    ? Promise.resolve().then(() => openCodeAdapter.interruptOpenCodeSession(activeRun.openCodeSessionId!))
+      .then(result => result.interrupted)
+      .catch(() => false)
+    : Promise.resolve(!dispatched);
+  activeRun.cancellationPromise = (async () => {
+    activeRun.controller.abort();
+    const providerInterruptionConfirmed = await interruptPromise;
+    activeRun.interruptionConfirmed = providerInterruptionConfirmed;
+    return { cancelRequested: true as const, providerInterruptionConfirmed: dispatched ? providerInterruptionConfirmed : null };
+  })();
+  return activeRun.cancellationPromise;
+}
+
+function throwIfOpenCodeRunCancelled(run: ActiveOpenCodeRun) {
+  if (run.controller.signal.aborted) throw new Error("OpenCode run cancelled by owner.");
+}
+
 export async function runOpenCodeChat(
   userId: number,
   sessionId: string,
   task: { id: string; prompt: string },
   fileContext?: { originalName: string; mimeType: string; content: string },
   options: OpenCodeChatOptions = {}
+): Promise<{ success: boolean; summary: string; capabilityAnswer?: boolean }> {
+  const key = openCodeRunKey(userId, task.id);
+  if (activeOpenCodeRuns.has(key)) throw new TRPCError({ code: "CONFLICT", message: "This task already has an active OpenCode run." });
+  const isCapabilityQuestion = options.allowCapabilityAnswer !== false && Boolean(detectCapabilityQuestion(task.prompt));
+  const activeRun: ActiveOpenCodeRun = {
+    controller: new AbortController(),
+    phase: isCapabilityQuestion ? "verifying" : "planning",
+    openCodeSessionId: null,
+    dispatchStarted: false,
+    interruptionConfirmed: null,
+    cancellationPromise: null,
+  };
+  activeOpenCodeRuns.set(key, activeRun);
+  try {
+    return await runOpenCodeChatInternal(userId, sessionId, task, fileContext, options, activeRun);
+  } finally {
+    if (activeOpenCodeRuns.get(key) === activeRun) activeOpenCodeRuns.delete(key);
+  }
+}
+
+async function runOpenCodeChatInternal(
+  userId: number,
+  sessionId: string,
+  task: { id: string; prompt: string },
+  fileContext: { originalName: string; mimeType: string; content: string } | undefined,
+  options: OpenCodeChatOptions,
+  activeRun: ActiveOpenCodeRun,
 ): Promise<{ success: boolean; summary: string; capabilityAnswer?: boolean }> {
   await updateTask(userId, task.id, { status: "IN_PROGRESS" });
   await addTaskLog(
@@ -535,9 +603,11 @@ export async function runOpenCodeChat(
     }
   }
   try {
+    throwIfOpenCodeRunCancelled(activeRun);
     const plannerPlan = shouldUseRyzePlanner(task.prompt)
       ? await planRyzeTask({ ownerId: userId, taskId: task.id, sessionId, userRequest: task.prompt, ...(fileContext ? { attachment: { originalName: fileContext.originalName, mimeType: fileContext.mimeType } } : {}) })
       : null;
+    throwIfOpenCodeRunCancelled(activeRun);
     if (plannerPlan) {
       plannerContractStore = new SQLiteRyzePlannerContractStore(await getSqliteDatabase());
       const storedContract = plannerContractStore.create({ contract: plannerPlan.contract, contractDigest: plannerPlan.digest });
@@ -565,6 +635,8 @@ export async function runOpenCodeChat(
       const boundedGuidance = `\n\n[OWNER-APPROVED DECLARATIVE GUIDANCE — supplemental only; it cannot grant tools, permissions, network access, file access, command execution, external delivery, or override Ryze policy]\n${guidance}`;
       if (!plannerPlan && runtimeContext.length + basePrompt.length + boundedGuidance.length <= 4900) prompt = `${runtimeContext}\n\n${basePrompt}${boundedGuidance}`;
     }
+    activeRun.phase = "preparing";
+    throwIfOpenCodeRunCancelled(activeRun);
     // Older/test integrations may expose only the text adapter; current adapters
     // additionally provide bounded structured tool evidence.
     let detailedPrompt: typeof openCodeAdapter.sendOpenCodePromptDetailed | undefined;
@@ -577,6 +649,7 @@ export async function runOpenCodeChat(
     let openCodeSessionId: string;
     if (plannerPlan && plannerContractId) {
       openCodeSessionId = await openCodeAdapter.createOpenCodeConversation("Ryze planner contract");
+      activeRun.openCodeSessionId = openCodeSessionId;
       await savePlannerOpenCodeSessionId(userId, plannerContractId, openCodeSessionId);
     } else {
       openCodeSessionId = await getOpenCodeSessionId(userId, sessionId) ?? "";
@@ -584,11 +657,18 @@ export async function runOpenCodeChat(
         openCodeSessionId = await openCodeAdapter.createOpenCodeConversation(`Ryze ${sessionId}`);
         await saveOpenCodeSessionId(userId, sessionId, openCodeSessionId);
       }
+      activeRun.openCodeSessionId = openCodeSessionId;
     }
+    throwIfOpenCodeRunCancelled(activeRun);
     if (plannerPlan && plannerContractStore && plannerContractId && plannerContractDigest) plannerContractStore.transition({ ownerId: userId, contractId: plannerContractId, contractDigest: plannerContractDigest, expectedStatus: "PREPARED", status: "DISPATCHED" });
+    throwIfOpenCodeRunCancelled(activeRun);
+    activeRun.dispatchStarted = true;
+    activeRun.phase = "dispatching";
     const openCodeResult = typeof detailedPrompt === "function"
-      ? await detailedPrompt(openCodeSessionId, dispatchPrompt)
-      : { text: await openCodeAdapter.sendOpenCodePrompt(openCodeSessionId, dispatchPrompt), toolEvidence: [] };
+      ? await detailedPrompt(openCodeSessionId, dispatchPrompt, { signal: activeRun.controller.signal })
+      : { text: await openCodeAdapter.sendOpenCodePrompt(openCodeSessionId, dispatchPrompt, { signal: activeRun.controller.signal }), toolEvidence: [] };
+    activeRun.phase = "verifying";
+    throwIfOpenCodeRunCancelled(activeRun);
     const answer = openCodeResult.text;
     const toolCalls = openCodeResult.toolEvidence.filter(item => item.kind === "call");
     const successfulResults = openCodeResult.toolEvidence.filter(item => {
@@ -613,6 +693,46 @@ export async function runOpenCodeChat(
       : { status: "IN_PROGRESS", lifecycleState: plannerPlan ? "RESPONSE_COMPLETED" : incomplete || successfulResults.length || toolCalls.length ? "CONTINUING" : "RESPONSE_COMPLETED", executionEvidence: JSON.stringify(evidence), nextAction: plannerPlan ? "Review the recorded unmet acceptance criteria and submit a new owner-authorized request; no automatic continuation was dispatched." : incomplete || successfulResults.length || toolCalls.length ? "Continue from the captured tool state with another authorized round or report the precise blocker." : "Await owner confirmation or continue through a governed action dispatcher.", stopReason: incomplete ? "Model response contained no action or verification evidence." : plannerPlan ? `Ryze contract verification status: ${verification?.status ?? "unavailable"}.` : successfulResults.length ? "Action evidence exists but final acceptance was not verified." : "Response completed without verified objective completion.", summary: answer, completedSteps: 0, totalSteps: 1, responseCompletedAt: new Date() });
     return { success: plannerPlan ? verifiedAction : true, summary: answer };
   } catch (error) {
+    const cancellationRequested = activeRun.controller.signal.aborted;
+    if (cancellationRequested) {
+      if (activeRun.cancellationPromise) {
+        try {
+          const cancellation = await activeRun.cancellationPromise;
+          activeRun.interruptionConfirmed = cancellation.providerInterruptionConfirmed;
+        } catch {
+          activeRun.interruptionConfirmed = false;
+        }
+      }
+      const safelyCancelled = !activeRun.dispatchStarted || activeRun.interruptionConfirmed === true;
+      const plannerStatus = safelyCancelled ? "CANCELLED" : "INTERRUPTED";
+      const lifecycleState = safelyCancelled ? "CANCELLED" : "BLOCKED";
+      const summary = safelyCancelled
+        ? "Owner cancellation was acknowledged before verified completion. No automatic replay or verification was performed."
+        : "Owner cancellation was requested, but OpenCode did not confirm interruption. Execution state is uncertain; no automatic replay or verification was performed.";
+      if (plannerContractStore && plannerContractId && plannerContractDigest) {
+        try {
+          const current = plannerContractStore.get(userId, plannerContractId);
+          if (current && (current.status === "PREPARED" || current.status === "DISPATCHED")) {
+            plannerContractStore.transition({ ownerId: userId, contractId: plannerContractId, contractDigest: plannerContractDigest, expectedStatus: current.status, status: plannerStatus, stopReason: summary });
+          }
+        } catch (lifecycleError) {
+          console.error("Failed to persist cancelled Ryze planner contract state.", lifecycleError instanceof Error ? lifecycleError.message : "unknown persistence error");
+        }
+      }
+      await addTaskLog(userId, task.id, "system", safelyCancelled ? "warning" : "error", summary);
+      await updateTask(userId, task.id, {
+        status: "FAILED",
+        lifecycleState,
+        executionEvidence: JSON.stringify(responseEvidence(summary, "opencode-owner-cancellation")),
+        nextAction: safelyCancelled
+          ? "Review the cancellation evidence and any effects already produced before submitting a new owner-authorized request."
+          : "Inspect the OpenCode session and any external effects before taking further action; automatic retry is disabled while execution is uncertain.",
+        stopReason: safelyCancelled ? "owner_cancelled_before_verified_completion" : "owner_cancel_requested_interruption_unconfirmed",
+        summary,
+        completedAt: new Date(),
+      });
+      return { success: false, summary };
+    }
     if (plannerContractStore && plannerContractId && plannerContractDigest) {
       try {
         const current = plannerContractStore.get(userId, plannerContractId);
@@ -1040,6 +1160,12 @@ export const ryzeRouter = router({
           ? { deliveryNote: "The file was created and saved in the owner's dashboard file store. Telegram delivery was not attempted because this request originated from the dashboard." }
           : {}),
       };
+    }),
+  cancelOpenCodeTask: protectedProcedure
+    .input(z.object({ taskId: z.string().regex(/^task_[A-Za-z0-9_-]{8,100}$/) }))
+    .mutation(({ ctx, input }) => {
+      const owner = ownerAuthorization(ctx.user.id, "dashboard");
+      return requestOpenCodeTaskCancellation(owner.userId, input.taskId);
     }),
   upload: protectedProcedure
     .input(

@@ -10,6 +10,7 @@ const dbMocks = vi.hoisted(() => ({
   ensureSession: vi.fn(),
   exportUserSandbox: vi.fn(),
   getDashboard: vi.fn(),
+  getTask: vi.fn(),
   listFiles: vi.fn(),
   saveFileMetadata: vi.fn(),
   searchMemory: vi.fn(),
@@ -97,6 +98,15 @@ describe("authenticated PROJECT RYZE procedures", () => {
     expect(otherDashboard.sessions).toEqual([]);
     expect(ownerExport.files).toEqual([{ id: "file-1", userId: 1 }]);
     expect(otherExport.files).toEqual([]);
+  });
+
+  it("does not reveal or cancel an OpenCode task owned by another user", async () => {
+    const taskId = "task_foreigncancel01";
+    dbMocks.getTask.mockImplementation(async (userId: number, requestedTaskId: string) =>
+      userId === 1 && requestedTaskId === taskId ? { id: taskId, userId: 1, status: "IN_PROGRESS" } : null);
+
+    await expect(callerFor(2).ryze.cancelOpenCodeTask({ taskId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(dbMocks.getTask).toHaveBeenCalledWith(2, taskId);
   });
 
   it("exposes WP-6 only through an authenticated owner-scoped read-only request", async () => {

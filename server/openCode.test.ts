@@ -12,7 +12,7 @@ vi.mock("./_core/env", () => ({
   },
 }));
 
-import { createOpenCodeConversation, getIntegrationStatus, OpenCodeError, sendOpenCodePrompt, sendOpenCodePromptDetailed } from "./openCode";
+import { createOpenCodeConversation, getIntegrationStatus, interruptOpenCodeSession, OpenCodeCancellationError, OpenCodeError, sendOpenCodePrompt, sendOpenCodePromptDetailed } from "./openCode";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -331,5 +331,33 @@ describe("OpenCode chat adapter", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     await expect(sendOpenCodePrompt("ses_1234567890", "malformed test")).rejects.toThrow("without a text reply");
+  });
+
+  it("interrupts only the selected OpenCode V2 session and reports the server acknowledgement", async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      expect(String(input)).toBe("http://127.0.0.1:4096/api/session/ses_1234567890/interrupt");
+      expect(init?.method).toBe("POST");
+      expect(init?.body).toBeUndefined();
+      return jsonResponse({ data: { interrupted: true } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(interruptOpenCodeSession("ses_1234567890")).resolves.toEqual({ interrupted: true });
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(`Basic ${Buffer.from("opencode:test-password").toString("base64")}`);
+  });
+
+  it("cancels an in-flight poll delay promptly and does not poll or emit a model answer", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn(async () => jsonResponse({ data: { id: "message-user" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const abortTimer = setTimeout(() => controller.abort(), 20);
+
+    try {
+      await expect(sendOpenCodePromptDetailed("ses_1234567890", "cancel while polling", { signal: controller.signal }))
+        .rejects.toBeInstanceOf(OpenCodeCancellationError);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      clearTimeout(abortTimer);
+    }
   });
 });

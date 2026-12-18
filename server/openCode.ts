@@ -51,6 +51,13 @@ export class OpenCodeError extends Error {
   }
 }
 
+export class OpenCodeCancellationError extends OpenCodeError {
+  constructor() {
+    super("The OpenCode request was cancelled by the owner.");
+    this.name = "OpenCodeCancellationError";
+  }
+}
+
 function openCodeAuthHeader() {
   if (!ENV.openCodeServerPassword) throw new OpenCodeError("The local OpenCode password is missing. Preserve the local data folder and .env before repairing the installation.");
   const token = Buffer.from(`${ENV.openCodeServerUsername}:${ENV.openCodeServerPassword}`, "utf8").toString("base64");
@@ -72,9 +79,10 @@ async function openCodeRequest(path: string, init: RequestInit = {}, timeoutMs =
         ...(init.body ? { "Content-Type": "application/json" } : {}),
         ...init.headers,
       },
-      signal: timedSignal(timeoutMs),
+      signal: init.signal ? AbortSignal.any([init.signal, timedSignal(timeoutMs)]) : timedSignal(timeoutMs),
     });
   } catch {
+    if (init.signal?.aborted) throw new OpenCodeCancellationError();
     throw new OpenCodeError("The local OpenCode service is unavailable. Start Ryze again and check opencode-error.log.", { retryable: true });
   }
   if (!response.ok) {
@@ -137,6 +145,14 @@ async function createOpenCodeSession(title: string) {
 
 export async function createOpenCodeConversation(title: string) {
   return createOpenCodeSession(title);
+}
+
+export async function interruptOpenCodeSession(sessionId: string): Promise<{ interrupted: boolean }> {
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(sessionId)) throw new OpenCodeError("The saved OpenCode conversation ID is invalid.");
+  const response = await openCodeRequest(`/api/session/${encodeURIComponent(sessionId)}/interrupt`, { method: "POST" }, 8_000);
+  const interrupted = response?.data?.interrupted ?? response?.interrupted;
+  if (typeof interrupted !== "boolean") throw new OpenCodeError("OpenCode returned an unreadable interruption result.");
+  return { interrupted };
 }
 
 function extractText(message: OpenCodeMessage) {
@@ -263,32 +279,57 @@ function normalizeMessageTime(time: OpenCodeMessage["time"]): OpenCodeMessage["t
   return { created: normalize(time.created), completed: normalize(time.completed) };
 }
 
-export async function sendOpenCodePromptDetailed(sessionId: string, prompt: string): Promise<OpenCodePromptResult> {
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted) throw new OpenCodeCancellationError();
+}
+
+function abortableDelay(ms: number, signal?: AbortSignal) {
+  if (!signal) return new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const activeSignal = signal;
+  throwIfAborted(activeSignal);
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => finish(resolve), ms);
+    const onAbort = () => finish(() => reject(new OpenCodeCancellationError()));
+    function finish(callback: () => void) {
+      clearTimeout(timer);
+      activeSignal.removeEventListener("abort", onAbort);
+      callback();
+    }
+    activeSignal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export async function sendOpenCodePromptDetailed(sessionId: string, prompt: string, options: { signal?: AbortSignal } = {}): Promise<OpenCodePromptResult> {
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(sessionId)) throw new OpenCodeError("The saved OpenCode conversation ID is invalid.");
   if (prompt.length > 32_000) throw new OpenCodeError("The Ryze/OpenCode prompt exceeded the bounded 32,000-character limit; no request was dispatched.");
+  throwIfAborted(options.signal);
   const encodedId = encodeURIComponent(sessionId);
   const startedAt = Date.now();
   await openCodeRequest(`/api/session/${encodedId}/prompt`, {
     method: "POST",
     body: JSON.stringify({ text: prompt, resume: true }),
+    ...(options.signal ? { signal: options.signal } : {}),
   }, 15_000);
+  throwIfAborted(options.signal);
 
   const deadline = Date.now() + 120_000;
   let transientPollFailures = 0;
   while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await abortableDelay(900, options.signal);
     let result: OpenCodeApiResponse;
     try {
       // Tool calls/results may be returned as separate entries. Filtering to
       // assistant messages here discards the evidence needed for verification.
-      result = await openCodeRequest(`/api/session/${encodedId}/message?limit=40&order=desc`, {}, 8_000) as OpenCodeApiResponse;
+      result = await openCodeRequest(`/api/session/${encodedId}/message?limit=40&order=desc`, options.signal ? { signal: options.signal } : {}, 8_000) as OpenCodeApiResponse;
       transientPollFailures = 0;
     } catch (error) {
+      if (error instanceof OpenCodeCancellationError) throw error;
       if (!(error instanceof OpenCodeError) || !error.retryable || transientPollFailures >= 4) throw error;
       transientPollFailures += 1;
-      await new Promise((resolve) => setTimeout(resolve, Math.min(750 * 2 ** transientPollFailures, 4_000)));
+      await abortableDelay(Math.min(750 * 2 ** transientPollFailures, 4_000), options.signal);
       continue;
     }
+    throwIfAborted(options.signal);
     const rawMessages = Array.isArray(result) ? result : result && typeof result === "object" && Array.isArray(result.data) ? result.data : [];
     const messages = (rawMessages as OpenCodeMessageListEntry[]).map(normalizeMessage);
     const candidates = messages.filter((message) =>
@@ -315,6 +356,7 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
       if (latest.finish === "tool-calls" || latest.finish === "tool_call") continue;
       const answer = extractText(latest);
       if (answer) {
+        throwIfAborted(options.signal);
         return { text: answer.slice(0, 10_000), toolEvidence: collectToolEvidence(recentMessages) };
       }
       // A bounded Ryze tool call is an intermediate assistant message. OpenCode
@@ -328,8 +370,8 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
   throw new OpenCodeError("The model did not finish within two minutes. Check FreeLLMAPI status and retry.");
 }
 
-export async function sendOpenCodePrompt(sessionId: string, prompt: string) {
-  return (await sendOpenCodePromptDetailed(sessionId, prompt)).text;
+export async function sendOpenCodePrompt(sessionId: string, prompt: string, options: { signal?: AbortSignal } = {}) {
+  return (await sendOpenCodePromptDetailed(sessionId, prompt, options)).text;
 }
 
 // Structured evidence is returned for the authenticated live bridge to verify;
