@@ -825,9 +825,15 @@ export function registerWorkerRoutes(app: Express) {
         const queued = await queueTextReply(userId, { ...input.data, isGroup }, `Ryze: I will listen and respond to this group for ${minutes} minute${minutes === 1 ? "" : "s"}.`, undefined, "group-listening-activated");
         return void res.status(202).json({ accepted: true, replyQueued: queued, listening: "active", durationMinutes: minutes });
       }
-      if (authorization.kind === "owner" && input.data.isAddressed === true && (!current || current.status === "expired")) {
+      if ((authorization.kind === "owner" || authorization.kind === "subadmin") && input.data.isAddressed === true && (!current || current.status === "expired")) {
         beginGroupListening(userId, input.data.chatId, input.data.senderId, input.data.workerId, input.data.senderId, input.data.messageId);
-        await queueTextReply(userId, { ...input.data, isGroup }, `Ryze: ${GROUP_LISTENING_PROMPT}`, undefined, "group-listening-prompt");
+        const queued = await queueTextReply(userId, { ...input.data, isGroup }, `Ryze: ${GROUP_LISTENING_PROMPT}`, undefined, "group-listening-prompt");
+        if (authorization.kind === "owner") {
+          const activationSession = await ensureTelegramGroupSession(userId, input.data.chatId);
+          const activationTask = await createTask(userId, activationSession.id, input.data.text, "group_listening_activation");
+          await updateTask(userId, activationTask.id, { status: "COMPLETED", summary: "Group listening activation is pending a duration choice.", completedSteps: 1, totalSteps: 1, completedAt: new Date() });
+          return void res.status(202).json({ accepted: true, replyQueued: queued, listening: "pending", taskId: activationTask.id });
+        }
       }
     }
     const replyInput = { ...input.data, isGroup, displayName: authorization.kind === "subadmin" ? authorization.displayName : undefined };
