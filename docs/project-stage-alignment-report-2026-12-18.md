@@ -280,3 +280,9 @@ Use this statement in future handoffs, release notes, and implementation discuss
 - [`current-stage-handoff.md`](./current-stage-handoff.md)
 - [`ws2-status-2026-12-17.md`](./ws2-status-2026-12-17.md)
 - [`LIVE-TEST-GUIDE-WS2-HyperV-2026-12-17.md`](./LIVE-TEST-GUIDE-WS2-HyperV-2026-12-17.md)
+
+## Approved refinement: Ryze planner, NerdAgent, and peer model providers
+
+The expanded OpenCode plan is refined by [`ryze-two-layer-ai-architecture.md`](./ryze-two-layer-ai-architecture.md). Ryze is the high-layer AI brain, planner, supervisor, verifier, and final-answer layer. NerdAgent is the first governed sub-agent and uses OpenCode for execution. FreeLLMAPI is a selectable model-provider service beside Ryze and NerdAgent, not the system authority or a parent layer. Ollama and other owner-approved providers should be selectable through a provider-neutral profile boundary.
+
+The target flow is owner request → Ryze-generated task contract → NerdAgent/OpenCode execution → structured evidence → Ryze verification → final user result. This replaces the current simpler pattern in which Ryze primarily performs deterministic routing and context preparation before OpenCode handles most language planning. The target planner must be implemented with deterministic contract validation and must preserve the existing permission, checkpoint, rollback, cancellation, approval, and evidence controls.

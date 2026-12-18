@@ -1,0 +1,300 @@
+# Ryze two-layer AI architecture and planner-supervisor design
+
+**Status:** Approved architecture direction
+**Date:** 18 December 2026
+**Repository:** `mohdnurkhairulnizam/RyzeFramework`
+**Branch:** `WS2`
+
+## Architectural decision
+
+Ryze is the high-layer AI controller and system authority. NerdAgent is the first governed sub-agent. NerdAgent is implemented through OpenCode and uses a selectable model provider. FreeLLMAPI is one provider/service option beside Ryze and NerdAgent. It is not the parent of Ryze and it is not conceptually underneath Ryze as a control layer.
+
+The intended relationship is:
+
+```text
+                         +-----------------------------+
+                         |         Ryze AI              |
+                         | high-layer brain/controller  |
+                         | planner, supervisor, verifier|
+                         +--------------+--------------+
+                                        |
+                         task contracts, prompts,
+                         permissions, corrections,
+                         result-validation instructions
+                                        |
+                         +--------------v--------------+
+                         |       NerdAgent              |
+                         | first governed sub-agent     |
+                         | OpenCode execution agent     |
+                         +--------------+--------------+
+                                        |
+                         tools, workspace, execution,
+                         sub-agent coordination
+                                        |
+          +-----------------------------+-----------------------------+
+          |                                                           |
++---------v----------+                                  +-------------v----------+
+| Selectable model   |                                  | Future sub-agents       |
+| provider service   |                                  | spawned by NerdAgent    |
+| FreeLLMAPI         |                                  | governed by Ryze        |
+| Ollama             |                                  | and coordinated by     |
+| another provider   |                                  | NerdAgent               |
++--------------------+                                  +------------------------+
+```
+
+The diagram shows control and service relationships separately. Ryze controls the flow. The model provider supplies inference. NerdAgent performs the delegated agentic work.
+
+## Responsibilities of each layer
+
+### Ryze AI: high-layer brain and authority
+
+Ryze receives the owner's natural-language request and understands the intended objective. It creates a detailed, goal-oriented task contract for NerdAgent instead of forwarding the raw request unchanged.
+
+Ryze is responsible for:
+
+- Understanding the user's objective and expected end product.
+- Separating the desired outcome from incidental wording.
+- Identifying required subtasks, inputs, constraints, and acceptance criteria.
+- Selecting whether to answer directly or delegate to NerdAgent.
+- Selecting an approved model-provider profile for the work.
+- Applying owner, task, channel, workspace, and permission scope.
+- Sending the task contract and execution instructions to NerdAgent.
+- Receiving structured progress and result evidence.
+- Checking the result against the original objective.
+- Requesting bounded correction when the result is incomplete.
+- Rejecting unverifiable or scope-expanding results.
+- Furnishing the final user-facing answer or artifact.
+- Recording the task, plan, evidence, and outcome in Ryze's durable records.
+
+Ryze's planner is an AI capability supported by deterministic controls. The model may propose a plan, but fixed Ryze code validates the plan's schema, scope, permissions, provider, paths, limits, and expected output before execution.
+
+### NerdAgent: first governed sub-agent
+
+NerdAgent is the first subordinate agent that receives a Ryze-generated task contract. NerdAgent is implemented through the OpenCode execution layer.
+
+NerdAgent is responsible for:
+
+- Reading the approved task contract.
+- Planning the execution steps within the contract.
+- Using its own registered OpenCode capabilities.
+- Inspecting approved workspaces and inputs.
+- Running approved tools, tests, and bounded processes.
+- Producing structured progress, evidence, and artifacts.
+- Reporting completion, blockage, uncertainty, or failure to Ryze.
+- Coordinating future subordinate agents only within the permissions delegated by Ryze.
+
+NerdAgent cannot change the owner's objective, widen the approved scope, approve its own promotion, or declare verified completion without evidence.
+
+### Model provider service: inference option beside both layers
+
+A model provider supplies inference to Ryze's planner and to NerdAgent's OpenCode agent. The provider is a replaceable service boundary.
+
+The first supported provider is FreeLLMAPI. Future provider profiles may include:
+
+- Ollama.
+- A direct OpenAI-compatible endpoint.
+- A local model runtime.
+- Another owner-approved hosted provider.
+
+The provider must not own Ryze's task authority or permission policy. It returns model responses. Ryze and NerdAgent apply the system rules around those responses.
+
+## Normal request flow
+
+For a simple request, Ryze may answer directly using its planner model or fixed application logic:
+
+```text
+Owner → Ryze → direct verified answer → Owner
+```
+
+For an agentic request, the intended flow is:
+
+```text
+1. Owner sends a natural-language request to Ryze.
+2. Ryze creates a planning context.
+3. The Ryze planner produces a structured task contract.
+4. Fixed Ryze validation checks the contract.
+5. Ryze applies permissions, scope, provider, and approval requirements.
+6. Ryze sends the approved contract to NerdAgent.
+7. NerdAgent uses OpenCode and the selected model provider.
+8. NerdAgent executes approved tools and records evidence.
+9. NerdAgent returns a structured execution report to Ryze.
+10. Ryze verifies the report against the original objective.
+11. Ryze requests a bounded correction or recovery when permitted.
+12. Ryze furnishes the verified final result to the owner.
+```
+
+## Ryze task-contract format
+
+The planner should produce a structure equivalent to:
+
+```json
+{
+  "objective": "Produce the requested end product",
+  "userIntent": "Plain-language interpretation of the owner's request",
+  "deliverables": [
+    {
+      "type": "markdown",
+      "description": "Expected report",
+      "path": "docs/example-report.md"
+    }
+  ],
+  "subtasks": [
+    {
+      "id": "inspect",
+      "description": "Inspect the approved source and evidence",
+      "completionCriteria": ["Required files read", "Evidence recorded"]
+    }
+  ],
+  "inputs": ["Approved repository paths"],
+  "constraints": [
+    "Do not expose secrets",
+    "Do not modify files outside the approved paths"
+  ],
+  "permissions": ["L0_READ", "L1_LOCAL_WRITE"],
+  "workspace": {
+    "allowedPaths": ["docs/"],
+    "maxFiles": 10
+  },
+  "providerProfile": "owner-selected-provider",
+  "acceptanceCriteria": ["Artifact exists", "Validation passes"],
+  "escalation": "Return BLOCKED with the reason when a required gate is unavailable"
+}
+```
+
+This is a design contract, not a request to grant arbitrary access. Fixed Ryze validation must reject malformed, over-broad, owner-mismatched, stale, or permission-escalating plans.
+
+## Progress and result contract
+
+NerdAgent should return structured execution information such as:
+
+```json
+{
+  "status": "COMPLETED",
+  "objectiveDigest": "...",
+  "planDigest": "...",
+  "artifacts": [
+    {
+      "path": "docs/example-report.md",
+      "sha256": "...",
+      "verified": true
+    }
+  ],
+  "steps": [
+    {
+      "id": "inspect",
+      "status": "PASSED",
+      "evidenceDigest": "..."
+    }
+  ],
+  "tests": [
+    {
+      "command": "pnpm check",
+      "status": "PASSED"
+    }
+  ],
+  "limitations": [],
+  "nextAction": null
+}
+```
+
+Ryze must verify artifact existence, hashes, scope, test evidence, objective binding, task binding, and provider/session identity before furnishing a success result.
+
+## Future sub-agent model
+
+NerdAgent is the first sub-agent. In the future, NerdAgent may request or coordinate additional sub-agents, but Ryze remains the high-layer authority.
+
+The future relationship is:
+
+```text
+Ryze
+  ├── NerdAgent / OpenCode executor
+  │     ├── Research sub-agent
+  │     ├── Implementer sub-agent
+  │     ├── Reviewer sub-agent
+  │     └── Specialist sub-agent
+  └── Direct Ryze services and provider profiles
+```
+
+Future sub-agents must receive explicit owner/task/delegation bindings from the governed orchestration layer. They must not inherit permissions simply because NerdAgent created them. Ryze must be able to cancel, inspect, reassign, reject, and reconcile their work.
+
+## Replaceable model-provider architecture
+
+The model-provider layer should use a normalized provider profile rather than hard-coding FreeLLMAPI into the planner or agent design.
+
+A provider profile should contain:
+
+- Provider identifier and display name.
+- API compatibility type.
+- Base URL or local runtime address.
+- Credential reference held outside ordinary prompts.
+- Selected model or automatic-selection policy.
+- Capability metadata such as tool calling, structured output, vision, and context size.
+- Network and privacy classification.
+- Owner authorization state.
+- Health and last-test result.
+
+The normalized path should be:
+
+```text
+Ryze Planner / NerdAgent
+          ↓
+     ModelProvider interface
+          ↓
+FreeLLMAPI | Ollama | OpenAI-compatible provider | future provider
+```
+
+FreeLLMAPI remains the current Windows gateway and sidecar integration. Ollama should be added as a provider option through the same profile and health-check boundary, not through a special-case rewrite of Ryze's planner or NerdAgent.
+
+Provider selection must be visible in the capability inventory and execution evidence. A model response must identify the provider profile or a safe provider digest without exposing credentials.
+
+## Permission and safety boundary
+
+The two-layer architecture increases planning quality and delegation clarity. It does not remove Ryze's controls.
+
+- Ryze owns the final permission decision.
+- NerdAgent receives only the approved task contract.
+- The model provider receives prompts and model requests but no authority to grant permissions.
+- Tool permissions remain outside model reasoning.
+- External actions require their existing prepared-action and approval gates.
+- Source or skill promotion requires checkpoint, exact digest binding, owner approval, verification, and rollback.
+- Direct-host execution remains explicitly uncontained when selected.
+- Hyper-V or another verified OS boundary remains separate security evidence.
+- Prompt-injection content is treated as untrusted task data.
+- A sub-agent cannot approve or promote its own output.
+
+## Implementation sequence
+
+1. Add a provider-neutral `ModelProvider` contract and provider-profile status model.
+2. Preserve FreeLLMAPI as the current provider implementation.
+3. Add a bounded Ryze planner call that returns a validated task contract.
+4. Add task-contract persistence with owner, session, provider, plan, and digest binding.
+5. Change NerdAgent/OpenCode dispatch to accept the validated contract.
+6. Add structured progress and result-report ingestion.
+7. Add Ryze result verification and final-answer furnishing.
+8. Add bounded correction and recovery loops.
+9. Add an Ollama provider profile and local health check.
+10. Add multi-sub-agent delegation only after the first NerdAgent flow is accepted.
+11. Add restart reconciliation, cancellation, and duplicate-prevention tests.
+12. Perform owner-side Windows acceptance for each provider and execution boundary.
+
+## Acceptance criteria
+
+The architecture is accepted only when:
+
+- A normal-language owner request produces a distinct Ryze task contract.
+- The contract is persisted and digest-bound to the owner and task.
+- NerdAgent receives the contract rather than only the raw user text.
+- NerdAgent executes through OpenCode within the approved scope.
+- The selected provider is visible and replaceable through configuration.
+- Ryze verifies the structured result against the original objective.
+- Failed or incomplete work is reported honestly or recovered through a bounded path.
+- A provider change does not change Ryze's authority or permission policy.
+- An Ollama profile can be tested without changing the planner contract.
+- Future sub-agents receive explicit delegated bindings and cannot inherit authority implicitly.
+- The full flow survives restart, cancellation, stale approval, replay, and provider failure tests.
+
+## Current status
+
+This document records the approved architecture direction and implementation plan. The repository already contains governed OpenCode execution, runtime capability inspection, task lifecycle, evidence, specialist orchestration slices, and provider configuration for FreeLLMAPI. The complete Ryze planner call, provider-neutral abstraction, NerdAgent contract dispatch, final verification loop, and Ollama provider are implementation work for Stage 3.
+
+This architecture does not change the current stage status: Stage 3 remains incomplete until its workstream and intended-environment gates are closed.

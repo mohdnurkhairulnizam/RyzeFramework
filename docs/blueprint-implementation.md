@@ -412,3 +412,9 @@ The full terminology and status alignment is recorded in [`project-stage-alignme
 The expanded OpenCode plan is now part of the implementation direction. It classifies access from `L0_READ` through `L6_SELF_EVOLUTION`, maintains owner-controlled `bounded`, `owner-authorized`, and explicitly uncontained `master-owner-unsafe` modes, and requires visible/auditable/revocable identity binding. It preserves workspace limits, checkpoints, rollback, cancellation, output limits, secret redaction, network controls, prompt-injection defenses, stale-identity checks, emergency stop, and restart reconciliation.
 
 The plan expands Ryze's owner-authorized capability surface without changing the origin completion criteria or treating direct-host execution as a security boundary. Hyper-V or another independently verified OS boundary remains separate evidence. Stage 3 remains incomplete until its outstanding workstream and intended-environment gates are closed.
+
+## Two-layer Ryze AI architecture and provider selection — 18 December 2026
+
+The approved architecture specification is [`ryze-two-layer-ai-architecture.md`](./ryze-two-layer-ai-architecture.md). Ryze is the high-layer AI brain, planner, supervisor, verifier, and final-answer layer. NerdAgent is the first governed sub-agent implemented through OpenCode. FreeLLMAPI is a replaceable model-provider service beside both layers, with future provider profiles for Ollama and other owner-approved runtimes.
+
+The planned implementation adds a real Ryze planning step that converts normal-language requests into validated goal/task contracts. NerdAgent receives the contract, executes through OpenCode, and returns structured evidence. Ryze verifies the evidence against the original objective before furnishing the final result. This is an implementation upgrade to the current bounded context-injection path; it does not weaken permission, approval, checkpoint, rollback, cancellation, or evidence controls.

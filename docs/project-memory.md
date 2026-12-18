@@ -90,3 +90,11 @@ The canonical terminology and status alignment report is [`project-stage-alignme
 The report defines stage, phase, milestone, workstream, work package, slice, gate, checkpoint, evidence class, and live acceptance so future handoffs do not use these terms interchangeably. It also records the expanded OpenCode capability plan: capability inventory, owner-controlled modes, L0_READ through L6_SELF_EVOLUTION permission levels, checkpoints, rollback, cancellation, redaction, network controls, stale-identity checks, emergency stop, and explicit acceptance gates.
 
 Direct-host execution remains an owner-authorized uncontained mode. It is not verified isolation and is not WS2 security evidence. Hyper-V remains an optional verified security boundary. The owner-confirmed Telegram group-listening behavior remains closed only for that tested capability and package lineage; overall Stage 3 remains incomplete.
+
+## Two-layer Ryze AI architecture and replaceable model providers — 18 December 2026
+
+The owner clarified the target architecture in [`ryze-two-layer-ai-architecture.md`](./ryze-two-layer-ai-architecture.md). Ryze is the high-layer AI brain, planner, supervisor, verifier, and final-answer layer. NerdAgent is the first governed sub-agent implemented through OpenCode. FreeLLMAPI is a selectable model-provider service beside Ryze and NerdAgent, not the authority over Ryze. Future providers include Ollama and other owner-approved local or OpenAI-compatible providers.
+
+The planned flow is owner request → Ryze planner → validated goal/task contract → NerdAgent/OpenCode → selected model provider and approved tools → structured execution result → Ryze verification and final furnishing. The planner must generate a detailed task contract instead of merely copying the owner's raw prompt to OpenCode. Future sub-agents may be coordinated by NerdAgent but require explicit Ryze-governed owner/task/delegation bindings.
+
+The next Manus continuation instructions are in [`NEXT-MANUS-CONTINUATION-PROMPT.md`](./NEXT-MANUS-CONTINUATION-PROMPT.md). They authorize autonomous continuation on `WS2` without routine confirmation, while preserving all existing gates and honest Stage 3 status.

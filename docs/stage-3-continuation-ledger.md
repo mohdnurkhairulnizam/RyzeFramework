@@ -646,3 +646,9 @@ Focused evidence for this change is Python worker tests 11/11, server group/time
 The canonical cross-stage terminology and status report is [`project-stage-alignment-report-2026-12-18.md`](./project-stage-alignment-report-2026-12-18.md). It defines stage, phase, milestone, workstream, work package, slice, gate, checkpoint, evidence class, live acceptance, and scoped closure. It records Stage 1 as closed for sequencing/foundation scope, Stage 2 as closed with owner approval for its documented scope, Stage 3 as incomplete, and Stage 4 as future design work.
 
 The expanded OpenCode plan adds an explicit capability inventory and L0_READ through L6_SELF_EVOLUTION access levels, plus bounded/owner-authorized/master-owner-unsafe profiles. It retains owner binding, auditability, revocation, checkpoints, rollback, process cancellation, output limits, redaction, network controls, stale-identity checks, emergency stop, and restart reconciliation. Direct-host execution is owner-authorized but uncontained; it is not Hyper-V evidence and does not close WS2 or Stage 3.
+
+## Two-layer Ryze AI planner/supervisor direction — 2026-12-18
+
+The approved architecture is recorded in [`ryze-two-layer-ai-architecture.md`](./ryze-two-layer-ai-architecture.md). Ryze is the high-layer AI brain and authority. NerdAgent is the first governed sub-agent through OpenCode. FreeLLMAPI is a replaceable provider service beside both layers; Ollama and other owner-approved providers should use the same provider-profile boundary.
+
+The next implementation direction is a real Ryze planner call that produces a validated goal/task contract, NerdAgent dispatch through OpenCode, structured evidence return, Ryze result verification, and final user-facing furnishing. This is not a permission bypass. Existing owner binding, scope limits, approvals, checkpoints, rollback, cancellation, redaction, network controls, and honest Stage 3 gates remain in force.
