@@ -210,7 +210,7 @@ beforeAll(async () => {
     // ENV was imported lazily with the production modules and must read the
     // scripted provider URL; no production process had started before this point.
     const env = await import("./_core/env");
-    expect(env.ENV.freeLlmApiBaseUrl).toBe(provider.url);
+    expect(env.ENV.freeLlmApiBaseUrl).toBe(`${provider.url}/v1`);
     const profile = ryze.profile.createOpenCodeGeneratedProfile({ workspaceDir: path.join(root, "opencode-workspace"), pluginDir: path.join(root, "opencode-tool-plugin"), gatewayUrl: provider.url });
     const generated = profile.write();
     for (const file of [generated.configPath, generated.pluginPath]) {
@@ -299,7 +299,13 @@ afterAll(async () => {
     tasks: [firstTask, secondTask, duplicateTask, approvalTask, textTask].filter(Boolean),
     lifecycle: { states: observedLifecycleStates, approvalDeniedStaysResumable: approvalTask?.lifecycleState === "CONTINUING" && approvalTask.executionEvidence.results === 0, modelTextDoesNotVerifyAction: textTask?.executionEvidence.verified === false },
     memory: { firstId: firstMemoryId, secondSessionRetrievedId: secondTask?.executionEvidence.correlatedCallIds?.length ? firstMemoryId : null, duplicateDecision: duplicateTask?.openCodeMessageSummary.toolParts.find(part => part.name === "ryze_write_memory")?.decision ?? null, canonicalStorage: "canonical-stage2-sqlite" },
-    adapterCapture: { structuredCallsObserved: [firstTask, secondTask, duplicateTask].every(task => (task?.executionEvidence.toolCalls ?? 0) >= 2), structuredResultsObserved: [firstTask, secondTask, duplicateTask].every(task => (task?.executionEvidence.results ?? 0) >= 2), correlatedCallIds: callIds, callIdCorrelationComplete: callIds.length === 6, nativeSeparateMessageResults: [firstTask, secondTask, duplicateTask].every(task => (task?.openCodeMessageSummary.assistantMessages ?? 0) >= 3) },
+    adapterCapture: {
+      structuredCallsObserved: [{ task: firstTask, expected: 2 }, { task: secondTask, expected: 1 }, { task: duplicateTask, expected: 2 }].every(({ task, expected }) => task?.executionEvidence.toolCalls === expected),
+      structuredResultsObserved: [{ task: firstTask, expected: 2 }, { task: secondTask, expected: 1 }, { task: duplicateTask, expected: 2 }].every(({ task, expected }) => task?.executionEvidence.results === expected),
+      correlatedCallIds: callIds,
+      callIdCorrelationComplete: callIds.length === 5 && new Set(callIds).size === 5 && callIds.every(Boolean),
+      nativeToolPartsObserved: [firstTask, secondTask, duplicateTask].every(task => Boolean(task?.openCodeMessageSummary.partTypes.includes("tool")) && (task?.openCodeMessageSummary.assistantMessages ?? 0) >= 2),
+    },
     authorization: authorizationEvidence,
     security: { ...securityEvidence, resultBodiesSecretFree: !JSON.stringify([firstTask, secondTask, duplicateTask, approvalTask, textTask]).includes(providerToken), memoryWriteSecretBoundary: "enforced: server/nonSecretContent.ts rejects credential-like memory content before persistence in both ryze_write_memory and createReviewedMemory; covered by unit tests, not exercised as a live credential write in this run" },
     resolvedDefects: [
@@ -433,6 +439,10 @@ describe.skipIf(!LIVE)("real OpenCode governed two-round acceptance", () => {
     expect(firstTask.openCodeMessageSummary.toolParts.filter(part => part.status === "completed")).toHaveLength(2);
     expect(firstTask.executionEvidence.correlatedCallIds).toHaveLength(2);
     expect(secondTask.executionEvidence.correlatedCallIds).toHaveLength(1);
+    expect(duplicateTask.executionEvidence.correlatedCallIds).toHaveLength(2);
+    const correlatedCallIds = [firstTask, secondTask, duplicateTask].flatMap(task => task.executionEvidence.correlatedCallIds);
+    expect(correlatedCallIds).toHaveLength(5);
+    expect(new Set(correlatedCallIds).size).toBe(5);
     for (const task of [firstTask, secondTask, duplicateTask]) {
       expect(task.executionEvidence.correlatedCallIds.length).toBeGreaterThanOrEqual(1);
       expect(task.openCodeMessageSummary.toolParts.every(part => Boolean(part.callId))).toBe(true);
