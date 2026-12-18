@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { consumeApprovedApprovalRequest, createApprovalRequest, getRyzeSessionForOpenCodeSession, getUserByOpenId } from "./db";
+import { consumeApprovedApprovalRequest, createApprovalRequest, getPlannerOpenCodeSessionBinding, getRyzeSessionForOpenCodeSession, getUserByOpenId } from "./db";
 import { ENV } from "./_core/env";
 import { executeOpenCodeToolRequest } from "./openCodeToolIntegration";
 import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
@@ -16,6 +16,10 @@ const requestSchema = z.object({
 
 export function isActiveOwnerToolSession(session: { status: string; telegramSubadminId: number | null } | null): boolean {
   return Boolean(session && session.status === "active" && session.telegramSubadminId === null);
+}
+
+export function isActivePlannerContractBinding(binding: { status: string } | null): boolean {
+  return binding === null || binding.status === "DISPATCHED";
 }
 
 export function isLoopbackAddress(address: string | undefined): boolean {
@@ -61,6 +65,11 @@ export function registerOpenCodeToolBridge(app: Express): void {
       const ryzeSession = await getRyzeSessionForOpenCodeSession(owner.id, parsed.data.sessionId);
       if (!isActiveOwnerToolSession(ryzeSession)) {
         res.status(403).json({ error: "OpenCode tools are available only to an active owner dashboard session." });
+        return;
+      }
+      const plannerBinding = await getPlannerOpenCodeSessionBinding(owner.id, parsed.data.sessionId);
+      if (!isActivePlannerContractBinding(plannerBinding)) {
+        res.status(403).json({ error: "Planner-bound OpenCode tools are available only while their server-bound contract is dispatched." });
         return;
       }
       const researchToken = typeof req.headers["x-ryze-research-run-token"] === "string" ? req.headers["x-ryze-research-run-token"] : "";

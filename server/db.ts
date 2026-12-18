@@ -13,6 +13,8 @@ import {
   ryzeFiles,
   ryzeMemory,
   ryzeOpenCodeSessions,
+  ryzePlannerOpenCodeSessions,
+  ryzePlannerContracts,
   ryzeSessions,
   ryzeSettings,
   ryzeFreeLlmApiProfiles,
@@ -51,7 +53,7 @@ import { assertImmutableApprovedFields, assertSkillStatusTransition, assertValid
 import { encryptProfileExport, decryptProfileExport, encryptStoredApiKey, maskApiKey, profileView, decryptProfileSecret, validateProfileInput } from "./freeLlmApiProfiles";
 import { approvalArgumentKeys, approvalExpiresAt, isApprovalCurrent } from "./approvalRequests";
 import { continuationInputDigest, isContinuationExpired, validateContinuationText, type OwnerContinuationKind } from "./ownerContinuation";
-import { reconcileRyzePlannerContractsOnStartup } from "./ryzePlannerContractStore";
+import { reconcileRyzePlannerContractsOnStartup, SQLiteRyzePlannerContractStore } from "./ryzePlannerContractStore";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _sqlite: Database.Database | null = null;
@@ -748,7 +750,43 @@ export async function getRyzeSessionForOpenCodeSession(userId: number, openCodeS
     .innerJoin(ryzeSessions, eq(ryzeOpenCodeSessions.ryzeSessionId, ryzeSessions.id))
     .where(and(eq(ryzeOpenCodeSessions.userId, userId), eq(ryzeOpenCodeSessions.openCodeSessionId, openCodeSessionId), eq(ryzeSessions.userId, userId)))
     .limit(1);
-  return session ?? null;
+  const [plannerSession] = await db.select({
+    id: ryzeSessions.id,
+    telegramSubadminId: ryzeSessions.telegramSubadminId,
+    telegramSubadminVersion: ryzeSessions.telegramSubadminVersion,
+    status: ryzeSessions.status,
+  }).from(ryzePlannerOpenCodeSessions)
+    .innerJoin(ryzePlannerContracts, eq(ryzePlannerOpenCodeSessions.contractId, ryzePlannerContracts.contractId))
+    .innerJoin(ryzeSessions, eq(ryzePlannerOpenCodeSessions.ryzeSessionId, ryzeSessions.id))
+    .where(and(
+      eq(ryzePlannerOpenCodeSessions.ownerId, userId),
+      eq(ryzePlannerOpenCodeSessions.openCodeSessionId, openCodeSessionId),
+      eq(ryzePlannerContracts.ownerId, userId),
+      eq(ryzePlannerContracts.sessionId, ryzePlannerOpenCodeSessions.ryzeSessionId),
+      eq(ryzeSessions.userId, userId),
+    )).limit(1);
+  if (plannerSession && !await getPlannerOpenCodeSessionBinding(userId, openCodeSessionId)) return null;
+  if (session && plannerSession) return null;
+  return plannerSession ?? session ?? null;
+}
+
+export async function getPlannerOpenCodeSessionBinding(userId: number, openCodeSessionId: string) {
+  await requireDb();
+  const mapping = getSqlite().prepare(`SELECT contractId, ownerId, ryzeSessionId
+    FROM ryze_planner_opencode_sessions WHERE ownerId = ? AND openCodeSessionId = ?`).get(userId, openCodeSessionId) as {
+      contractId: string; ownerId: number; ryzeSessionId: string;
+    } | undefined;
+  if (!mapping || Number(mapping.ownerId) !== userId) return null;
+  const contract = new SQLiteRyzePlannerContractStore(getSqlite()).get(userId, mapping.contractId);
+  if (!contract || contract.sessionId !== mapping.ryzeSessionId) return null;
+  return {
+    contractId: contract.contractId,
+    ownerId: contract.ownerId,
+    taskId: contract.taskId,
+    sessionId: contract.sessionId,
+    contractDigest: contract.contractDigest,
+    status: contract.status,
+  };
 }
 
 export async function isTelegramSenderAllowed(userId: number, telegramUserId: string, telegramUsername?: string) {
@@ -904,6 +942,9 @@ export async function getOpenCodeSessionId(userId: number, ryzeSessionId: string
 
 export async function saveOpenCodeSessionId(userId: number, ryzeSessionId: string, openCodeSessionId: string) {
   const db = await requireDb();
+  const [plannerMapping] = await db.select({ contractId: ryzePlannerOpenCodeSessions.contractId })
+    .from(ryzePlannerOpenCodeSessions).where(eq(ryzePlannerOpenCodeSessions.openCodeSessionId, openCodeSessionId)).limit(1);
+  if (plannerMapping) throw new Error("Cannot reuse a planner-contract OpenCode session for an ordinary Ryze session.");
   const ownedSession = await db.select({ id: ryzeSessions.id }).from(ryzeSessions)
     .where(and(eq(ryzeSessions.id, ryzeSessionId), eq(ryzeSessions.userId, userId))).limit(1);
   if (!ownedSession[0]) throw new Error("Cannot link an OpenCode session to a Ryze session owned by another user.");
@@ -914,9 +955,33 @@ export async function saveOpenCodeSessionId(userId: number, ryzeSessionId: strin
     });
 }
 
+export async function savePlannerOpenCodeSessionId(userId: number, contractId: string, openCodeSessionId: string) {
+  await requireDb();
+  if (!Number.isSafeInteger(userId) || userId < 1 || !/^[A-Za-z0-9_-]{8,100}$/.test(openCodeSessionId)) {
+    throw new Error("Planner OpenCode session identity is invalid.");
+  }
+  const sqlite = getSqlite();
+  return sqlite.transaction(() => {
+    const contract = new SQLiteRyzePlannerContractStore(sqlite).get(userId, contractId);
+    if (!contract) throw new Error("Planner OpenCode session owner/task/session binding is invalid.");
+    if (contract.status !== "PREPARED") throw new Error("Planner OpenCode session can only be bound to a prepared contract.");
+    const existing = sqlite.prepare("SELECT openCodeSessionId FROM ryze_planner_opencode_sessions WHERE contractId = ?").get(contractId) as { openCodeSessionId: string } | undefined;
+    if (existing) {
+      if (existing.openCodeSessionId === openCodeSessionId) return;
+      throw new Error("Planner contract already has a different OpenCode session; refusing remap.");
+    }
+    const collision = sqlite.prepare(`SELECT 1 AS found FROM ryze_opencode_sessions WHERE openCodeSessionId = ?
+      UNION ALL SELECT 1 AS found FROM ryze_planner_opencode_sessions WHERE openCodeSessionId = ? LIMIT 1`).get(openCodeSessionId, openCodeSessionId);
+    if (collision) throw new Error("OpenCode session is already bound to another Ryze session or planner contract.");
+    sqlite.prepare(`INSERT INTO ryze_planner_opencode_sessions (contractId, ownerId, ryzeSessionId, openCodeSessionId)
+      VALUES (?, ?, ?, ?)`).run(contractId, userId, contract.sessionId, openCodeSessionId);
+  })();
+}
+
 export async function clearOpenCodeSessionMappings(userId: number) {
   const db = await requireDb();
   await db.delete(ryzeOpenCodeSessions).where(eq(ryzeOpenCodeSessions.userId, userId));
+  await db.delete(ryzePlannerOpenCodeSessions).where(eq(ryzePlannerOpenCodeSessions.ownerId, userId));
 }
 
 export async function createTask(userId: number, sessionId: string, prompt: string, action: string) {

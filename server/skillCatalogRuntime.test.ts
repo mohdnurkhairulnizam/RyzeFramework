@@ -7,6 +7,7 @@ const dbMocks = vi.hoisted(() => ({
   addTaskLog: vi.fn(),
   getSqliteDatabase: vi.fn(),
   getOpenCodeSessionId: vi.fn(),
+  savePlannerOpenCodeSessionId: vi.fn(),
   saveOpenCodeSessionId: vi.fn(),
   listActiveSkillGuidance: vi.fn(),
   updateTask: vi.fn(),
@@ -53,6 +54,7 @@ describe("approved skill guidance at OpenCode runtime", () => {
     seedPlannerPersistence();
     plannerMocks.shouldUseRyzePlanner.mockReturnValue(false);
     dbMocks.getOpenCodeSessionId.mockResolvedValue("opencode-session");
+    openCodeMocks.createOpenCodeConversation.mockResolvedValue("opencode-session-planner");
     dbMocks.listActiveSkillGuidance.mockResolvedValue([
       {
         skillId: "safe-summarization",
@@ -158,10 +160,12 @@ describe("approved skill guidance at OpenCode runtime", () => {
 
     expect(result.success).toBe(false);
     expect(plannerMocks.buildNerdAgentContractPrompt).toHaveBeenCalledWith(plan, expect.objectContaining({ agentId: "nerdagent", ownerId: 73, taskId: "task-contract", sessionId: "session-73", contractDigest: plan.digest }), "Build a report and verify each finding", expect.any(String), undefined);
-    expect(openCodeMocks.sendOpenCodePrompt).toHaveBeenCalledWith("opencode-session", "[validated contract prompt]");
+    expect(openCodeMocks.createOpenCodeConversation).toHaveBeenCalledWith("Ryze planner contract");
+    expect(openCodeMocks.sendOpenCodePrompt).toHaveBeenCalledWith("opencode-session-planner", "[validated contract prompt]");
     expect(plannerMocks.verifyRyzeResult).toHaveBeenCalledWith(expect.objectContaining({ plan, answer: "Summary complete.", toolEvidence: [] }));
     const stored = sqlite.prepare("SELECT contractId, ownerId, taskId, sessionId, contractDigest, contractJson, status FROM ryze_planner_contracts").get() as Record<string, unknown>;
     expect(stored).toMatchObject({ ownerId: 73, taskId: "task-contract", sessionId: "session-73", contractDigest: plan.digest, status: "INCOMPLETE" });
+    expect(dbMocks.savePlannerOpenCodeSessionId).toHaveBeenCalledWith(73, stored.contractId, "opencode-session-planner");
     expect(JSON.parse(String(stored.contractJson))).toEqual(contract);
     const [, dispatchedIdentity] = plannerMocks.buildNerdAgentContractPrompt.mock.calls[0] as [unknown, Record<string, unknown>];
     expect(dispatchedIdentity).toEqual({ agentId: "nerdagent", delegationId: stored.contractId, ownerId: 73, taskId: "task-contract", sessionId: "session-73", contractDigest: plan.digest });

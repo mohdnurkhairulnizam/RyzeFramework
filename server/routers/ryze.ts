@@ -11,6 +11,7 @@ import {
   ensureSession,
   exportUserSandbox,
   getOpenCodeSessionId,
+  savePlannerOpenCodeSessionId,
   getDashboard,
   getTelegramControl,
   issueTelegramSecretCode,
@@ -573,10 +574,16 @@ export async function runOpenCodeChat(
       // A legacy/test adapter may not export the optional detailed method.
     }
     const dispatchPrompt = plannerPlan ? prompt : prompt.slice(0, 5000);
-    let openCodeSessionId = await getOpenCodeSessionId(userId, sessionId);
-    if (!openCodeSessionId) {
-      openCodeSessionId = await openCodeAdapter.createOpenCodeConversation(`Ryze ${sessionId}`);
-      await saveOpenCodeSessionId(userId, sessionId, openCodeSessionId);
+    let openCodeSessionId: string;
+    if (plannerPlan && plannerContractId) {
+      openCodeSessionId = await openCodeAdapter.createOpenCodeConversation("Ryze planner contract");
+      await savePlannerOpenCodeSessionId(userId, plannerContractId, openCodeSessionId);
+    } else {
+      openCodeSessionId = await getOpenCodeSessionId(userId, sessionId) ?? "";
+      if (!openCodeSessionId) {
+        openCodeSessionId = await openCodeAdapter.createOpenCodeConversation(`Ryze ${sessionId}`);
+        await saveOpenCodeSessionId(userId, sessionId, openCodeSessionId);
+      }
     }
     if (plannerPlan && plannerContractStore && plannerContractId && plannerContractDigest) plannerContractStore.transition({ ownerId: userId, contractId: plannerContractId, contractDigest: plannerContractDigest, expectedStatus: "PREPARED", status: "DISPATCHED" });
     const openCodeResult = typeof detailedPrompt === "function"

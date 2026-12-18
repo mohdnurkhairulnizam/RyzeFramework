@@ -31,23 +31,30 @@ describe("durable approval expiry migration", () => {
     expect(indexes.some(index => index.name === "ryze_approval_requests_expiry_idx")).toBe(true);
   });
 
-  it("applies all 32 journaled migrations through the production runner on a fresh database", () => {
+  it("applies all 33 journaled migrations through the production runner on a fresh database", () => {
     sqlite = new Database(":memory:");
     const migrationsFolder = path.resolve(process.cwd(), "drizzle/sqlite");
     const journal = JSON.parse(readFileSync(path.join(migrationsFolder, "meta", "_journal.json"), "utf8")) as { entries: Array<{ tag: string; when: number }> };
 
     migrateRyzeDatabase(drizzle(sqlite), sqlite, migrationsFolder);
 
-    expect(journal.entries).toHaveLength(32);
-    expect(journal.entries.at(-1)?.tag).toBe("0031_approval_request_expiry");
+    expect(journal.entries).toHaveLength(33);
+    expect(journal.entries.at(-1)?.tag).toBe("0032_planner_opencode_sessions");
     const applied = sqlite.prepare("SELECT created_at FROM __drizzle_migrations ORDER BY created_at").all() as Array<{ created_at: number }>;
-    expect(applied).toHaveLength(32);
+    expect(applied).toHaveLength(33);
     expect(applied.some(migration => migration.created_at === journal.entries.at(-1)?.when)).toBe(true);
     expect(sqlite.pragma("table_info('ryze_approval_requests')")).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "expiresAt", type: "INTEGER" }),
     ]));
     expect(sqlite.pragma("index_list('ryze_approval_requests')")).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "ryze_approval_requests_expiry_idx" }),
+    ]));
+    expect(sqlite.pragma("table_info('ryze_planner_opencode_sessions')")).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "contractId", type: "TEXT" }),
+      expect.objectContaining({ name: "openCodeSessionId", type: "TEXT" }),
+    ]));
+    expect(sqlite.pragma("index_list('ryze_planner_opencode_sessions')")).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "ryze_planner_opencode_sessions_opencode_id_uq", unique: 1 }),
     ]));
   });
 });

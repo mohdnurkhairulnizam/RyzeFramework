@@ -225,6 +225,13 @@
       "when": 1797607801659,
       "tag": "0031_approval_request_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797609000000,
+      "tag": "0032_planner_opencode_sessions",
+      "breakpoints": true
     }
   ]
 }

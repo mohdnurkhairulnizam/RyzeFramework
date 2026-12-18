@@ -100,6 +100,17 @@ export const ryzePlannerContracts = sqliteTable("ryze_planner_contracts", {
   check("ryze_planner_contracts_provider_ck", sql`${table.plannerProviderProfileId} IN ('freellmapi','ollama') AND ${table.executorProviderProfileId} = 'freellmapi'`),
 ]);
 
+export const ryzePlannerOpenCodeSessions = sqliteTable("ryze_planner_opencode_sessions", {
+  contractId: text("contractId").primaryKey().references(() => ryzePlannerContracts.contractId, { onDelete: "cascade" }),
+  ownerId: integer("ownerId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  ryzeSessionId: text("ryzeSessionId").notNull().references(() => ryzeSessions.id, { onDelete: "cascade" }),
+  openCodeSessionId: text("openCodeSessionId").notNull(),
+  createdAt: timestampMs("createdAt"),
+}, (table) => [
+  uniqueIndex("ryze_planner_opencode_sessions_opencode_id_uq").on(table.openCodeSessionId),
+  index("ryze_planner_opencode_sessions_owner_session_idx").on(table.ownerId, table.ryzeSessionId),
+]);
+
 export const ryzeOwnerContinuations = sqliteTable("ryze_owner_continuations", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
