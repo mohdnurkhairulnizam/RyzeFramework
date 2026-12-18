@@ -480,8 +480,10 @@ class Worker:
                         except Exception:
                             replied_to_me = False
                     is_addressed = mentioned or replied_to_me
-                    if not is_addressed:
-                        return
+                    # Forward every group text event. The server owns the durable
+                    # listening gate: inactive groups are ignored, pending duration
+                    # replies are accepted, and active listening groups may respond
+                    # without another mention.
                 try:
                     telegram_file = getattr(event.message, "file", None)
                     if telegram_file:
