@@ -81,3 +81,12 @@ The owner confirmed the complete group-listening lifecycle on Windows using the 
 The final defect was in `worker/ryze_telegram_worker.py`: it discarded every unmentioned group message before sending it to the authenticated server API. The worker now forwards group text events, while `server/workerApi.ts` remains the authority that ignores inactive groups, accepts pending duration choices, and processes active listening windows. This preserves the security boundary while enabling the requested behavior.
 
 Owner-tested package: `RyzeFramework-Windows-x64-UpdatePackage-ba2a9c9.zip`; SHA-256 `2ab93f2019d90f7a8a9f4bf51492307ead673ae0b4197fc5ddbb86cfecc37243`; 714 files; package audit PASS. Repository evidence: Python worker tests 11/11, focused server group/timer tests 23/23, TypeScript check PASS. This is owner-confirmed Telegram functionality evidence; it does not close WS2 executable-skill containment, Hyper-V/VM, or the overall Stage 3 gates.
+
+
+## Project stage alignment and expanded OpenCode capability plan — 18 December 2026
+
+The canonical terminology and status alignment report is [`project-stage-alignment-report-2026-12-18.md`](./project-stage-alignment-report-2026-12-18.md). It preserves the origin blueprint as the baseline, records Stage 1 as closed for sequencing/foundation scope, Stage 2 as closed with owner approval for its documented identity and memory scope, Stage 3 as incomplete, and Stage 4 as future design work.
+
+The report defines stage, phase, milestone, workstream, work package, slice, gate, checkpoint, evidence class, and live acceptance so future handoffs do not use these terms interchangeably. It also records the expanded OpenCode capability plan: capability inventory, owner-controlled modes, L0_READ through L6_SELF_EVOLUTION permission levels, checkpoints, rollback, cancellation, redaction, network controls, stale-identity checks, emergency stop, and explicit acceptance gates.
+
+Direct-host execution remains an owner-authorized uncontained mode. It is not verified isolation and is not WS2 security evidence. Hyper-V remains an optional verified security boundary. The owner-confirmed Telegram group-listening behavior remains closed only for that tested capability and package lineage; overall Stage 3 remains incomplete.

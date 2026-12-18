@@ -45,3 +45,9 @@ This bounded Windows/Telegram smoke test is **PASS — owner-confirmed**. It clo
 The owner confirmed the live Windows flow: `@Ryze_Victus hello` → duration prompt → plain `5min` reply → ordinary unmentioned group messages receive replies. The root cause of the preceding failures was an unconditional `if not is_addressed: return` in the Telegram worker, which prevented pending duration replies and active-window messages from reaching the server. The worker now forwards group text; the server applies the durable listening gate.
 
 Validated package: `RyzeFramework-Windows-x64-UpdatePackage-ba2a9c9.zip`; revision `ba2a9c9e8352c318c964356fcaf55822971eded8`; SHA-256 `2ab93f2019d90f7a8a9f4bf51492307ead673ae0b4197fc5ddbb86cfecc37243`. Python worker 11/11, focused server 23/23, TypeScript and package audit PASS. Preserve the status distinction: Telegram group listening is owner-confirmed, but WS2 executable-skill containment and overall Stage 3 are still incomplete.
+
+## Canonical stage alignment and OpenCode capability plan — 18 December 2026
+
+Use [`project-stage-alignment-report-2026-12-18.md`](./project-stage-alignment-report-2026-12-18.md) as the current terminology and status reference. Stage 1 is closed for sequencing/foundation scope, Stage 2 is closed with owner approval for its documented identity and memory scope, Stage 3 is incomplete, and Stage 4 is future design work.
+
+The expanded OpenCode plan is recorded there with L0_READ through L6_SELF_EVOLUTION, owner-controlled bounded/owner-authorized/master-owner-unsafe modes, checkpoints, rollback, cancellation, redaction, network controls, emergency stop, and restart reconciliation. Direct-host execution is explicitly uncontained and is not WS2 security evidence. The owner-confirmed Telegram group-listening behavior is closed for the tested package only; WS2 containment and Stage 3 remain open.

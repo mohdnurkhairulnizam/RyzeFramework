@@ -404,3 +404,11 @@ The Telegram bridge now implements a durable, group-scoped listening window. An 
 The worker/server boundary is intentional: `worker/ryze_telegram_worker.py` forwards group text events, `server/workerApi.ts` enforces inactive/pending/active state, `server/groupListening.ts` owns durable SQLite state and strict duration parsing, and `server/ryzeWakeLoop.ts` handles expiry claims and retry-safe notification. Owner live evidence is recorded in `docs/project-memory.md` and `docs/stage-3-continuation-ledger.md`.
 
 This is a verified Telegram interaction capability, not general autonomous execution. It does not change the blueprint disposition: Stage 3 remains incomplete, WS2 executable-skill Windows containment remains open, and Stage 4 remains design-only.
+
+## Stage alignment and expanded OpenCode capability plan — 18 December 2026
+
+The full terminology and status alignment is recorded in [`project-stage-alignment-report-2026-12-18.md`](./project-stage-alignment-report-2026-12-18.md). The report is the current navigation point for the relationship between origin stages, sequencing phases, milestones, Stage 3 workstreams, work packages, slices, gates, checkpoints, and evidence classes.
+
+The expanded OpenCode plan is now part of the implementation direction. It classifies access from `L0_READ` through `L6_SELF_EVOLUTION`, maintains owner-controlled `bounded`, `owner-authorized`, and explicitly uncontained `master-owner-unsafe` modes, and requires visible/auditable/revocable identity binding. It preserves workspace limits, checkpoints, rollback, cancellation, output limits, secret redaction, network controls, prompt-injection defenses, stale-identity checks, emergency stop, and restart reconciliation.
+
+The plan expands Ryze's owner-authorized capability surface without changing the origin completion criteria or treating direct-host execution as a security boundary. Hyper-V or another independently verified OS boundary remains separate evidence. Stage 3 remains incomplete until its outstanding workstream and intended-environment gates are closed.
