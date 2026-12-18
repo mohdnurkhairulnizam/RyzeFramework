@@ -267,3 +267,19 @@ The helper saves the exact user-level origin, checks common Edge and Chrome loca
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\windows\Test-Ryze-Browser-Validation.ps1' -ClearOrigin
 ```
+
+### PowerShell shortcut for Part 6
+
+The package includes a guarded helper for the documented `bounded-math` fixture. From the Ryze installation directory, run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\windows\Prepare-Ryze-BenignSkillTest.ps1'
+```
+
+The helper verifies that `docs\ws2-live-fixture` is the expected local fixture, creates a temporary copy with input value `7`, and prints the exact private Telegram commands for staging, requesting approval, approving, activating, and running it. It does not send Telegram messages or perform approval automatically. If the fixture is missing or differs from the expected manifest, it stops rather than running another skill.
+
+After the test, remove the temporary copy using the cleanup command printed by the helper, or run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\windows\Prepare-Ryze-BenignSkillTest.ps1' -Clean
+```
