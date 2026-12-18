@@ -157,12 +157,17 @@ describe("approved skill guidance at OpenCode runtime", () => {
     const result = await runOpenCodeChat(73, "session-73", { id: "task-contract", prompt: "Build a report and verify each finding" });
 
     expect(result.success).toBe(false);
-    expect(plannerMocks.buildNerdAgentContractPrompt).toHaveBeenCalledWith(plan, "Build a report and verify each finding", expect.any(String), undefined);
+    expect(plannerMocks.buildNerdAgentContractPrompt).toHaveBeenCalledWith(plan, expect.objectContaining({ agentId: "nerdagent", ownerId: 73, taskId: "task-contract", sessionId: "session-73", contractDigest: plan.digest }), "Build a report and verify each finding", expect.any(String), undefined);
     expect(openCodeMocks.sendOpenCodePrompt).toHaveBeenCalledWith("opencode-session", "[validated contract prompt]");
     expect(plannerMocks.verifyRyzeResult).toHaveBeenCalledWith(expect.objectContaining({ plan, answer: "Summary complete.", toolEvidence: [] }));
-    const stored = sqlite.prepare("SELECT ownerId, taskId, sessionId, contractDigest, contractJson, status FROM ryze_planner_contracts").get() as Record<string, unknown>;
+    const stored = sqlite.prepare("SELECT contractId, ownerId, taskId, sessionId, contractDigest, contractJson, status FROM ryze_planner_contracts").get() as Record<string, unknown>;
     expect(stored).toMatchObject({ ownerId: 73, taskId: "task-contract", sessionId: "session-73", contractDigest: plan.digest, status: "INCOMPLETE" });
     expect(JSON.parse(String(stored.contractJson))).toEqual(contract);
+    const [, dispatchedIdentity] = plannerMocks.buildNerdAgentContractPrompt.mock.calls[0] as [unknown, Record<string, unknown>];
+    expect(dispatchedIdentity).toEqual({ agentId: "nerdagent", delegationId: stored.contractId, ownerId: 73, taskId: "task-contract", sessionId: "session-73", contractDigest: plan.digest });
+    expect(dispatchedIdentity).not.toHaveProperty("permissions");
+    const taskUpdate = dbMocks.updateTask.mock.calls.at(-1)?.[2] as { executionEvidence?: string };
+    expect(JSON.parse(String(taskUpdate.executionEvidence))).toMatchObject({ contractDigest: plan.digest, delegationIdentity: dispatchedIdentity });
     expect(dbMocks.updateTask).toHaveBeenLastCalledWith(73, "task-contract", expect.objectContaining({ status: "IN_PROGRESS", lifecycleState: "RESPONSE_COMPLETED", nextAction: expect.stringContaining("no automatic continuation was dispatched") }));
   });
 });
