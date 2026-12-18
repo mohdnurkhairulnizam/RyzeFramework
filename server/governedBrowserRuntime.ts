@@ -51,7 +51,7 @@ function validateFileBytes(bytes: Buffer,mime: string): void {
   if (mime.startsWith("text/") || mime === "application/json") { const text = new TextDecoder("utf-8",{fatal:true}).decode(bytes); if (text.includes("\0")) throw new Error("Browser download contains binary data."); if (mime === "application/json") JSON.parse(text); }
 }
 export class GovernedBrowserRuntime {
-  readonly store: SQLiteBrowserSessionStore;
+  store: SQLiteBrowserSessionStore;
   private readonly controllers = new Map<string,Controller>();
   private readonly owned = new Set<string>();
   private readonly fileAccess: BrowserFileAccess;
@@ -67,11 +67,12 @@ export class GovernedBrowserRuntime {
     this.store = options.store ?? (options.sqlite ? new SQLiteBrowserSessionStore(options.sqlite,1,options.now) : null as unknown as SQLiteBrowserSessionStore);
     this.fileAccess = options.fileAccess ?? defaultBrowserFileAccess; this.discover = options.discoverBrowser ?? (async () => (await import("./governedBrowserLauncher")).discoverBrowserBinary()); this.launch = options.launchBrowser ?? launchGovernedBrowser; this.adapter = options.processAdapter ?? createBrowserProcessAdapter(); this.factory = options.clientFactory; this.now = options.now ?? Date.now; this.idleTimeoutMs = Math.min(Math.max(options.idleTimeoutMs ?? BROWSER_IDLE_TIMEOUT_MS,60_000),60*60_000); this.maxDownloadBytes = Math.min(options.maxDownloadBytes ?? BROWSER_DOWNLOAD_MAX_BYTES,BROWSER_DOWNLOAD_MAX_BYTES);
   }
-  async initialize(): Promise<void> { this.initialization ??= (async () => { await reconcileBrowserOrphans({ records:this.rawActiveRecords(),adapter:this.adapter }); const owners = this.options.sqlite ? this.ownerIds(this.options.sqlite) : await this.databaseOwnerIds(); for (const ownerId of owners) await this.reconcile(ownerId); })(); await this.initialization; }
+  async initialize(): Promise<void> { if (!this.options.sqlite) (this.options as any).sqlite = await getSqliteDatabase(); if (!this.options.store) (this.options as any).store = new SQLiteBrowserSessionStore((this.options as any).sqlite,1,this.now); this.store = (this.options as any).store; this.initialization ??= (async () => { await reconcileBrowserOrphans({ records:this.rawActiveRecords(),adapter:this.adapter }); const owners = this.options.sqlite ? this.ownerIds(this.options.sqlite) : await this.databaseOwnerIds(); for (const ownerId of owners) await this.reconcile(ownerId); })(); await this.initialization; }
   private rawActiveRecords(): BrowserSessionRecord[] { if (!this.options.sqlite) return []; return this.options.sqlite.prepare("SELECT sessionId,ownerId,state,profileDir,pid,processIdentity FROM ryze_browser_sessions WHERE state IN ('CREATED','RUNNING') ORDER BY updatedAt DESC LIMIT 20").all() as BrowserSessionRecord[]; }
   private ownerIds(sqlite: import("better-sqlite3").Database): number[] { return (sqlite.prepare("SELECT DISTINCT ownerId FROM ryze_browser_sessions ORDER BY ownerId LIMIT 100").all() as Array<{ ownerId:number }>).map(row => row.ownerId); }
   private async databaseOwnerIds(): Promise<number[]> { return this.ownerIds(await getSqliteDatabase()); }
-  private async ready() { if (!this.initialization) { if (!this.options.sqlite) (this.options as any).sqlite = await getSqliteDatabase(); if (!this.options.store) (this.options as any).store = new SQLiteBrowserSessionStore((this.options as any).sqlite,1,this.now); } await this.initialize(); }
+  private async ready() { await this.initialize(); }
+  async getStore(): Promise<SQLiteBrowserSessionStore> { await this.ready(); return this.store; }
   private controller(session: BrowserSessionRecord): Controller { const controller = this.controllers.get(session.sessionId); if (!controller) throw new Error("Browser process is unavailable; close and create a new task/session."); return controller; }
   async status(ownerId: number) { assertBrowserOwner(ownerId); await this.ready(); await this.checkIdle(); const executable = await this.discover(); const sessions = this.store.list(ownerId); return { browserAvailable:Boolean(executable), executableFound:Boolean(executable), activeSessions:sessions.filter(row => row.state==="RUNNING"||row.state==="CREATED").length, sessions:sessions.map(this.sessionView), approvalGating:true, desktopAutomation:"unavailable" as const }; }
   private sessionView(row: BrowserSessionRecord) { return { sessionId:row.sessionId,taskId:row.taskId,state:row.state,url:boundedUrl(row.currentUrl),pid:row.pid,lastActivityAt:row.lastActivityAt,status:row.status }; }

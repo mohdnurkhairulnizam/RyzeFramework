@@ -914,7 +914,7 @@ export function registerWorkerRoutes(app: Express) {
     }
     if (authorization.kind === "owner" && input.data.source !== "timer" && isGovernedBrowserTelegramCommand(input.data.text)) {
       try {
-        const result = await handleGovernedBrowserTelegramCommand({ userId, ownerScope: `owner:${userId}`, text: input.data.text, store: getGovernedBrowserRuntime().store, isPrivate: !isGroup, ownerGroupAuthorized: authorization.kind === "owner" && (!isGroup || input.data.isAddressed === true), chatId: input.data.chatId, senderId: input.data.senderId, onCancel: sessionId => interruptGovernedBrowserSession(userId, sessionId) });
+        const result = await handleGovernedBrowserTelegramCommand({ userId, ownerScope: `owner:${userId}`, text: input.data.text, store: await getGovernedBrowserRuntime().getStore(), isPrivate: !isGroup, ownerGroupAuthorized: authorization.kind === "owner" && (!isGroup || input.data.isAddressed === true), chatId: input.data.chatId, senderId: input.data.senderId, onCancel: sessionId => interruptGovernedBrowserSession(userId, sessionId) });
         const queued = await queueTextReply(userId, replyInput, `Ryze: ${result.reply}`, undefined, `browser-${result.status}`);
         return void res.status(202).json({ accepted: true, replyQueued: queued, browser: result.status });
       } catch (error) {
