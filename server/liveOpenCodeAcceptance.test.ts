@@ -9,7 +9,7 @@ import { ScriptedOpenAiProvider, type LiveAcceptanceScenario, type RecordedProvi
 
 const LIVE = process.env.RYZE_LIVE_OPENCODE === "1";
 const root = mkdtempSync(path.join(os.tmpdir(), "ryze-live-opencode-acceptance-"));
-const date = new Date().toISOString().slice(0, 10);
+const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur" }).format(new Date());
 const providerToken = randomBytes(24).toString("hex");
 const bridgePassword = randomBytes(24).toString("hex");
 const LIVE_TASK_TIMEOUT_MS = 180_000;
@@ -25,6 +25,7 @@ const scenarios: LiveAcceptanceScenario[] = [
   { marker: `${markerPrefix}-duplicate`, write: { category: "experience", memoryType: "episodic", content: writeContent, tags: ["live-opencode", "acceptance"] }, readQuery: markerPrefix, expectedAnswerToken: markerPrefix },
   { marker: `${markerPrefix}-approval`, write: { category: "experience", memoryType: "episodic", content: "unused", tags: [] }, readQuery: markerPrefix, expectedAnswerToken: markerPrefix, toolCall: { name: "ryze_simulate_controlled_script", input: { scriptName: "acceptance.ps1", scriptText: "Write-Output acceptance", dryRun: true } } },
   { marker: `${markerPrefix}-text`, write: { category: "experience", memoryType: "episodic", content: "unused", tags: [] }, readQuery: markerPrefix, expectedAnswerToken: markerPrefix, textOnly: true },
+  { marker: `${markerPrefix}-interrupt`, write: { category: "experience", memoryType: "episodic", content: "unused", tags: [] }, readQuery: markerPrefix, expectedAnswerToken: markerPrefix, stall: true },
 ];
 
 // Import all Ryze modules only after their environment is initialized. The
@@ -73,6 +74,19 @@ let secondTask: TaskResult;
 let duplicateTask: TaskResult;
 let approvalTask: TaskResult;
 let textTask: TaskResult;
+let interruptionEvidence: {
+  taskId: string;
+  openCodeSessionCreated: boolean;
+  ownerProcedureConfirmedInterruption: boolean;
+  providerConnectionClosedByOpenCode: boolean;
+  providerRequestsForMarker: number;
+  taskStatus: string | null;
+  taskLifecycleState: string | null;
+  actionCompleted: boolean;
+  responseCompleted: boolean;
+  taskCompleted: boolean;
+  resultReportedAsSuccess: boolean;
+} | undefined;
 let firstMemoryId = "";
 let versionEvidence: Record<string, unknown> = {};
 function liveProgress(stage: string) { if (LIVE && existsSync(root)) appendFileSync(path.join(root, "worker-progress.log"), `${new Date().toISOString()} pid=${process.pid} ${stage}\n`, { mode: 0o600 }); }
@@ -268,8 +282,8 @@ function stopChild(child: ChildProcess) {
 afterAll(async () => {
   if (!LIVE) { rmSync(root, { recursive: true, force: true }); return; }
   let providerEvidence: readonly RecordedProviderRequest[] = [];
-  if (provider) { providerEvidence = provider.requestEvidence; providerFinished = true; await provider.stop(); }
   if (openCode) { stopChild(openCode); await new Promise(resolve => setTimeout(resolve, 300)); }
+  if (provider) { providerEvidence = provider.requestEvidence; providerFinished = true; await provider.stop(); }
   if (bridge?.listening) await new Promise<void>((resolve, reject) => bridge.close(error => error ? reject(error) : resolve()));
   const conn = ryze?.db ? await ryze.db.getDb() : null;
   const dbTables = conn?.all<any>(ryze.drizzle.sql`SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'ryze_%' ORDER BY name`) ?? [];
@@ -288,7 +302,7 @@ afterAll(async () => {
   const evidence = {
     schemaVersion: 1, generatedAt: new Date().toISOString(), date,
     kind: "live-opencode-integration-acceptance",
-    status: acceptanceCompleted && Object.values(securityEvidence).every(value => value === 0) ? "conditional-partial-known-production-defects" : "failed-or-incomplete",
+    status: acceptanceCompleted && interruptionEvidence?.ownerProcedureConfirmedInterruption === true && interruptionEvidence.providerConnectionClosedByOpenCode === true && interruptionEvidence.providerRequestsForMarker === 1 && interruptionEvidence.taskLifecycleState === "CANCELLED" && interruptionEvidence.actionCompleted === false && interruptionEvidence.responseCompleted === false && interruptionEvidence.taskCompleted === false && interruptionEvidence.resultReportedAsSuccess === false && Object.values(securityEvidence).every(value => value === 0) ? "conditional-partial-known-production-defects" : "failed-or-incomplete",
     environment: versionEvidence,
     integration: {
       ryzeBridge: { host: "127.0.0.1", port: bridgePort, database: "temporary real SQLite via production migrations", localMode: true, toolsEnabled: true },
@@ -297,7 +311,7 @@ afterAll(async () => {
       profile: { permissionShape: "deny * followed by explicit allow of each live-registry Ryze tool", generatorParity: "tested separately without changing the production generator" },
     },
     tasks: [firstTask, secondTask, duplicateTask, approvalTask, textTask].filter(Boolean),
-    lifecycle: { states: observedLifecycleStates, approvalDeniedStaysResumable: approvalTask?.lifecycleState === "CONTINUING" && approvalTask.executionEvidence.results === 0, modelTextDoesNotVerifyAction: textTask?.executionEvidence.verified === false },
+    lifecycle: { states: observedLifecycleStates, approvalDeniedStaysResumable: approvalTask?.lifecycleState === "CONTINUING" && approvalTask.executionEvidence.results === 0, modelTextDoesNotVerifyAction: textTask?.executionEvidence.verified === false, interruption: interruptionEvidence ?? null },
     memory: { firstId: firstMemoryId, secondSessionRetrievedId: secondTask?.executionEvidence.correlatedCallIds?.length ? firstMemoryId : null, duplicateDecision: duplicateTask?.openCodeMessageSummary.toolParts.find(part => part.name === "ryze_write_memory")?.decision ?? null, canonicalStorage: "canonical-stage2-sqlite" },
     adapterCapture: {
       structuredCallsObserved: [{ task: firstTask, expected: 2 }, { task: secondTask, expected: 1 }, { task: duplicateTask, expected: 2 }].every(({ task, expected }) => task?.executionEvidence.toolCalls === expected),
@@ -307,7 +321,8 @@ afterAll(async () => {
       nativeToolPartsObserved: [firstTask, secondTask, duplicateTask].every(task => Boolean(task?.openCodeMessageSummary.partTypes.includes("tool")) && (task?.openCodeMessageSummary.assistantMessages ?? 0) >= 2),
     },
     authorization: authorizationEvidence,
-    security: { ...securityEvidence, resultBodiesSecretFree: !JSON.stringify([firstTask, secondTask, duplicateTask, approvalTask, textTask]).includes(providerToken), memoryWriteSecretBoundary: "enforced: server/nonSecretContent.ts rejects credential-like memory content before persistence in both ryze_write_memory and createReviewedMemory; covered by unit tests, not exercised as a live credential write in this run" },
+    interruption: interruptionEvidence ?? { status: "not-exercised" },
+    security: { ...securityEvidence, resultBodiesSecretFree: !JSON.stringify([firstTask, secondTask, duplicateTask, approvalTask, textTask, interruptionEvidence]).includes(providerToken), memoryWriteSecretBoundary: "enforced: server/nonSecretContent.ts rejects credential-like memory content before persistence in both ryze_write_memory and createReviewedMemory; covered by unit tests, not exercised as a live credential write in this run" },
     resolvedDefects: [
       { id: "WS1-01", severity: "high", resolvedBy: "server/nonSecretContent.ts validateNonSecretMemoryContent wired into server/openCodeLiveTools.ts ryze_write_memory and server/memoryGovernance.ts createReviewedMemory; unit tests server/nonSecretContent.test.ts", status: "fixed_in_source_unit_tested" },
       { id: "WS1-02", severity: "high", resolvedBy: "server/openCode.ts collectToolEvidence reads OpenCode 2.3.0 part.id as callId and parses part.state.content [{type:text,text:json}] payloads; this live run observed correlated call IDs for every tool part", status: "fixed_and_observed_live" },
@@ -316,6 +331,7 @@ afterAll(async () => {
       "The LLM provider is deliberately scripted locally. OpenCode, its plugin execution, the Ryze HTTP bridge, SQLite, memory provider, and runOpenCodeChat lifecycle are real.",
       "Linux sandbox acceptance only; Windows 10 Home and owner-side Telegram worker delivery remain unverified here.",
       "OpenCode native messages use type=tool parts with nested state.result/output. The h criterion's exact detached tool-result message representation is separately unit-covered; this run does not claim to have observed that alternate representation.",
+      "The interruption scenario used a local scripted provider that held one OpenCode model response open; no remote AI inference was sent.",
       "The direct Ryze task lifecycle is the production function shared by dashboard/Telegram, but no Python Telegram worker or network Telegram delivery was started.",
     ],
     artifacts: { cliLogExcerpt: sanitize(openCodeLog), generatedConfig: existsSync(path.join(root, "opencode-workspace", "opencode.json")) ? readFileSync(path.join(root, "opencode-workspace", "opencode.json"), "utf8") : null },
@@ -330,7 +346,8 @@ afterAll(async () => {
     `${firstTask?.executionEvidence.toolCalls ?? 0} tool calls were observed for the first task, followed by separate read calls in task two. ` +
     `Task one: ${firstTask?.status ?? "not run"} / ${firstTask?.lifecycleState ?? "not run"}; task two: ${secondTask?.status ?? "not run"} / ${secondTask?.lifecycleState ?? "not run"}. ` +
     `Duplicate memory write decision: ${evidence.memory.duplicateDecision ?? "not observed"}. ` +
-    `Call-ID correlation complete: ${evidence.adapterCapture.callIdCorrelationComplete}; captured IDs: ${callIds.length}.\n\n` +
+    `Call-ID correlation complete: ${evidence.adapterCapture.callIdCorrelationComplete}; captured IDs: ${callIds.length}. ` +
+    `Live cancellation confirmed by OpenCode: ${interruptionEvidence?.ownerProcedureConfirmedInterruption === true}; provider connection closed: ${interruptionEvidence?.providerConnectionClosedByOpenCode === true}.\n\n` +
     `The LLM provider was a controlled scripted OpenAI-compatible local HTTP server; it did not use remote inference. OpenCode, bridge execution, memory storage, and the production task lifecycle were live. ` +
     `Windows 10 Home and owner-side Telegram delivery remain unverified. OpenCode's actual format was a tool part with nested call/result state, not an observed detached tool-result message. ` +
     `The complete bounded request/response trace is in the sibling JSON evidence file.\n\n` +
@@ -413,6 +430,58 @@ describe.skipIf(!LIVE)("real OpenCode governed two-round acceptance", () => {
     expect(textTask.responseCompleted).toBe(true);
   }, LIVE_TASK_TIMEOUT_MS);
 
+  it("cancels a real OpenCode generation through the owner procedure and confirms the provider connection closes", async () => {
+    const scenario = scenarios.find(item => item.stall);
+    if (!scenario) throw new Error("The controlled interruption scenario is missing.");
+    const session = await ryze.db.createSession(ownerId, "Live OpenCode interruption test");
+    const task = await ryze.db.createTask(ownerId, session.id, `Write one short sentence that includes ${scenario.marker}.`, "opencode_chat");
+    const running = ryze.router.runOpenCodeChat(ownerId, session.id, task, undefined, { allowCapabilityAnswer: false });
+    let cancellationSent = false;
+    try {
+      await provider.waitForStalledScenario(scenario.marker, 30_000);
+      const openCodeSessionId = await ryze.db.getOpenCodeSessionId(ownerId, session.id);
+      expect(openCodeSessionId).toMatch(/^ses_[A-Za-z0-9_-]{8,100}$/);
+
+      const { appRouter } = await import("./routers");
+      const owner = await ryze.db.getUserByOpenId("live-opencode-acceptance-owner");
+      if (!owner) throw new Error("The live cancellation owner record is missing.");
+      const caller = appRouter.createCaller({ user: owner as never, req: {} as never, res: {} as never });
+      const cancellation = await caller.ryze.cancelOpenCodeTask({ taskId: task.id });
+      cancellationSent = true;
+      expect(cancellation).toEqual({ cancelRequested: true, providerInterruptionConfirmed: true });
+
+      const result = await running;
+      const providerConnectionClosedByOpenCode = await provider.waitForStalledScenarioClose(scenario.marker);
+      const row = await ryze.db.getTask(ownerId, task.id);
+      interruptionEvidence = {
+        taskId: task.id,
+        openCodeSessionCreated: Boolean(openCodeSessionId),
+        ownerProcedureConfirmedInterruption: cancellation.providerInterruptionConfirmed === true,
+        providerConnectionClosedByOpenCode,
+        providerRequestsForMarker: provider.requestEvidence.filter(request => request.scenario === scenario.marker).length,
+        taskStatus: row?.status ?? null,
+        taskLifecycleState: row?.lifecycleState ?? null,
+        actionCompleted: Boolean(row?.actionCompletedAt),
+        responseCompleted: Boolean(row?.responseCompletedAt),
+        taskCompleted: Boolean(row?.taskCompletedAt),
+        resultReportedAsSuccess: result.success,
+      };
+      expect(result.success).toBe(false);
+      expect(providerConnectionClosedByOpenCode).toBe(true);
+      expect(row).toMatchObject({ status: "FAILED", lifecycleState: "CANCELLED" });
+      expect(row?.actionCompletedAt).toBeNull();
+      expect(row?.responseCompletedAt).toBeNull();
+      expect(row?.taskCompletedAt).toBeNull();
+      expect(provider.requestEvidence.filter(request => request.scenario === scenario.marker)).toHaveLength(1);
+    } finally {
+      if (!cancellationSent) {
+        try { await ryze.router.requestOpenCodeTaskCancellation(ownerId, task.id); } catch { /* The run may not yet have registered or may already have stopped. */ }
+      }
+      provider.releaseStalledScenario(scenario.marker);
+      await settleWithin(running, 15_000);
+    }
+  }, LIVE_TASK_TIMEOUT_MS);
+
   it("rejects unauthenticated, unmapped, foreign-owner, sub-admin, and archived sessions through the real bridge", async () => {
     await bridgeRequest({ name: "missing-credential", sessionId: firstTask.openCodeSessionId, authorization: "", expected: 401 });
     await bridgeRequest({ name: "wrong-credential", sessionId: firstTask.openCodeSessionId, credential: "incorrect-password", expected: 401 });
@@ -459,10 +528,22 @@ describe.skipIf(!LIVE)("real OpenCode governed two-round acceptance", () => {
     expect(provider.requestEvidence.length).toBeGreaterThanOrEqual(10);
     expect(provider.requestEvidence.every(request => request.stream)).toBe(true);
     expect(securityEvidence).toEqual({ databaseCredentialLeaks: 0, cliLogCredentialLeaks: 0, profileCredentialLeaks: 0 });
-    const stringified = JSON.stringify([firstTask, secondTask, duplicateTask, approvalTask, textTask]);
+    const stringified = JSON.stringify([firstTask, secondTask, duplicateTask, approvalTask, textTask, interruptionEvidence]);
     expect(stringified).not.toContain(providerToken);
     expect(stringified).not.toContain(bridgePassword);
     expect(stringified).not.toMatch(/Bearer\s/);
     acceptanceCompleted = true;
   });
 });
+
+async function settleWithin(promise: Promise<unknown>, timeoutMs: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      promise.catch(() => undefined),
+      new Promise<void>(resolve => { timer = setTimeout(resolve, timeoutMs); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}

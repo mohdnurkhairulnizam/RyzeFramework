@@ -723,6 +723,9 @@ async function runOpenCodeChatInternal(
       await updateTask(userId, task.id, {
         status: "FAILED",
         lifecycleState,
+        actionCompletedAt: null as unknown as Date,
+        responseCompletedAt: null as unknown as Date,
+        taskCompletedAt: null as unknown as Date,
         executionEvidence: JSON.stringify(responseEvidence(summary, "opencode-owner-cancellation")),
         nextAction: safelyCancelled
           ? "Review the cancellation evidence and any effects already produced before submitting a new owner-authorized request."

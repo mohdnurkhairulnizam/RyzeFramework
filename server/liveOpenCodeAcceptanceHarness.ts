@@ -14,6 +14,8 @@ export type LiveAcceptanceScenario = {
   textOnly?: boolean;
   /** Read-only scenario: skip the memory write round. */
   readOnly?: boolean;
+  /** Hold the provider response open until the real OpenCode client disconnects. */
+  stall?: boolean;
 };
 
 export type RecordedProviderRequest = {
@@ -29,6 +31,13 @@ export type RecordedProviderRequest = {
   durationMs: number;
 };
 
+type StalledProviderResponse = {
+  started: boolean;
+  closed: boolean;
+  clientCancelled: boolean;
+  response?: ServerResponse;
+};
+
 export class ScriptedOpenAiProvider {
   private server: http.Server | undefined;
   private outstanding = 0;
@@ -36,6 +45,7 @@ export class ScriptedOpenAiProvider {
   private readonly scenarios: LiveAcceptanceScenario[];
   private readonly token: string;
   private readonly maxRequests: number;
+  private readonly stalledResponses = new Map<string, StalledProviderResponse>();
   private nextId = 0;
   private baseUrl = "";
 
@@ -44,6 +54,7 @@ export class ScriptedOpenAiProvider {
     this.token = options.token;
     this.maxRequests = options.maxRequests ?? 80;
     if (!this.token || this.scenarios.length > 16) throw new Error("Scripted provider configuration is invalid.");
+    for (const scenario of this.scenarios) if (scenario.stall) this.stalledResponses.set(scenario.marker, { started: false, closed: false, clientCancelled: false });
   }
 
   async start(): Promise<void> {
@@ -62,6 +73,32 @@ export class ScriptedOpenAiProvider {
 
   get url() { if (!this.baseUrl) throw new Error("Scripted provider is not running."); return this.baseUrl; }
   get requestEvidence(): readonly RecordedProviderRequest[] { return [...this.records]; }
+
+  async waitForStalledScenario(marker: string, timeoutMs = 15_000): Promise<void> {
+    const state = this.stalledResponses.get(marker);
+    if (!state) throw new Error("No stalled provider scenario is configured for this marker.");
+    const deadline = Date.now() + timeoutMs;
+    while (!state.started) {
+      if (Date.now() >= deadline) throw new Error("OpenCode did not start the controlled stalled provider request in time.");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  }
+
+  async waitForStalledScenarioClose(marker: string, timeoutMs = 8_000): Promise<boolean> {
+    const state = this.stalledResponses.get(marker);
+    if (!state) throw new Error("No stalled provider scenario is configured for this marker.");
+    const deadline = Date.now() + timeoutMs;
+    while (!state.closed) {
+      if (Date.now() >= deadline) throw new Error("OpenCode kept the controlled provider connection open after interruption.");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    return state.clientCancelled;
+  }
+
+  releaseStalledScenario(marker: string): void {
+    const response = this.stalledResponses.get(marker)?.response;
+    if (response && !response.writableEnded && !response.destroyed) response.end();
+  }
 
   private authorized(req: IncomingMessage) {
     const value = req.headers.authorization ?? "";
@@ -114,7 +151,10 @@ export class ScriptedOpenAiProvider {
       let decision = "final-text";
       let toolCall: { id: string; name: string; arguments: string } | undefined;
       let finalText = "No Ryze task marker was supplied.";
-      if (scenario) {
+      if (scenario?.stall) {
+        decision = "held-open-for-live-owner-cancellation";
+        finalText = "";
+      } else if (scenario) {
         if (!hasRyzeTools) {
           decision = "no-ryze-tools";
           finalText = "Provider did not receive the Ryze tool declarations.";
@@ -167,6 +207,21 @@ export class ScriptedOpenAiProvider {
         scenario: scenario?.marker ?? null, decision, durationMs: Date.now() - started,
       });
       if (this.records.length > 64) this.records.splice(0, this.records.length - 64);
+      if (scenario?.stall) {
+        const state = this.stalledResponses.get(scenario.marker);
+        if (!state) throw new Error("The stalled provider response was not initialized.");
+        state.response = res;
+        const closed = new Promise<void>(resolve => res.once("close", () => {
+          state.clientCancelled = !res.writableEnded;
+          state.closed = true;
+          resolve();
+        }));
+        res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive", "Cache-Control": "no-cache" });
+        res.write(": waiting for the owner to cancel this controlled test run\n\n");
+        state.started = true;
+        await closed;
+        return;
+      }
       const completion = {
         id: `chatcmpl_acceptance_${sequence}`, object: "chat.completion", created: Math.floor(Date.now() / 1000), model: "auto",
         choices: [{ index: 0, message: toolCall ? { role: "assistant", content: null, tool_calls: [{ index: 0, id: toolCall.id, type: "function", function: { name: toolCall.name, arguments: toolCall.arguments } }] } : { role: "assistant", content: finalText }, finish_reason: toolCall ? "tool_calls" : "stop" }],
