@@ -167,7 +167,7 @@ function boundaryEvidence(boundary: SandboxBoundary) {
   if (!boundary.evidence || (boundary.status !== "enforced" && boundary.status !== "authorized-unsafe")) throw new Error("An independently verified OS sandbox boundary or explicit owner-authorized unsafe mode is required.");
   return {
     status: boundary.status, provider: boundary.evidence.provider, mechanism: boundary.evidence.mechanism, launcherDigest: boundary.evidence.launcherDigest,
-    probeDigest: boundary.evidence.workerProbe ? stableWorkerProbeDigest(boundary.evidence.workerProbe) : digest(boundary.evidence),
+    probeDigest: boundary.status === "authorized-unsafe" ? digest("owner-authorized-unsafe-host-v1") : boundary.evidence.workerProbe ? stableWorkerProbeDigest(boundary.evidence.workerProbe) : digest(boundary.evidence),
     ...(boundary.evidence.workerIdentityDigest ? { workerIdentityDigest: boundary.evidence.workerIdentityDigest } : {}),
   };
 }
