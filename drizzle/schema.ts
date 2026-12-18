@@ -78,6 +78,28 @@ export const ryzeTasks = sqliteTable("ryze_tasks", {
   completedAt: integer("completedAt", { mode: "timestamp_ms" }),
 });
 
+export const ryzePlannerContracts = sqliteTable("ryze_planner_contracts", {
+  contractId: text("contractId").primaryKey(),
+  ownerId: integer("ownerId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  taskId: text("taskId").notNull().references(() => ryzeTasks.id, { onDelete: "cascade" }),
+  sessionId: text("sessionId").notNull().references(() => ryzeSessions.id, { onDelete: "cascade" }),
+  contractVersion: text("contractVersion").notNull(),
+  contractDigest: text("contractDigest").notNull(),
+  plannerProviderProfileId: text("plannerProviderProfileId", { enum: ["freellmapi", "ollama"] }).notNull(),
+  executorProviderProfileId: text("executorProviderProfileId", { enum: ["freellmapi"] }).notNull(),
+  contractJson: text("contractJson").notNull(),
+  status: text("status", { enum: ["PREPARED", "DISPATCHED", "VERIFIED", "INCOMPLETE", "BLOCKED", "FAILED", "CANCELLED", "INTERRUPTED"] }).notNull(),
+  verificationEvidenceDigest: text("verificationEvidenceDigest"),
+  stopReason: text("stopReason"),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_planner_contracts_owner_task_uq").on(table.ownerId, table.taskId),
+  index("ryze_planner_contracts_owner_status_idx").on(table.ownerId, table.status, table.updatedAt),
+  check("ryze_planner_contracts_status_ck", sql`${table.status} IN ('PREPARED','DISPATCHED','VERIFIED','INCOMPLETE','BLOCKED','FAILED','CANCELLED','INTERRUPTED')`),
+  check("ryze_planner_contracts_provider_ck", sql`${table.plannerProviderProfileId} IN ('freellmapi','ollama') AND ${table.executorProviderProfileId} = 'freellmapi'`),
+]);
+
 export const ryzeOwnerContinuations = sqliteTable("ryze_owner_continuations", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),

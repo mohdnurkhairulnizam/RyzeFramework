@@ -1,7 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const dbMocks = vi.hoisted(() => ({
   addTaskLog: vi.fn(),
+  getSqliteDatabase: vi.fn(),
   getOpenCodeSessionId: vi.fn(),
   saveOpenCodeSessionId: vi.fn(),
   listActiveSkillGuidance: vi.fn(),
@@ -25,9 +29,28 @@ vi.mock("./ryzePlanner", () => ({ ...plannerMocks, RyzePlannerError: class RyzeP
 
 import { runOpenCodeChat } from "./routers/ryze";
 
+let sqlite: Database.Database;
+
+function seedPlannerPersistence() {
+  sqlite = new Database(":memory:");
+  sqlite.pragma("foreign_keys = ON");
+  sqlite.exec(`
+    CREATE TABLE users (id INTEGER PRIMARY KEY);
+    CREATE TABLE ryze_sessions (id TEXT PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE);
+    CREATE TABLE ryze_tasks (id TEXT PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, sessionId TEXT NOT NULL REFERENCES ryze_sessions(id) ON DELETE CASCADE);
+    INSERT INTO users (id) VALUES (73);
+    INSERT INTO ryze_sessions (id, userId) VALUES ('session-73', 73);
+    INSERT INTO ryze_tasks (id, userId, sessionId) VALUES ('task-contract', 73, 'session-73');
+  `);
+  const migration = readFileSync(path.resolve(process.cwd(), "drizzle/sqlite/0030_ryze_planner_contracts.sql"), "utf8");
+  sqlite.exec(migration.replaceAll("--> statement-breakpoint", ""));
+  dbMocks.getSqliteDatabase.mockResolvedValue(sqlite);
+}
+
 describe("approved skill guidance at OpenCode runtime", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    seedPlannerPersistence();
     plannerMocks.shouldUseRyzePlanner.mockReturnValue(false);
     dbMocks.getOpenCodeSessionId.mockResolvedValue("opencode-session");
     dbMocks.listActiveSkillGuidance.mockResolvedValue([
@@ -48,6 +71,8 @@ describe("approved skill guidance at OpenCode runtime", () => {
     ]);
     openCodeMocks.sendOpenCodePrompt.mockResolvedValue("Summary complete.");
   });
+
+  afterEach(() => sqlite.close());
 
   it("adds only relevant, bounded, owner-scoped guidance and never changes the tool call contract", async () => {
     const prompt = "Summarize the source accurately and separate facts from uncertainty.";
@@ -100,13 +125,44 @@ describe("approved skill guidance at OpenCode runtime", () => {
 
   it("dispatches the server-validated contract rather than replacing it with the raw complex request", async () => {
     plannerMocks.shouldUseRyzePlanner.mockReturnValue(true);
-    const plan = { contract: { contractVersion: "ryze-task-contract-v1", acceptanceCriteria: ["The report is checked"], executorProviderProfileId: "freellmapi" }, digest: "contract-digest", providerProfileId: "ollama" };
+    const contract = {
+      objective: "Produce and verify a report",
+      userIntent: "The owner requests a verified report",
+      deliverables: [{ type: "markdown", description: "A concise report" }],
+      subtasks: [{ id: "review", description: "Review supplied evidence", completionCriteria: ["Evidence reviewed"] }],
+      inputs: ["The owner's request"],
+      constraints: ["Do not expand permissions"],
+      acceptanceCriteria: ["The report is checked"],
+      escalation: "Block if evidence is missing",
+      contractVersion: "ryze-task-contract-v1" as const,
+      ownerId: 73,
+      taskId: "task-contract",
+      sessionId: "session-73",
+      providerProfileId: "ollama" as const,
+      executorProviderProfileId: "freellmapi" as const,
+      permissions: ["ryze-live-tool-registry"] as ["ryze-live-tool-registry"],
+      workspace: { boundary: "opencode-owner-session" as const, paths: "defined-by-each-approved-ryze-tool" as const },
+      limits: { maxSubtasks: 4 as const, maxDeliverables: 3 as const, maxPromptChars: 32000 as const, maxProviderOutputChars: 16000 as const },
+      escalationPolicy: "block-with-reason" as const,
+    };
+    const { createHash } = await import("node:crypto");
+    const plan = { contract, digest: createHash("sha256").update(JSON.stringify(contract)).digest("hex"), providerProfileId: "ollama" as const };
     plannerMocks.planRyzeTask.mockResolvedValue(plan);
+    openCodeMocks.sendOpenCodePrompt.mockImplementation(async () => {
+      const row = sqlite.prepare("SELECT status FROM ryze_planner_contracts WHERE ownerId = 73 AND taskId = 'task-contract'").get() as { status: string } | undefined;
+      expect(row?.status).toBe("DISPATCHED");
+      return "Summary complete.";
+    });
 
-    await runOpenCodeChat(73, "session-73", { id: "task-contract", prompt: "Build a report and verify each finding" });
+    const result = await runOpenCodeChat(73, "session-73", { id: "task-contract", prompt: "Build a report and verify each finding" });
 
+    expect(result.success).toBe(false);
     expect(plannerMocks.buildNerdAgentContractPrompt).toHaveBeenCalledWith(plan, "Build a report and verify each finding", expect.any(String), undefined);
     expect(openCodeMocks.sendOpenCodePrompt).toHaveBeenCalledWith("opencode-session", "[validated contract prompt]");
     expect(plannerMocks.verifyRyzeResult).toHaveBeenCalledWith(expect.objectContaining({ plan, answer: "Summary complete.", toolEvidence: [] }));
+    const stored = sqlite.prepare("SELECT ownerId, taskId, sessionId, contractDigest, contractJson, status FROM ryze_planner_contracts").get() as Record<string, unknown>;
+    expect(stored).toMatchObject({ ownerId: 73, taskId: "task-contract", sessionId: "session-73", contractDigest: plan.digest, status: "INCOMPLETE" });
+    expect(JSON.parse(String(stored.contractJson))).toEqual(contract);
+    expect(dbMocks.updateTask).toHaveBeenLastCalledWith(73, "task-contract", expect.objectContaining({ status: "IN_PROGRESS", lifecycleState: "RESPONSE_COMPLETED", nextAction: expect.stringContaining("no automatic continuation was dispatched") }));
   });
 });

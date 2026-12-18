@@ -237,6 +237,34 @@ describe("OpenCode chat adapter", () => {
     });
   });
 
+  it.each([
+    ["completed", true],
+    ["success", true],
+    ["running", false],
+    ["cancelled", false],
+    ["blocked", false],
+    ["denied", false],
+    ["error", false],
+    [undefined, false],
+  ] as const)("accepts only explicit terminal-success tool status %s", async (status, verifiedResult) => {
+    vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        const now = Date.now();
+        return jsonResponse({ data: [{ type: "assistant", time: { created: now, completed: now }, finish: "stop", content: [
+          { type: "tool", name: "ryze_read_memory", callID: "call-status-1", state: { ...(status ? { status } : {}), output: { entries: [] } } },
+          { type: "text", text: "The tool status was inspected." },
+        ] }] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }));
+    await expect(sendOpenCodePromptDetailed("ses_1234567890", "tool status test")).resolves.toMatchObject({
+      toolEvidence: [{ kind: "result", status: status ?? null, verifiedResult }],
+    });
+  });
+
   it("recovers from a transient polling failure and accepts second-based timestamps", async () => {
     vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
     let polls = 0;

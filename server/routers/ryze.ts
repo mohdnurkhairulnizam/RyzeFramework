@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   addMemory,
   addTaskLog,
+  getSqliteDatabase,
   awardSkill,
   createSession,
   deleteSessionForUser,
@@ -78,6 +79,7 @@ import { answerCapabilityQuestion, buildCapabilityReport, composeCapabilityAnswe
 import { detectCapabilityQuestion } from "../capabilityIntent";
 import { isIncompleteModelResponse, responseEvidence, taskEvidence } from "../taskLifecycle";
 import { buildNerdAgentContractPrompt, planRyzeTask, RyzePlannerError, shouldUseRyzePlanner, verifyRyzeResult } from "../ryzePlanner";
+import { SQLiteRyzePlannerContractStore } from "../ryzePlannerContractStore";
 import { readRuntimeIdentity } from "../runtimeIdentity";
 import { activeMemoryProvider, getMemoryProviderRuntimeHealth } from "../memoryProviderRuntime";
 import { approveOwnerCorrection, captureOwnerCorrection, CORRECTION_TYPES, listOwnerCorrections, retrieveCorrectionLessons } from "../correctionBridge";
@@ -509,6 +511,9 @@ export async function runOpenCodeChat(
   if (fileContext) {
     await addTaskLog(userId, task.id, "system", "warning", `An authorized private-chat ${fileContext.mimeType} document was supplied as untrusted data; file content is excluded from task logs.`);
   }
+  let plannerContractStore: SQLiteRyzePlannerContractStore | null = null;
+  let plannerContractId: string | null = null;
+  let plannerContractDigest: string | null = null;
   // Self-awareness routing: natural-language questions about Ryze's own
   // capabilities are answered from a fresh runtime inspection (the same
   // authoritative service as ryze_inspect_capabilities), not from model memory.
@@ -531,7 +536,13 @@ export async function runOpenCodeChat(
     const plannerPlan = shouldUseRyzePlanner(task.prompt)
       ? await planRyzeTask({ ownerId: userId, taskId: task.id, sessionId, userRequest: task.prompt, ...(fileContext ? { attachment: { originalName: fileContext.originalName, mimeType: fileContext.mimeType } } : {}) })
       : null;
-    if (plannerPlan) await addTaskLog(userId, task.id, "ryze", "info", `Ryze validated ${plannerPlan.contract.contractVersion}; contract digest ${plannerPlan.digest}; owner/task/session bound; planner provider=${plannerPlan.providerProfileId}; NerdAgent provider=${plannerPlan.contract.executorProviderProfileId}; criteria=${plannerPlan.contract.acceptanceCriteria.length}.`);
+    if (plannerPlan) {
+      plannerContractStore = new SQLiteRyzePlannerContractStore(await getSqliteDatabase());
+      const storedContract = plannerContractStore.create({ contract: plannerPlan.contract, contractDigest: plannerPlan.digest });
+      plannerContractId = storedContract.contractId;
+      plannerContractDigest = storedContract.contractDigest;
+      await addTaskLog(userId, task.id, "ryze", "info", `Ryze validated and durably recorded ${plannerPlan.contract.contractVersion}; contract digest ${plannerPlan.digest}; owner/task/session bound; planner provider=${plannerPlan.providerProfileId}; NerdAgent provider=${plannerPlan.contract.executorProviderProfileId}; criteria=${plannerPlan.contract.acceptanceCriteria.length}.`);
+    }
     let openCodeSessionId = await getOpenCodeSessionId(userId, sessionId);
     if (!openCodeSessionId) {
       openCodeSessionId = await openCodeAdapter.createOpenCodeConversation(`Ryze ${sessionId}`);
@@ -564,6 +575,7 @@ export async function runOpenCodeChat(
       // A legacy/test adapter may not export the optional detailed method.
     }
     const dispatchPrompt = plannerPlan ? prompt : prompt.slice(0, 5000);
+    if (plannerPlan && plannerContractStore && plannerContractId && plannerContractDigest) plannerContractStore.transition({ ownerId: userId, contractId: plannerContractId, contractDigest: plannerContractDigest, expectedStatus: "PREPARED", status: "DISPATCHED" });
     const openCodeResult = typeof detailedPrompt === "function"
       ? await detailedPrompt(openCodeSessionId, dispatchPrompt)
       : { text: await openCodeAdapter.sendOpenCodePrompt(openCodeSessionId, dispatchPrompt), toolEvidence: [] };
@@ -571,8 +583,10 @@ export async function runOpenCodeChat(
     const toolCalls = openCodeResult.toolEvidence.filter(item => item.kind === "call");
     const successfulResults = openCodeResult.toolEvidence.filter(item => {
       if (item.kind !== "result" || !item.verifiedResult) return false;
-      if (item.callId) return toolCalls.some(call => call.callId === item.callId);
-      return Boolean(item.name && toolCalls.some(call => call.name === item.name));
+      if (!item.name) return false;
+      const sameNameCalls = toolCalls.filter(call => call.name === item.name);
+      if (item.callId) return sameNameCalls.some(call => call.callId === item.callId);
+      return sameNameCalls.length === 1;
     });
     const toolNames = Array.from(new Set(openCodeResult.toolEvidence.map(item => item.name).filter((name): name is string => Boolean(name))));
     await addTaskLog(userId, task.id, "nerd", "success", answer);
@@ -580,14 +594,23 @@ export async function runOpenCodeChat(
     const incomplete = isIncompleteModelResponse(answer);
     const verification = plannerPlan ? await verifyRyzeResult({ plan: plannerPlan, answer, toolEvidence: openCodeResult.toolEvidence }) : null;
     const verifiedAction = plannerPlan ? verification?.verified === true && !incomplete : successfulResults.length > 0 && !incomplete;
+    if (plannerPlan && plannerContractStore && plannerContractId && plannerContractDigest) plannerContractStore.transition({ ownerId: userId, contractId: plannerContractId, contractDigest: plannerContractDigest, expectedStatus: "DISPATCHED", status: verifiedAction ? "VERIFIED" : "INCOMPLETE", ...(verifiedAction && verification ? { verificationEvidenceDigest: verification.evidenceDigest } : { stopReason: "Ryze did not verify every original acceptance criterion; no automatic continuation was dispatched." }) });
     if (verification) await addTaskLog(userId, task.id, "ryze", verifiedAction ? "success" : "warning", `Contract verification ${verification.status}; ${verification.criteria.filter(item => item.met).length}/${verification.criteria.length} acceptance criteria supported by structured evidence.${verification.limitations.length ? ` Limitations: ${verification.limitations.join("; ").slice(0, 500)}` : ""}`);
     const evidence = { kind: verifiedAction ? "task" : successfulResults.length || toolCalls.length ? "action" : "response", source: plannerPlan ? "ryze-planner-opencode" : "opencode-model", verified: verifiedAction, ...(plannerPlan ? { contractDigest: plannerPlan.digest, plannerProviderProfileId: plannerPlan.providerProfileId, verification: { status: verification?.status, evidenceDigest: verification?.evidenceDigest, criteria: verification?.criteria, limitations: verification?.limitations } } : {}), summary: answer.slice(0, 1500), toolCalls: toolCalls.length, tools: toolNames, results: successfulResults.length, correlatedCallIds: successfulResults.map(item => item.callId).filter((id): id is string => Boolean(id)), recordedAt: new Date().toISOString() };
-    await addTaskLog(userId, task.id, "ryze", verifiedAction ? "success" : incomplete ? "warning" : "info", verifiedAction ? "OpenCode returned a verified tool result and Ryze accepted the original contract criteria." : incomplete ? "OpenCode returned an incomplete response; no owner action was verified and the task remains resumable." : "OpenCode response observed; owner objective completion was not inferred from model text.");
+    await addTaskLog(userId, task.id, "ryze", verifiedAction ? "success" : incomplete || plannerPlan ? "warning" : "info", verifiedAction ? "OpenCode returned a verified tool result and Ryze accepted the original contract criteria." : plannerPlan ? "OpenCode response received; Ryze did not verify the contract and no automatic continuation was dispatched." : incomplete ? "OpenCode returned an incomplete response; no owner action was verified." : "OpenCode response observed; owner objective completion was not inferred from model text.");
     await updateTask(userId, task.id, verifiedAction
       ? { status: "COMPLETED", lifecycleState: "COMPLETED", executionEvidence: JSON.stringify(evidence), nextAction: null, stopReason: "Verified tool result and final response delivered.", summary: answer, completedSteps: 1, totalSteps: 1, responseCompletedAt: new Date(), actionCompletedAt: new Date(), taskCompletedAt: new Date(), completedAt: new Date() }
-      : { status: "IN_PROGRESS", lifecycleState: plannerPlan || incomplete || successfulResults.length || toolCalls.length ? "CONTINUING" : "RESPONSE_COMPLETED", executionEvidence: JSON.stringify(evidence), nextAction: plannerPlan ? "Ryze did not verify every original acceptance criterion; continue with a bounded authorized round or report the precise blocker." : incomplete || successfulResults.length || toolCalls.length ? "Continue from the captured tool state with another authorized round or report the precise blocker." : "Await owner confirmation or continue through a governed action dispatcher.", stopReason: incomplete ? "Model response contained no action or verification evidence." : plannerPlan ? `Ryze contract verification status: ${verification?.status ?? "unavailable"}.` : successfulResults.length ? "Action evidence exists but final acceptance was not verified." : "Response completed without verified objective completion.", summary: answer, completedSteps: 0, totalSteps: 1, responseCompletedAt: new Date() });
-    return { success: true, summary: answer };
+      : { status: "IN_PROGRESS", lifecycleState: plannerPlan ? "RESPONSE_COMPLETED" : incomplete || successfulResults.length || toolCalls.length ? "CONTINUING" : "RESPONSE_COMPLETED", executionEvidence: JSON.stringify(evidence), nextAction: plannerPlan ? "Review the recorded unmet acceptance criteria and submit a new owner-authorized request; no automatic continuation was dispatched." : incomplete || successfulResults.length || toolCalls.length ? "Continue from the captured tool state with another authorized round or report the precise blocker." : "Await owner confirmation or continue through a governed action dispatcher.", stopReason: incomplete ? "Model response contained no action or verification evidence." : plannerPlan ? `Ryze contract verification status: ${verification?.status ?? "unavailable"}.` : successfulResults.length ? "Action evidence exists but final acceptance was not verified." : "Response completed without verified objective completion.", summary: answer, completedSteps: 0, totalSteps: 1, responseCompletedAt: new Date() });
+    return { success: plannerPlan ? verifiedAction : true, summary: answer };
   } catch (error) {
+    if (plannerContractStore && plannerContractId && plannerContractDigest) {
+      try {
+        const current = plannerContractStore.get(userId, plannerContractId);
+        if (current && (current.status === "PREPARED" || current.status === "DISPATCHED")) plannerContractStore.transition({ ownerId: userId, contractId: plannerContractId, contractDigest: plannerContractDigest, expectedStatus: current.status, status: error instanceof RyzePlannerError ? "BLOCKED" : "FAILED", stopReason: error instanceof RyzePlannerError ? `Ryze blocked the delegated flow: ${error.category}.` : "The delegated run failed before a verified terminal outcome; inspect the owner-visible task evidence." });
+      } catch (lifecycleError) {
+        console.error("Failed to persist terminal Ryze planner contract state.", lifecycleError instanceof Error ? lifecycleError.message : "unknown persistence error");
+      }
+    }
     const summary =
       error instanceof Error
         ? error.message

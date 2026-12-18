@@ -47,6 +47,8 @@ export type RyzeResultVerification = {
 export type RyzePlannerContext = { ownerId: number; taskId: string; sessionId: string; userRequest: string; attachment?: { originalName: string; mimeType: string } };
 export type RyzePlannerDependencies = { provider?: ModelProvider };
 
+const providerInstancesByPlan = new WeakMap<VerifiedRyzePlan, ModelProvider>();
+
 export class RyzePlannerError extends Error {
   constructor(readonly category: "provider_failure" | "invalid_plan" | "invalid_binding" | "verification_failure") {
     super(category === "provider_failure" ? "Ryze could not reach the selected planning provider; no plan was dispatched." : category === "invalid_plan" ? "Ryze rejected an invalid planning response; no plan was dispatched." : category === "invalid_binding" ? "Ryze refused a task contract whose owner, task, session, permission, or provider binding did not match." : "Ryze could not verify the execution report against the original objective.");
@@ -110,7 +112,9 @@ export async function planRyzeTask(context: RyzePlannerContext, dependencies: Ry
   };
   validateBinding(contract, context, provider.profile.id);
   if (JSON.stringify(contract).length > 12_000) throw new RyzePlannerError("invalid_plan");
-  return { contract, digest: digest(contract), providerProfileId: provider.profile.id };
+  const plan = { contract, digest: digest(contract), providerProfileId: provider.profile.id };
+  providerInstancesByPlan.set(plan, provider);
+  return plan;
 }
 
 export function buildNerdAgentContractPrompt(plan: VerifiedRyzePlan, originalRequest: string, runtimeContext: string, attachmentContent?: string) {
@@ -133,9 +137,11 @@ function verifiedEvidenceReferences(toolEvidence: OpenCodeToolEvidence[]) {
   const calls = toolEvidence.filter(item => item.kind === "call");
   const results = toolEvidence.filter(item => item.kind === "result" && item.verifiedResult && Boolean(item.resultPreview));
   return results.flatMap(result => {
+    if (!result.name) return [];
+    const sameNameCalls = calls.filter(call => call.name === result.name);
     const correlated = result.callId
-      ? calls.some(call => call.callId === result.callId)
-      : Boolean(result.name && calls.filter(call => call.name === result.name).length === 1);
+      ? sameNameCalls.some(call => call.callId === result.callId)
+      : sameNameCalls.length === 1;
     if (!correlated) return [];
     const reference = result.callId ? `call:${result.callId}` : result.name ? `tool:${result.name}` : null;
     return reference ? [{ reference, tool: result.name, status: result.status, resultKeys: result.resultKeys.slice(0, 20), resultPreview: result.resultPreview!.slice(0, 800) }] : [];
@@ -149,7 +155,7 @@ export async function verifyRyzeResult(input: { plan: VerifiedRyzePlan; answer: 
     const evidence = { status: "incomplete", criteria: [], limitations: ["No correlated verified structured tool result was available."], planDigest: input.plan.digest };
     return { verified: false, status: "incomplete", criteria: [], limitations: evidence.limitations, evidenceDigest: digest(evidence) };
   }
-  const provider = dependencies.provider ?? createModelProvider();
+  const provider = dependencies.provider ?? providerInstancesByPlan.get(input.plan) ?? createModelProvider();
   if (!provider.profile.configured || provider.profile.id !== input.plan.providerProfileId) throw new RyzePlannerError("verification_failure");
   let raw: string;
   try {

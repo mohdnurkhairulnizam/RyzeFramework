@@ -51,6 +51,7 @@ import { assertImmutableApprovedFields, assertSkillStatusTransition, assertValid
 import { encryptProfileExport, decryptProfileExport, encryptStoredApiKey, maskApiKey, profileView, decryptProfileSecret, validateProfileInput } from "./freeLlmApiProfiles";
 import { approvalArgumentKeys } from "./approvalRequests";
 import { continuationInputDigest, isContinuationExpired, validateContinuationText, type OwnerContinuationKind } from "./ownerContinuation";
+import { reconcileRyzePlannerContractsOnStartup } from "./ryzePlannerContractStore";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _sqlite: Database.Database | null = null;
@@ -65,6 +66,9 @@ export async function getDb() {
     _db = drizzle(_sqlite);
     const migrationsFolder = path.resolve(process.cwd(), "drizzle/sqlite");
     migrateRyzeDatabase(_db, _sqlite, migrationsFolder);
+    // Any persisted PREPARED/DISPATCHED contract is uncertain after restart;
+    // interrupt it before routers can observe or resume work. Never replay it.
+    reconcileRyzePlannerContractsOnStartup(_sqlite);
     ensureStage2SchemaCompatibility(_sqlite);
     ensureSelfModificationApprovalSchema(_sqlite);
     ensureGovernedActionJournalSchema(_sqlite);

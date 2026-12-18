@@ -82,6 +82,40 @@ describe("Ryze planner contract", () => {
 });
 
 describe("Ryze result verification", () => {
+  it("pins verification to the exact provider instance used for planning", async () => {
+    const pinned = provider([JSON.stringify(output), JSON.stringify({ status: "accepted", criteria: [{ criterion: output.acceptanceCriteria[0], met: true, evidenceRefs: ["call:call-7"] }], limitations: [] })]);
+    const plan = await planRyzeTask(context, { provider: pinned });
+    const result = await verifyRyzeResult({ plan, answer: "The report answers the objective.", toolEvidence: evidence });
+
+    expect(result.verified).toBe(true);
+    expect(pinned.completeStructured).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects result evidence unless both tool name and call ID correlate exactly", async () => {
+    const model = provider([JSON.stringify(output)]);
+    const plan = await planRyzeTask(context, { provider: model });
+    const mismatchedToolName: OpenCodeToolEvidence[] = [
+      { kind: "call", callId: "call-7", name: "ryze_read", inputKeys: [], resultKeys: [], verifiedResult: false },
+      { kind: "result", callId: "call-7", name: "ryze_write", status: "completed", inputKeys: [], resultKeys: ["content"], resultPreview: "{}", verifiedResult: true },
+    ];
+    const result = await verifyRyzeResult({ plan, answer: "The report is complete.", toolEvidence: mismatchedToolName }, { provider: model });
+    expect(result).toMatchObject({ verified: false, status: "incomplete" });
+    expect(model.completeStructured).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects name-only evidence when multiple calls to the same tool are ambiguous", async () => {
+    const model = provider([JSON.stringify(output)]);
+    const plan = await planRyzeTask(context, { provider: model });
+    const ambiguousEvidence: OpenCodeToolEvidence[] = [
+      { kind: "call", callId: "call-1", name: "ryze_read", inputKeys: [], resultKeys: [], verifiedResult: false },
+      { kind: "call", callId: "call-2", name: "ryze_read", inputKeys: [], resultKeys: [], verifiedResult: false },
+      { kind: "result", callId: null, name: "ryze_read", status: "completed", inputKeys: [], resultKeys: ["content"], resultPreview: "{}", verifiedResult: true },
+    ];
+    const result = await verifyRyzeResult({ plan, answer: "The report is complete.", toolEvidence: ambiguousEvidence }, { provider: model });
+    expect(result).toMatchObject({ verified: false, status: "incomplete" });
+    expect(model.completeStructured).toHaveBeenCalledTimes(1);
+  });
+
   it("accepts only original criteria supported by correlated structured evidence", async () => {
     const model = provider([JSON.stringify(output), JSON.stringify({ status: "accepted", criteria: [{ criterion: output.acceptanceCriteria[0], met: true, evidenceRefs: ["call:call-7"] }], limitations: [] })]);
     const plan = await planRyzeTask(context, { provider: model });

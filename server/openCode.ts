@@ -221,6 +221,7 @@ function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[
       const hasInput = input !== undefined && input !== null;
       const isResult = type === "tool-result" || type === "tool_result" || /result/.test(type) || Boolean(part.output || part.result || part.value || state?.output || state?.result || status === "completed" || status === "error" || status === "failed");
       const hasStructuredPayload = payload !== undefined && payload !== null;
+      const verifiedResult = isResult && hasStructuredPayload && ["completed", "success"].includes(status?.trim().toLowerCase() ?? "");
       const base = { callId: callId?.slice(0, 120) ?? null, name: name?.slice(0, 80) ?? null, status: status?.slice(0, 40) ?? null };
       if (hasInput && !isResult) {
         evidence.push({ ...base, kind: "call", inputKeys: boundedKeys(input), resultKeys: [], verifiedResult: false });
@@ -228,7 +229,7 @@ function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[
       } else if (hasInput && type === "tool" && !/result/.test(type)) {
         // A single OpenCode tool part holds both the call and its result.
         evidence.push({ ...base, kind: "call", inputKeys: boundedKeys(input), resultKeys: [], verifiedResult: false });
-        evidence.push({ ...base, kind: "result", inputKeys: [], resultKeys: boundedKeys(payload), ...(hasStructuredPayload ? { resultPreview: boundedResultPreview(payload) } : {}), verifiedResult: isResult && hasStructuredPayload && status !== "error" && status !== "failed" && status !== "rejected" });
+        evidence.push({ ...base, kind: "result", inputKeys: [], resultKeys: boundedKeys(payload), ...(hasStructuredPayload ? { resultPreview: boundedResultPreview(payload) } : {}), verifiedResult });
         continue;
       }
       evidence.push({
@@ -237,7 +238,7 @@ function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[
         inputKeys: boundedKeys(input),
         resultKeys: boundedKeys(payload),
         ...(hasStructuredPayload ? { resultPreview: boundedResultPreview(payload) } : {}),
-        verifiedResult: isResult && hasStructuredPayload && status !== "error" && status !== "failed" && status !== "rejected",
+        verifiedResult,
       });
     }
   }
