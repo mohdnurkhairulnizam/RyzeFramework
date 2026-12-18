@@ -247,3 +247,23 @@ WS2: NOT PASSED unless the dedicated Hyper-V worker evidence is captured.
 WS4: INCOMPLETE unless interactive browser evidence is captured.
 Stage 3: INCOMPLETE.
 ```
+
+### PowerShell shortcut for Part 7
+
+From the Ryze installation directory, the owner can run the helper instead of entering the origin-setting commands manually:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\windows\Test-Ryze-Browser-Validation.ps1'
+```
+
+To test a different harmless public origin, pass it explicitly:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\windows\Test-Ryze-Browser-Validation.ps1' -Origin 'https://example.com'
+```
+
+The helper saves the exact user-level origin, checks common Edge and Chrome locations, and prints the `/browser doctor`, `/browser status`, and `/browser sessions` commands. It does not claim interactive browser acceptance. To clear the setting later:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\windows\Test-Ryze-Browser-Validation.ps1' -ClearOrigin
+```
