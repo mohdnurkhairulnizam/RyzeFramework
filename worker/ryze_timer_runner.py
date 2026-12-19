@@ -409,6 +409,14 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
             self.end_headers()
             self.wfile.write(encoded)
 
+        def do_GET(self) -> None:
+            if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                return self.send_json(403, {"status": "unavailable"})
+            if self.path != TIMER_API_PREFIX + "health":
+                return self.send_json(404, {"status": "unavailable"})
+            # Deliberately disclose no token, paths, timer content, IDs, or owner data.
+            return self.send_json(200, {"service": "ryze_timer_runner", "status": "healthy"})
+
         def do_POST(self) -> None:
             if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
                 return self.send_json(403, {"error": "local requests only"})

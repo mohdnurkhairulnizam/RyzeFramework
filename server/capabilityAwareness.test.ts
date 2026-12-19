@@ -68,6 +68,7 @@ function dependencies(overrides: Partial<CapabilityInventoryDependencies> = {}):
     telegram: async () => ({ adminConfigured: true, workerState: "online", accountConfigured: true }),
     masterCodeConfigured: async () => true,
     wakeLoopRunning: () => true,
+    timerRunnerHealth: async () => false,
     ...overrides,
   };
 }
@@ -174,6 +175,26 @@ describe("capability inventory", () => {
     expect(byId.get("opencode.native_workspace_tools")!.disposition).toBe("available_after_setup");
     expect(deriveDisposition(["registered", "unavailable"])).toBe("unavailable");
     expect(deriveDisposition([])).toBe("unknown");
+  });
+
+  it("reports Telegram timer runner health separately from the application wake loop", async () => {
+    const inventory = await buildCapabilityInventory(1, dependencies({
+      wakeLoopRunning: () => true,
+      timerRunnerHealth: async () => false,
+    }));
+    const byId = new Map(inventory.entries.map(entry => [entry.id, entry]));
+    expect(byId.get("timers.application_wake")!.states).toContain("healthy");
+    expect(byId.get("timers.telegram_runner")!.states).toContain("degraded");
+    expect(byId.get("timers.telegram_runner")!.states).not.toContain("healthy");
+
+    const recovered = await buildCapabilityInventory(1, dependencies({
+      wakeLoopRunning: () => false,
+      timerRunnerHealth: async () => true,
+    }));
+    const recoveredById = new Map(recovered.entries.map(entry => [entry.id, entry]));
+    expect(recoveredById.get("timers.application_wake")!.states).toContain("degraded");
+    expect(recoveredById.get("timers.telegram_runner")!.states).toContain("healthy");
+    expect(recoveredById.get("timers.telegram_runner")!.detail).not.toMatch(/token|prompt|chat id/i);
   });
 
   it("reports the full Browser Use tool set as available when the MCP profile is configured", async () => {

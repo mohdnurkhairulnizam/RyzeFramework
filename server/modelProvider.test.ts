@@ -93,6 +93,23 @@ describe("model provider adapter", () => {
     expect((await contentProvider.completeStructured({ system: "rules", user: "task", maxOutputChars: 300 })).length).toBe(300);
 
     const badHealth = createModelProvider(freeSettings, (async () => new Response("broken")) as typeof fetch);
-    await expect(badHealth.health()).resolves.toBe("unavailable");
+    await expect(badHealth.health()).resolves.toBe("invalid_response");
+  });
+
+  it("validates the bounded FreeLLMAPI model catalog without treating auto selection as inference evidence", async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("https://models.example/v1/models");
+      expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${freeSettings.freeLlmApiKey}`);
+      return jsonResponse({ object: "list", data: [{ id: "model-a", object: "model" }] });
+    }) as typeof fetch;
+    const provider = createModelProvider({ ...freeSettings, freeLlmApiModel: "" }, fetcher);
+    await expect(provider.health()).resolves.toBe("connected");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    const malformed = createModelProvider(freeSettings, (async () => jsonResponse({ object: "list", data: "not-an-array" })) as typeof fetch);
+    await expect(malformed.health()).resolves.toBe("invalid_response");
+
+    const unavailable = createModelProvider(freeSettings, (async () => { throw new Error("network down"); }) as typeof fetch);
+    await expect(unavailable.health()).resolves.toBe("unavailable");
   });
 });

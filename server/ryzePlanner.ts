@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { createModelProvider, type ModelProvider, type ModelProviderId, type ModelProviderHealth } from "./modelProvider";
+import { createModelProvider, ModelProviderError, type ModelProvider, type ModelProviderId, type ModelProviderHealth } from "./modelProvider";
 import type { OpenCodeToolEvidence } from "./openCode";
 
 const Text = z.string().trim().min(1).max(400);
@@ -100,7 +100,8 @@ export async function planRyzeTask(context: RyzePlannerContext, dependencies: Ry
       user: JSON.stringify({ schema: { objective: "string", userIntent: "string", deliverables: [{ type: "string", description: "string" }], subtasks: [{ id: "lowercase-id", description: "string", completionCriteria: ["string"] }], inputs: ["string"], constraints: ["string"], acceptanceCriteria: ["string"], escalation: "string" }, request: context.userRequest.slice(0, 5000), ...(context.attachment ? { attachment: { originalName: context.attachment.originalName.slice(0, 180), mimeType: context.attachment.mimeType.slice(0, 120), contentProvidedToExecutor: true } } : {}) }),
       maxOutputChars: 12_000,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ModelProviderError && error.category === "invalid_response") throw new RyzePlannerError("invalid_plan");
     throw new RyzePlannerError("provider_failure");
   }
   const parsed = PlannerOutputSchema.safeParse(parseJsonObject(response));

@@ -4,7 +4,7 @@ import { normalizeOllamaBaseUrl, type ModelProviderId } from "./modelProviderCon
 
 export { MODEL_PROVIDER_IDS, parseModelProviderId, normalizeOllamaBaseUrl } from "./modelProviderConfig";
 export type { ModelProviderId } from "./modelProviderConfig";
-export type ModelProviderHealth = "connected" | "unavailable" | "unauthorized" | "not_configured";
+export type ModelProviderHealth = "connected" | "unavailable" | "unauthorized" | "not_configured" | "invalid_response";
 export type ModelPrivacyClass = "hosted_external" | "local_loopback";
 
 export type ModelProviderProfile = {
@@ -187,8 +187,10 @@ export function createModelProvider(settings = modelProviderSettingsFromEnvironm
           const found = models.some(model => model && typeof model === "object" && ((model as Record<string, unknown>).name === profile.model || (model as Record<string, unknown>).model === profile.model));
           return found ? "connected" : "unavailable";
         }
+        const catalog = Array.isArray(parsed.data) ? parsed.data : Array.isArray(parsed.models) ? parsed.models : null;
+        if (!catalog || catalog.some(model => !model || typeof model !== "object" || !["id", "name", "model"].some(key => typeof (model as Record<string, unknown>)[key] === "string"))) return "invalid_response";
         return "connected";
-      } catch { return "unavailable"; }
+      } catch { return "invalid_response"; }
     },
   };
 }

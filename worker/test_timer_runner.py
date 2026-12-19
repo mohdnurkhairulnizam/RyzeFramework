@@ -178,6 +178,10 @@ class TimerRunnerTests(unittest.TestCase):
         thread.start()
         base = f"http://127.0.0.1:{api.server_address[1]}/api/timers/v1"
         try:
+            with urllib.request.urlopen(base + "/health", timeout=2) as response:
+                health = json.loads(response.read())
+            self.assertEqual(health, {"service": "ryze_timer_runner", "status": "healthy"})
+
             def post(path, payload, with_auth=True):
                 headers = {"Content-Type": "application/json"}
                 if with_auth:

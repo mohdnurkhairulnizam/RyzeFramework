@@ -47,7 +47,7 @@ import { buildRetrievalContext } from "./memoryGovernance";
 import { activeMemoryProvider } from "./memoryProviderRuntime";
 import { getStoredFilePath, storageDelete, storagePut } from "./storage";
 import { ENV } from "./_core/env";
-import { parseNaturalLanguageTimer } from "./timerIntent";
+import { hasNaturalLanguageTimerIntent, parseNaturalLanguageTimer } from "./timerIntent";
 import { telegramAcknowledgementSchema, validateFileMetadata, validateGeneratedArtifact } from "./resultValidators";
 import { deleteUserFile } from "./fileRetention";
 import { FILE_RETENTION_MS } from "../shared/fileRetention";
@@ -1074,6 +1074,10 @@ export function registerWorkerRoutes(app: Express) {
           : "The local timer service is unavailable; no timer change was made.";
         const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, "timer-schedule-natural");
         return void res.status(202).json({ accepted: true, replyQueued: queued, timer: "schedule" });
+      }
+      if (hasNaturalLanguageTimerIntent(timerInputText)) {
+        const queued = await queueTextReply(userId, replyInput, "Ryze: I recognized a reminder request, but could not safely parse it. Try `remind me in 10 minutes to follow up`, `remind me to follow up in 10 minutes`, or `follow up after 10 minutes`.", undefined, "timer-clarification");
+        return void res.status(202).json({ accepted: true, replyQueued: queued, timer: "clarification" });
       }
     }
 

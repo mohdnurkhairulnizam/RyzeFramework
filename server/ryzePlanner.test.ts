@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ModelProvider, ModelProviderId } from "./modelProvider";
+import { ModelProviderError, type ModelProvider, type ModelProviderId } from "./modelProvider";
 import { buildNerdAgentContractPrompt, planRyzeTask, RyzePlannerError, shouldUseRyzePlanner, verifyRyzeResult } from "./ryzePlanner";
 import type { OpenCodeToolEvidence } from "./openCode";
 
@@ -62,6 +62,16 @@ describe("Ryze planner contract", () => {
     unconfigured.profile.configured = false;
     await expect(planRyzeTask(context, { provider: unconfigured })).rejects.toMatchObject({ category: "provider_failure" });
     expect(unconfigured.completeStructured).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes invalid structured inference from transport/provider unavailability", async () => {
+    const invalidResponse = provider([]);
+    vi.mocked(invalidResponse.completeStructured).mockRejectedValueOnce(new ModelProviderError("freellmapi", "invalid_response"));
+    await expect(planRyzeTask(context, { provider: invalidResponse })).rejects.toMatchObject({ category: "invalid_plan" });
+
+    const unavailable = provider([]);
+    vi.mocked(unavailable.completeStructured).mockRejectedValueOnce(new ModelProviderError("freellmapi", "unavailable"));
+    await expect(planRyzeTask(context, { provider: unavailable })).rejects.toMatchObject({ category: "provider_failure" });
   });
 
   it("keeps provider-supplied identity and permission fields out of the accepted schema", async () => {

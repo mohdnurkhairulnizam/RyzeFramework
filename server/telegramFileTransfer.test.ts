@@ -202,9 +202,11 @@ describe("Telegram file transfer boundary", () => {
 
     const realFetch = globalThis.fetch;
     let timerApiRequest: { url: string; init?: RequestInit } | undefined;
+    let naturalScheduleCount = 0;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.startsWith("http://127.0.0.1:3778/api/timers/v1/")) {
+        if (url.endsWith("/schedule")) naturalScheduleCount += 1;
         timerApiRequest = { url, init };
         const body = url.endsWith("/list") ? { timers: [] } : { timerId: "abcdef0123456789", dueLocal: "2026-12-07T17:10:00+08:00" };
         return { ok: true, text: async () => JSON.stringify(body) } as Response;
@@ -232,6 +234,25 @@ describe("Telegram file transfer boundary", () => {
 
       await db.setTelegramAdminIdentity(ownerId, "@owner");
       try {
+        vi.mocked(ryzeRouter.runOpenCodeChat).mockClear();
+        const naturalStartCount = naturalScheduleCount;
+        for (const [phrase, messageId, expectedPrompt] of [
+          ["say hello after 1min", "9220", "say hello"],
+          ["remind me to say hello in 1min", "9221", "say hello"],
+        ]) {
+          const natural = await sendInbound("12345", phrase, messageId, "owner");
+          expect(await natural.json()).toMatchObject({ accepted: true, timer: "schedule" });
+          expect(timerApiRequest?.url).toBe("http://127.0.0.1:3778/api/timers/v1/schedule");
+          expect(JSON.parse(String(timerApiRequest?.init?.body))).toMatchObject({ prompt: expectedPrompt, after: "1min" });
+        }
+        expect(naturalScheduleCount - naturalStartCount).toBe(2);
+        expect(ryzeRouter.runOpenCodeChat).not.toHaveBeenCalled();
+
+        const unsupported = await sendInbound("12345", "remind me later to check the report", "9222", "owner");
+        expect(await unsupported.json()).toMatchObject({ accepted: true, timer: "clarification" });
+        expect(naturalScheduleCount - naturalStartCount).toBe(2);
+        expect(ryzeRouter.runOpenCodeChat).not.toHaveBeenCalled();
+
         const usernameSchedule = await sendInbound("12345", "remind me in 1 minute to check the report", "9213", "owner");
         expect(await usernameSchedule.json()).toMatchObject({ accepted: true, timer: "schedule" });
         const schedulePayload = JSON.parse(String(timerApiRequest?.init?.body)) as {
