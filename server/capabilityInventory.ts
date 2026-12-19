@@ -323,6 +323,13 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     states: bridgeStates,
     detail: `Bridge prepared=${browserBridge.prepared}; running=${browserBridge.running}; health=${browserBridge.health}.`,
   }));
+  const browserUseConfigured = identity.openCodeExposedTools.includes("browser_use_browser_exec");
+  entries.push(makeEntry({
+    id: "browser.browser_use_mcp", label: "Browser Use MCP: full interactive browser tools", category: "browser_desktop",
+    description: "Browser Use's native MCP tools for persistent Python browser control, screenshots, cloud login, and feedback; Ryze does not remove or filter its tools.",
+    states: browserUseConfigured ? ["present_in_source", "installed", "registered", "loaded", "enabled"] : ["present_in_source", "needs_setup"],
+    detail: browserUseConfigured ? "Configured in OpenCode with all four Browser Use MCP tools; Ryze keeps task control at the outer level." : "Run Setup-BrowserUse.cmd once, then restart Ryze so OpenCode registers the full Browser Use MCP tool set.",
+  }));
   entries.push(makeEntry({
     id: "browser.interactive_control", label: "Interactive browser and desktop control", category: "browser_desktop",
     description: "Clicking, typing, forms, uploads, downloads, and desktop applications under owner approval.",

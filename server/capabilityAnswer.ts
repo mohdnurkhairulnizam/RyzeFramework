@@ -70,11 +70,18 @@ function bulletLines(entries: CapabilityEntry[], budget: number, includeDetail =
   return lines;
 }
 
+function browserCapabilityNote(inventory: CapabilityInventory) {
+  const browserUse = inventory.entries.find(entry => entry.id === "browser.browser_use_mcp");
+  return browserUse?.disposition === "available_now"
+    ? "Browser Bridge only retrieves public HTTPS pages. Full interactive browser work is provided separately by Browser Use MCP; Ryze leaves its four native tools intact and controls the task at the outer level."
+    : "Browser Bridge only retrieves public HTTPS pages. Full interactive browser work is available after running Setup-BrowserUse.cmd and restarting Ryze; Ryze will expose Browser Use's complete native MCP tool set.";
+}
+
 function relevantEntries(inventory: CapabilityInventory, intent: CapabilityIntent): { entries: CapabilityEntry[]; note: string | null } {
   const all = inventory.entries;
   switch (intent.topic) {
     case "browser":
-      return { entries: all.filter(entry => entry.id.startsWith("browser.") || entry.id === "tool.ryze_browser_bridge_browse"), note: "Browser Bridge retrieves public HTTPS pages only. It cannot click, type, log in, upload, download, or control applications — that is not yet implemented." };
+      return { entries: all.filter(entry => entry.id.startsWith("browser.") || entry.id === "tool.ryze_browser_bridge_browse"), note: browserCapabilityNote(inventory) };
     case "files":
       return { entries: all.filter(entry => entry.id.startsWith("files.") || entry.id === "tool.ryze_list_files" || entry.id === "tool.ryze_generate_note" || entry.id === "opencode.native_workspace_tools"), note: "Ryze can list files you sent, save bounded generated files, and edit files only inside owner-approved governed workspaces. It has no general access to your disk." };
     case "accounts":
@@ -95,7 +102,7 @@ function relevantEntries(inventory: CapabilityInventory, intent: CapabilityInten
     case "upgrades":
       return { entries: all, note: null };
     default:
-      return { entries: all, note: "Browser Bridge retrieves public HTTPS pages only; it cannot click, type, log in, upload, download, or control applications — that is not yet implemented." };
+      return { entries: all, note: browserCapabilityNote(inventory) };
   }
 }
 
@@ -122,14 +129,14 @@ function describeChanges(changes: CapabilityChangeSet): string[] {
 export function composeCapabilityAnswer(report: CapabilityReport, intent: CapabilityIntent): string {
   const { inventory, changes } = report;
   const identity = inventory.identity;
-  const header = `Capability check — Ryze ${identity.ryzeVersion}, revision ${revisionLabel(identity.sourceRevision)}, running since ${humanTime(identity.applicationStartedAt)}. OpenCode agent profile exposes ${identity.openCodeExposedTools.length} Ryze tool(s).`;
+  const header = `Capability check — Ryze ${identity.ryzeVersion}, revision ${revisionLabel(identity.sourceRevision)}, running since ${humanTime(identity.applicationStartedAt)}. OpenCode agent profile exposes ${identity.openCodeExposedTools.length} Ryze and configured MCP tool(s).`;
   const lines: string[] = [header];
 
   if (intent.topic === "changes" || intent.topic === "upgrades") {
     lines.push("", "Changes since the previous session:", ...describeChanges(changes).map(line => `• ${line}`));
     const available = groupEntries(inventory.entries, "available_now").filter(entry => !entry.id.startsWith("tool."));
     lines.push("", "Capabilities available now:", ...bulletLines(available, 1100, false).slice(0, 8));
-    lines.push("", "Browser Bridge retrieves public HTTPS pages only; it cannot click, type, log in, upload, download, or control applications — that is not yet implemented.");
+    lines.push("", browserCapabilityNote(inventory));
     return clamp(lines.join("\n"));
   }
 

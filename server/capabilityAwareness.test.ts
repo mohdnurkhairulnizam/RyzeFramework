@@ -24,7 +24,7 @@ afterAll(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-function writeOpenCodeConfig(tools: string[], options: { plugin?: boolean } = {}) {
+function writeOpenCodeConfig(tools: string[], options: { plugin?: boolean; browserUseCommand?: string } = {}) {
   const workspace = path.join(process.env.RYZE_DATA_DIR!, "opencode-workspace");
   mkdirSync(workspace, { recursive: true });
   const pluginDir = path.join(tmp, "plugin");
@@ -34,6 +34,7 @@ function writeOpenCodeConfig(tools: string[], options: { plugin?: boolean } = {}
     model: "freellmapi/selected",
     providers: { freellmapi: {} },
     plugins: options.plugin === false ? [] : [pluginDir],
+    ...(options.browserUseCommand ? { mcp: { servers: { "browser-use": { type: "local", command: [options.browserUseCommand, "--cli-mcp"] } } } } : {}),
     agents: { "ryze-agent": { permissions: [
       { action: "*", resource: "*", effect: "deny" },
       ...tools.map(action => ({ action, resource: "*", effect: "allow" })),
@@ -138,6 +139,18 @@ describe("runtime identity", () => {
     expect(identity.openCodeConfigState).toBe("unreadable");
     expect(identity.openCodeExposedTools).toEqual([]);
   });
+
+  it("reports Browser Use's four native tools when the MCP server and namespace permission are configured", () => {
+    writeOpenCodeConfig(["ryze_inspect_capabilities", "browser_use_*"] , { browserUseCommand: "C:\\Ryze\\browser-use.exe" });
+    const identity = readRuntimeIdentity(tmp);
+    expect(identity.openCodeExposedTools).toEqual([
+      "browser_use_browser_exec",
+      "browser_use_browser_feedback",
+      "browser_use_browser_login",
+      "browser_use_browser_screenshot",
+      "ryze_inspect_capabilities",
+    ]);
+  });
 });
 
 describe("capability inventory", () => {
@@ -154,12 +167,23 @@ describe("capability inventory", () => {
     expect(byId.get("tool.ryze_list_files")!.states).toContain("unavailable");
     expect(byId.get("tool.ryze_list_files")!.disposition).toBe("unavailable");
     expect(byId.get("tool.ryze_browser_bridge_browse")!.disposition).toBe("available_after_setup");
+    expect(byId.get("browser.browser_use_mcp")!.disposition).toBe("available_after_setup");
     expect(byId.get("browser.interactive_control")!.disposition).toBe("available_after_setup");
     expect(byId.get("accounts.github")!.disposition).toBe("available_after_setup");
     expect(byId.get("skill.brief-writer")).toMatchObject({ disposition: "available_now" });
     expect(byId.get("opencode.native_workspace_tools")!.disposition).toBe("available_after_setup");
     expect(deriveDisposition(["registered", "unavailable"])).toBe("unavailable");
     expect(deriveDisposition([])).toBe("unknown");
+  });
+
+  it("reports the full Browser Use tool set as available when the MCP profile is configured", async () => {
+    const identity = dependencies().identity!();
+    const inventory = await buildCapabilityInventory(1, dependencies({
+      identity: () => ({ ...identity, openCodeExposedTools: [...identity.openCodeExposedTools, "browser_use_browser_exec", "browser_use_browser_screenshot", "browser_use_browser_login", "browser_use_browser_feedback"] }),
+    }));
+    const browserUse = inventory.entries.find(entry => entry.id === "browser.browser_use_mcp")!;
+    expect(browserUse.disposition).toBe("available_now");
+    expect(browserUse.detail).toContain("all four Browser Use MCP tools");
   });
 
   it("marks a degraded gateway as needing setup rather than available", async () => {
@@ -233,7 +257,7 @@ describe("snapshot comparison", () => {
     expect(answer).toMatch(/Capability check — Ryze 1\.0\.2/);
     expect(answer).toMatch(/Version changed: 1\.0\.0 → 1\.0\.2/);
     expect(answer).toMatch(/Source revision changed/);
-    expect(answer).toMatch(/Browser Bridge retrieves public HTTPS pages only/);
+    expect(answer).toMatch(/Browser Bridge only retrieves public HTTPS pages/);
     expect(answer.length).toBeLessThanOrEqual(3800);
     const composed = composeCapabilityAnswer(await buildCapabilityReport(owner.id, dependencies()), { isCapabilityQuestion: true, topic: "browser" });
     expect(composed).toMatch(/Available after setup/);
