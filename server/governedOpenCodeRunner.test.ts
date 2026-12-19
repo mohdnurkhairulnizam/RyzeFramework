@@ -67,6 +67,27 @@ describe("governed OpenCode process runner", () => {
     expect(child.killed.length).toBeGreaterThan(0);
   });
 
+  it("removes cancellation after successful settlement and ignores a later abort", async () => {
+    const child = new FakeChild();
+    const controller = new AbortController();
+    const removeListener = vi.spyOn(controller.signal, "removeEventListener");
+    const input = makeInput("late-cancel", controller.signal);
+    const promise = runner.runGovernedOpenCodeProcess(input, { spawn: () => child as never });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    child.emit("close", 0, null);
+    const result = await promise;
+
+    expect(result.status).toBe("succeeded");
+    expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
+    controller.abort();
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(result.status).toBe("succeeded");
+    expect(child.killed).toEqual([]);
+    const rows = await journal.listActionJournal("owner:1", input.jobId);
+    expect(rows[0]).toMatchObject({ status: "succeeded" });
+  });
+
   it("stops output beyond the profile limit", async () => {
     const child = new FakeChild();
     const input = makeInput("output");
