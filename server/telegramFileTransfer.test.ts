@@ -229,6 +229,37 @@ describe("Telegram file transfer boundary", () => {
       expect(await ownerTimer.json()).toMatchObject({ accepted: true, timer: "list" });
       expect(timerApiRequest?.url).toBe("http://127.0.0.1:3778/api/timers/v1/list");
       expect(JSON.parse(String(timerApiRequest?.init?.body))).toEqual({ chatId: "12345", senderId: "12345", isGroup: false });
+
+      await db.setTelegramAdminIdentity(ownerId, "@owner");
+      try {
+        const usernameSchedule = await sendInbound("12345", "remind me in 1 minute to check the report", "9213", "owner");
+        expect(await usernameSchedule.json()).toMatchObject({ accepted: true, timer: "schedule" });
+        const schedulePayload = JSON.parse(String(timerApiRequest?.init?.body)) as {
+          chatId: string; senderId: string; senderUsername: string; prompt: string;
+          timerId: string; taskId: string; idempotencyKey: string;
+        };
+        expect(schedulePayload.senderUsername).toBe("owner");
+
+        const timerEvent = {
+          workerId: "primary", chatId: schedulePayload.chatId, senderId: schedulePayload.senderId,
+          senderName: "Ryze timer", text: schedulePayload.prompt, isPrivate: true, source: "timer",
+          timerId: schedulePayload.timerId, timerTaskId: schedulePayload.taskId,
+          timerIdempotencyKey: schedulePayload.idempotencyKey,
+        };
+        const withoutUsername = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+          method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+          body: JSON.stringify({ ...timerEvent, messageId: "9214" }),
+        });
+        expect(await withoutUsername.json()).toMatchObject({ accepted: false, ignored: true });
+
+        const withUsername = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+          method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+          body: JSON.stringify({ ...timerEvent, senderUsername: schedulePayload.senderUsername, messageId: "9215" }),
+        });
+        expect(await withUsername.json()).toMatchObject({ accepted: true, replyQueued: true });
+      } finally {
+        await db.setTelegramAdminIdentity(ownerId, "12345");
+      }
     } finally {
       vi.stubGlobal("fetch", realFetch);
     }

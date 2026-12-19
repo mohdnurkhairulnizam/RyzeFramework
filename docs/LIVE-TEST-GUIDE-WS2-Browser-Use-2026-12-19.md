@@ -76,6 +76,8 @@ set reminder for me for 5min
 
 Ryze should confirm that a timer is scheduled. About five minutes later, it should send the generic reminder message: **This is your reminder.** The timer service runs inside Ryze; the chat model does not decide whether the reminder was created. A schedule confirmation does not by itself prove Telegram delivered the later message, so record both the confirmation and the later message.
 
+The update preserves the scheduling sender's Telegram username so username-based owner authorization can be checked when the reminder fires. After installing this fix, schedule a **new** test reminder; timers that already ended in `failed` are not automatically retried.
+
 You can also test a reminder with a message, such as:
 
 ```text

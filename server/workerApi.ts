@@ -965,6 +965,7 @@ export function registerWorkerRoutes(app: Express) {
       }
     }
     const timerInputText = isGroup ? input.data.text.replace(/^@\w+\s+/, "") : input.data.text;
+    const timerScheduleSender: Record<string, string> = input.data.senderUsername ? { senderUsername: input.data.senderUsername } : {};
     if (isGroup && (input.data.fileId || /\b(?:file|document|attachment|upload|send me the latest)\b/i.test(input.data.text))) {
       const queued = await queueTextReply(userId, replyInput, "Ryze: Group file handling is disabled. Please continue this file request in the authorized private chat.", undefined, "group-file-private-only");
       return void res.status(202).json({ accepted: true, replyQueued: queued, denied: "group-file-private-only" });
@@ -1035,7 +1036,7 @@ export function registerWorkerRoutes(app: Express) {
         const managed = managedTimerIdentity(input.data.workerId, input.data.chatId, input.data.messageId);
         const generation = { timerSubadminId: authorization.subadminId!, timerSubadminVersion: authorization.version! };
         const timerResponse = timerCommand.action === "schedule"
-          ? await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...managed, ...timerCommand.when, prompt: timerCommand.prompt, ...generation })
+          ? await requestLocalTimerApi("schedule", { ...identity, ...timerScheduleSender, workerId: input.data.workerId, ...managed, ...timerCommand.when, prompt: timerCommand.prompt, ...generation })
           : timerCommand.action === "list"
             ? await requestLocalTimerApi("list", { ...identity, ...generation })
             : await requestLocalTimerApi("cancel", { ...identity, timerId: timerCommand.timerId, ...generation });
@@ -1067,7 +1068,7 @@ export function registerWorkerRoutes(app: Express) {
       if (naturalTimer) {
         const identity = { chatId: input.data.chatId, senderId: input.data.senderId, isGroup };
         const managed = managedTimerIdentity(input.data.workerId, input.data.chatId, input.data.messageId);
-        const timerResponse = await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...managed, ...naturalTimer.when, prompt: naturalTimer.prompt });
+        const timerResponse = await requestLocalTimerApi("schedule", { ...identity, ...timerScheduleSender, workerId: input.data.workerId, ...managed, ...naturalTimer.when, prompt: naturalTimer.prompt });
         const message = timerResponse.ok
           ? `Timer ${String(timerResponse.data.timerId ?? "")} is scheduled for ${String(timerResponse.data.dueLocal ?? "the requested time")}.`
           : "The local timer service is unavailable; no timer change was made.";
@@ -1085,7 +1086,7 @@ export function registerWorkerRoutes(app: Express) {
       const identity = { chatId: input.data.chatId, senderId: input.data.senderId, isGroup };
       const managed = managedTimerIdentity(input.data.workerId, input.data.chatId, input.data.messageId);
       const timerResponse = timerCommand.action === "schedule"
-        ? await requestLocalTimerApi("schedule", { ...identity, workerId: input.data.workerId, ...managed, ...timerCommand.when, prompt: timerCommand.prompt })
+        ? await requestLocalTimerApi("schedule", { ...identity, ...timerScheduleSender, workerId: input.data.workerId, ...managed, ...timerCommand.when, prompt: timerCommand.prompt })
         : timerCommand.action === "list"
           ? await requestLocalTimerApi("list", identity)
           : await requestLocalTimerApi("cancel", { ...identity, timerId: timerCommand.timerId });
