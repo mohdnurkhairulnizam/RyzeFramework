@@ -23,10 +23,31 @@ Assert-CriticalDeploymentFiles $SourceDirectory 'The extracted installer package
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Ryze requires 64-bit Windows 10 or newer.' }
 if (-not $env:LOCALAPPDATA) { throw 'Windows LOCALAPPDATA is unavailable for this account.' }
 
+if (Test-Path (Join-Path $InstallDirectory '.env')) {
+  throw "Local configuration already exists at $InstallDirectory. Install-Ryze.cmd is for first-time installation and will not overwrite it. For an existing installation, extract the ZIP to a temporary folder and run Update-Ryze.cmd. Your current installation and data were not changed."
+}
+if ((Resolve-Path -LiteralPath $SourceDirectory).Path -eq [IO.Path]::GetFullPath($InstallDirectory)) {
+  throw 'Extract the ZIP to a temporary folder; do not install over the extracted package.'
+}
+
 function Refresh-ProcessPath {
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
   $env:Path = (($userPath, $machinePath | Where-Object { $_ }) -join ';')
+}
+
+function Add-UserPathEntry([string]$Entry) {
+  if ([string]::IsNullOrWhiteSpace($Entry)) { return }
+  $normalizedEntry = $Entry.Trim().TrimEnd('\')
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  $entries = @($userPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+  if (-not ($entries | Where-Object { $_.Trim().TrimEnd('\') -ieq $normalizedEntry })) {
+    $newUserPath = if ($userPath) { "$Entry;$userPath" } else { $Entry }
+    [Environment]::SetEnvironmentVariable('Path', $newUserPath, 'User')
+  }
+  if (-not (($env:Path -split ';') | Where-Object { $_.Trim().TrimEnd('\') -ieq $normalizedEntry })) {
+    $env:Path = "$Entry;$env:Path"
+  }
 }
 
 function Get-SupportedNode {
@@ -34,32 +55,120 @@ function Get-SupportedNode {
   if (-not $command) { return $null }
   try {
     $major = [int](& $command.Source -p "Number(process.versions.node.split('.')[0])")
-    if ($LASTEXITCODE -eq 0 -and $major -ge 22 -and $major -lt 25) { return $command }
+    if ($LASTEXITCODE -eq 0 -and ($major -eq 22 -or $major -eq 24)) { return $command }
   } catch { }
   return $null
+}
+
+function Install-OfficialNodePortable {
+  try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
+  $index = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -TimeoutSec 60
+  $release = $index | Where-Object { $_.version -match '^v24\.' -and $_.lts -and $_.files -contains 'win-x64-zip' } | Select-Object -First 1
+  if (-not $release) { throw 'The official Node.js index did not list a supported Node 24 Windows x64 ZIP release.' }
+
+  $zipName = "node-$($release.version)-win-x64.zip"
+  $releaseUrl = "https://nodejs.org/dist/$($release.version)"
+  $downloadDirectory = Join-Path $env:TEMP ("Ryze-Node-" + [guid]::NewGuid().ToString('N'))
+  $zipPath = Join-Path $downloadDirectory $zipName
+  $checksumPath = Join-Path $downloadDirectory 'SHASUMS256.txt'
+  $extractDirectory = Join-Path $downloadDirectory 'extract'
+  New-Item -ItemType Directory -Path $downloadDirectory -Force | Out-Null
+  try {
+    Write-Host "Downloading the official Node.js $($release.version) Windows x64 ZIP and SHA-256 list."
+    Invoke-WebRequest -Uri "$releaseUrl/$zipName" -OutFile $zipPath -UseBasicParsing -TimeoutSec 300
+    Invoke-WebRequest -Uri "$releaseUrl/SHASUMS256.txt" -OutFile $checksumPath -UseBasicParsing -TimeoutSec 60
+    $checksumPattern = '^\s*([0-9A-Fa-f]{64})\s+\*?' + [regex]::Escape($zipName) + '\s*$'
+    $checksumLine = Get-Content -LiteralPath $checksumPath | Where-Object { $_ -match $checksumPattern } | Select-Object -First 1
+    if (-not $checksumLine) { throw "The official Node.js SHA-256 list did not contain an entry for $zipName." }
+    if ($checksumLine -match $checksumPattern) { $expectedHash = $Matches[1].ToUpperInvariant() } else { throw "The official Node.js SHA-256 entry for $zipName was malformed." }
+    $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($actualHash -ne $expectedHash) { throw 'The downloaded Node.js ZIP did not match the official SHA-256 checksum.' }
+
+    New-Item -ItemType Directory -Path $extractDirectory -Force | Out-Null
+    Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDirectory -Force
+    $archiveDirectoryName = $zipName -replace '\.zip$', ''
+    $extractedNodeDirectory = Join-Path $extractDirectory $archiveDirectoryName
+    if (-not (Test-Path -LiteralPath (Join-Path $extractedNodeDirectory 'node.exe') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $extractedNodeDirectory 'npm.cmd') -PathType Leaf)) {
+      throw 'The official Node.js ZIP did not contain the expected node.exe and npm.cmd files.'
+    }
+
+    $nodeDirectory = Join-Path (Join-Path $env:LOCALAPPDATA 'RyzeFramework\tool-runtimes') $archiveDirectoryName
+    New-Item -ItemType Directory -Path (Split-Path -Parent $nodeDirectory) -Force | Out-Null
+    if (Test-Path -LiteralPath $nodeDirectory) { Remove-Item -LiteralPath $nodeDirectory -Recurse -Force }
+    Move-Item -LiteralPath $extractedNodeDirectory -Destination $nodeDirectory
+    Add-UserPathEntry $nodeDirectory
+    Refresh-ProcessPath
+  } finally {
+    if (Test-Path -LiteralPath $downloadDirectory) { Remove-Item -LiteralPath $downloadDirectory -Recurse -Force }
+  }
+
+  $installedNode = Get-SupportedNode
+  if (-not $installedNode) { throw 'Node.js was downloaded and verified, but the installed runtime did not pass the Node 22/24 version check.' }
+  return $installedNode
 }
 
 $node = Get-SupportedNode
 if (-not $node) {
   $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
-  if (-not $winget) {
-    throw 'Node.js 22 or 24 LTS is required. Automatic installation needs winget; install Node.js 22 or 24 LTS from https://nodejs.org/ and run this installer again.'
+  if ($winget) {
+    Write-Host 'Node.js 22 or 24 LTS was not found. Trying the user-scoped official Node.js LTS package through winget.'
+    & $winget.Source install --id OpenJS.NodeJS.LTS --exact --source winget --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
+    $wingetExitCode = $LASTEXITCODE
+    Refresh-ProcessPath
+    $node = Get-SupportedNode
+    if (-not $node) { Write-Host "winget did not provide a usable Node.js runtime (exit $wingetExitCode); switching to the verified official Node.js ZIP." }
+  } else {
+    Write-Host 'winget is unavailable; using the verified official Node.js ZIP instead.'
   }
-  Write-Host 'Node.js 22 or 24 LTS was not found. Installing the user-scoped official Node.js LTS package through winget.'
-  & winget.exe install --id OpenJS.NodeJS.LTS --exact --source winget --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
-  if ($LASTEXITCODE -ne 0) { throw "winget could not install Node.js LTS (exit $LASTEXITCODE). Install Node.js 22 or 24 LTS manually from https://nodejs.org/ and rerun." }
-  Refresh-ProcessPath
-  $node = Get-SupportedNode
-  if (-not $node) { throw 'Node.js installation completed but a supported node.exe was not available in the current PATH. Open a new PowerShell window, verify node --version reports v22.x or v24.x, and rerun.' }
+  if (-not $node) {
+    try { $node = Install-OfficialNodePortable }
+    catch { throw "Automatic Node.js setup failed. The installer tried winget and the verified official Node.js ZIP. $($_.Exception.Message) Check internet access or install Node.js 22/24 LTS manually from https://nodejs.org/ and rerun." }
+  }
 }
 Write-Host "Using Node.js $(& $node.Source --version)."
 
-if (Test-Path (Join-Path $InstallDirectory '.env')) {
-  throw "Local configuration already exists at $InstallDirectory. Install-Ryze.cmd is for first-time installation and will not overwrite it. For an existing installation, extract the ZIP to a temporary folder and run Update-Ryze.cmd. Your current installation and data were not changed."
+$packageManifestPath = Join-Path $SourceDirectory 'package.json'
+try { $packageManifest = Get-Content -LiteralPath $packageManifestPath -Raw | ConvertFrom-Json } catch { throw 'Could not read the project package.json to determine the required pnpm version.' }
+if ($packageManifest.packageManager -match '^pnpm@([0-9]+\.[0-9]+\.[0-9]+)$') {
+  $pnpmVersion = $Matches[1]
+} else {
+  throw 'The project package.json does not contain a pinned pnpm packageManager version.'
 }
-if ((Resolve-Path -LiteralPath $SourceDirectory).Path -eq [IO.Path]::GetFullPath($InstallDirectory)) {
-  throw 'Extract the ZIP to a temporary folder; do not install over the extracted package.'
+$pnpm = Get-Command pnpm.cmd -ErrorAction SilentlyContinue
+$script:PnpmExecutable = $null
+if ($pnpm) {
+  $existingPnpmVersion = (& $pnpm.Source --version 2>$null | Out-String).Trim()
+  if ($LASTEXITCODE -eq 0 -and $existingPnpmVersion -eq $pnpmVersion) { $script:PnpmExecutable = $pnpm.Source }
 }
+if (-not $script:PnpmExecutable) {
+  $npmCommand = Join-Path (Split-Path -Parent $node.Source) 'npm.cmd'
+  if (-not (Test-Path -LiteralPath $npmCommand -PathType Leaf)) {
+    $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
+    if ($npm) { $npmCommand = $npm.Source }
+  }
+  if (-not (Test-Path -LiteralPath $npmCommand -PathType Leaf)) { throw 'Node.js is available, but npm.cmd was not found to install the project-pinned pnpm version.' }
+  Write-Host "Installing the project-pinned pnpm $pnpmVersion using npm."
+  $npmPrefix = (& $npmCommand prefix -g 2>&1 | Out-String).Trim().Trim('"')
+  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($npmPrefix)) { throw 'Could not determine the per-user npm global install folder.' }
+  & $npmCommand install --global "pnpm@$pnpmVersion" --no-audit --no-fund
+  if ($LASTEXITCODE -ne 0) { throw "npm could not install the required pnpm $pnpmVersion package." }
+  Add-UserPathEntry $npmPrefix
+  Refresh-ProcessPath
+  $pnpmPath = Join-Path $npmPrefix 'pnpm.cmd'
+  if (-not (Test-Path -LiteralPath $pnpmPath -PathType Leaf)) {
+    $pnpm = Get-Command pnpm.cmd -ErrorAction SilentlyContinue
+    if ($pnpm) { $pnpmPath = $pnpm.Source }
+  }
+  if (-not (Test-Path -LiteralPath $pnpmPath -PathType Leaf)) { throw 'npm completed, but the pinned pnpm.cmd executable was not found.' }
+  $installedPnpmVersion = (& $pnpmPath --version 2>$null | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or $installedPnpmVersion -ne $pnpmVersion) { throw "pnpm setup did not produce the required version $pnpmVersion." }
+  $script:PnpmExecutable = $pnpmPath
+}
+
+Write-Host "Using pnpm $pnpmVersion."
+Write-Host 'Checking and preparing the Python/MemPalace dependency runtime before any local configuration is written.'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $SourceDirectory 'scripts\windows\Install-MemPalaceRuntime.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Python/MemPalace dependency setup failed. No local .env has been created; resolve the dependency issue and rerun the installer.' }
 
 New-Item -ItemType Directory -Path $InstallDirectory -Force | Out-Null
 $excludeDirs = @(
@@ -77,15 +186,12 @@ Assert-CriticalDeploymentFiles $InstallDirectory 'The installed Ryze files'
 
 function Invoke-Pnpm {
   param([Parameter(ValueFromRemainingArguments = $true)][string[]]$PnpmArgs)
-  $pnpm = Get-Command pnpm.cmd -ErrorAction SilentlyContinue
-  if (-not $pnpm) {
-    throw 'pnpm.cmd was not found. Install pnpm 10.18.0 with npm.cmd, open a new PowerShell window, and rerun the installer.'
-  }
+  if (-not $script:PnpmExecutable) { throw 'The pinned pnpm executable was not initialized.' }
   $previousNodeOptions = $env:NODE_OPTIONS
   try {
     $env:NODE_OPTIONS = if ([string]::IsNullOrWhiteSpace($previousNodeOptions)) { '--max-old-space-size=1536' } else { "$previousNodeOptions --max-old-space-size=1536" }
     Write-Host 'Using a bounded 1536 MiB Node.js heap for the dependency/build command.'
-    & $pnpm.Source @PnpmArgs
+    & $script:PnpmExecutable @PnpmArgs
     if ($LASTEXITCODE -ne 0) { throw "pnpm command failed with exit code $LASTEXITCODE." }
   } finally {
     $env:NODE_OPTIONS = $previousNodeOptions
@@ -163,10 +269,6 @@ try {
 } finally {
   Pop-Location
 }
-
-Write-Host 'Checking and preparing the Python/MemPalace dependency runtime. SQLite remains the authoritative store.'
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Install-MemPalaceRuntime.ps1')
-if ($LASTEXITCODE -ne 0) { throw 'Python/MemPalace dependency setup failed. Resolve the dependency issue and rerun the installer.' }
 
 Write-Host 'Installing the pinned FreeLLMAPI Windows sidecar. Provider keys remain inside FreeLLMAPI and are not copied into Ryze.'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Manage-FreeLLMAPI.ps1') -Action Install -InstallDirectory $InstallDirectory

@@ -5,6 +5,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+$machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+$env:Path = (($userPath, $machinePath | Where-Object { $_ }) -join ';')
 $SourceDirectory = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $EnvFile = Join-Path $InstallDirectory '.env'
 function Assert-CriticalDeploymentFiles([string]$RootDirectory, [string]$Context) {

@@ -17,6 +17,12 @@ function Get-Python312 {
   return $null
 }
 
+function Refresh-ProcessPath {
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  $env:Path = (($userPath, $machinePath | Where-Object { $_ }) -join ';')
+}
+
 $pythonCommand = Get-Python312
 if (-not $pythonCommand) {
   $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
@@ -26,6 +32,7 @@ if (-not $pythonCommand) {
   Write-Host 'Python 3.12 was not found. Installing the user-scoped Python 3.12 package through winget.'
   & winget.exe install --id Python.Python.3.12 --exact --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
   if ($LASTEXITCODE -ne 0) { throw "winget could not install Python 3.12 (exit $LASTEXITCODE). Install Python 3.12 manually and rerun." }
+  Refresh-ProcessPath
   $pythonCommand = Get-Python312
   if (-not $pythonCommand) { throw 'Python 3.12 installation completed but py.exe could not resolve it yet. Open a new PowerShell window, verify py -3.12 --version, and rerun.' }
 }

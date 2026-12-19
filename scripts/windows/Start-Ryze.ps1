@@ -2,6 +2,9 @@
 param([switch]$WatchdogRestart)
 
 $ErrorActionPreference = 'Stop'
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+$machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+$env:Path = (($userPath, $machinePath | Where-Object { $_ }) -join ';')
 $InstallDirectory = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $DataRoot = Join-Path $env:LOCALAPPDATA 'RyzeFramework'
 $restoreScript = Join-Path $PSScriptRoot 'Apply-RyzeRestore.ps1'
