@@ -184,6 +184,13 @@ $excludeDirs = @(
 if ($LASTEXITCODE -ge 8) { throw "Copying the installer files failed (robocopy exit $LASTEXITCODE)." }
 Assert-CriticalDeploymentFiles $InstallDirectory 'The installed Ryze files'
 
+Write-Host 'Installing Browser Bridge dependencies, its packaged application, and Chromium.'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Setup-BrowserBridge.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Automatic Browser Bridge setup failed. Resolve the dependency issue and rerun the installer.' }
+Write-Host 'Installing Browser Use, its pinned Chromium browser, and MCP runtime.'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Install-BrowserUse.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Automatic Browser Use setup failed. Resolve the dependency issue and rerun the installer.' }
+
 function Invoke-Pnpm {
   param([Parameter(ValueFromRemainingArguments = $true)][string[]]$PnpmArgs)
   if (-not $script:PnpmExecutable) { throw 'The pinned pnpm executable was not initialized.' }

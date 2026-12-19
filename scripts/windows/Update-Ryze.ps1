@@ -244,6 +244,13 @@ Write-Host 'Checking and preparing the Python/MemPalace dependency runtime. Exis
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Install-MemPalaceRuntime.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Python/MemPalace dependency setup failed. Resolve the dependency issue and rerun the updater.' }
 
+Write-Host 'Checking and preparing Browser Bridge dependencies and its packaged application.'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Setup-BrowserBridge.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Automatic Browser Bridge setup failed. Resolve the dependency issue and rerun the updater.' }
+Write-Host 'Checking and preparing the Browser Use MCP runtime and pinned Chromium browser.'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Install-BrowserUse.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Automatic Browser Use setup failed. Resolve the dependency issue and rerun the updater.' }
+
 if (Test-Path -LiteralPath (Join-Path $InstallDirectory 'vendor\freellmapi\runtime-manifest.json')) {
   if ($sidecarNeedsUpdate) {
     Write-Host 'Updating the pinned FreeLLMAPI Windows sidecar. Existing provider-key data remains in its separate encrypted database.'

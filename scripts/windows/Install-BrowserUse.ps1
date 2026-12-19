@@ -24,6 +24,11 @@ if ($LASTEXITCODE -ne 0 -or $InstalledVersion.Trim() -ne $Version) {
   throw "Browser Use version check failed. Expected $Version, received '$InstalledVersion'."
 }
 
+Write-Host "Installing the local Chromium browser through the pinned Browser Use CLI."
+& $BrowserUse install
+if ($LASTEXITCODE -ne 0) { throw "Could not install the local Chromium browser for the Browser Use environment." }
+
 Write-Host "Installed browser-use==$InstalledVersion in $RuntimeRoot"
+Write-Host "Installed Browser Use's local Chromium browser."
 Write-Host "Ryze will register the complete Browser Use MCP tool set on its next start."
-Write-Host "Browser Use may use a local Chrome/Chromium browser or its cloud login flow."
+Write-Host "Browser Use may use this local Chromium browser or its cloud login flow; cloud sign-in remains an owner step if requested."

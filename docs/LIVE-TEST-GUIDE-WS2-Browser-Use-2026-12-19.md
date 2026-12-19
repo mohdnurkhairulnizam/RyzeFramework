@@ -27,11 +27,13 @@ After the update, check that the installed revision matches the manifest:
 Get-Content "$env:LOCALAPPDATA\Programs\RyzeFramework\ryze-source-revision.txt"
 ```
 
-## Set up Browser Use
+## Confirm automatic browser setup
 
-From the installed Ryze folder, run `Setup-BrowserUse.cmd`. It installs pinned `browser-use==1.0.12` into a separate Python 3.12 environment. Internet access is needed for the package download.
+The installer and updater now install Browser Use (`browser-use==1.0.12`) and its local Chromium browser, plus the Browser Bridge package/dependencies and its Playwright Chromium, automatically. Keep the computer online and leave the installer open until these setup steps finish. Do not run `Setup-BrowserUse.cmd` or `Setup-BrowserBridge.cmd` as part of the normal install test; those wrappers remain available for repair.
 
-Start Ryze after setup, or restart it if it was already running. Send this short check in the owner-private chat or dashboard chat:
+The install does not sign in to a Browser Use Cloud account or activate the optional Browser Bridge adapter. If Browser Use asks you to sign in, complete that through its own login flow. Browser Bridge can be started later from **Settings → Governed adapter registry**; setup alone does not start it or change its activation state.
+
+Start Ryze after installation, or restart it after an update. Send this short check in the owner-private chat or dashboard chat:
 
 ```text
 Inspect your capabilities.
