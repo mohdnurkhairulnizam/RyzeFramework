@@ -139,6 +139,10 @@ if ($sidecarNeedsUpdate -and $sidecarWasRunning) {
   if ([bool]$afterStopStatus.running) { throw 'The managed FreeLLMAPI sidecar is still running. No application files were changed.' }
 }
 
+$permissionsScript = Join-Path $SourceDirectory 'scripts\windows\Set-RyzeLocalDataPermissions.ps1'
+if (-not (Test-Path -LiteralPath $permissionsScript -PathType Leaf)) { throw 'The update package is missing the local-data permissions repair script. No application files were changed.' }
+& $permissionsScript -DataRoot $DataRoot
+
 Write-Host 'This update replaces application code only. It preserves the installed .env, SQLite database, local files, and logs.'
 Write-Host 'Back up Ryze first if you have not done so recently.' -ForegroundColor Yellow
 $excludeDirs = @(

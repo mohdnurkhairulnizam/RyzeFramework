@@ -42,6 +42,7 @@ REQUIRED_FILES = [
     "scripts/windows/Start-Ryze.ps1",
     "scripts/windows/Stop-Ryze.ps1",
     "scripts/windows/Update-Ryze.ps1",
+    "scripts/windows/Set-RyzeLocalDataPermissions.ps1",
     "scripts/windows/restore-deployment-manifest.json",
     "scripts/windows/ensure-opencode-config.mjs",
     "scripts/windows/Start-Watchdog.cmd",

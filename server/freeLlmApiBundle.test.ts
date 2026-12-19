@@ -187,6 +187,23 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(installer).toContain("Add-UserPathEntry $nodeDirectory");
   });
 
+  it("repairs protected-empty data ACLs without recursively granting directory-only ACEs to files", () => {
+    const permissions = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Set-RyzeLocalDataPermissions.ps1"), "utf8");
+    const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
+    const updater = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8");
+    expect(permissions).toContain("${identity}:(OI)(CI)F");
+    expect(permissions).toContain("$DataRoot, '/inheritance:r', '/grant:r'");
+    expect(permissions).toContain("@($item.FullName, '/reset', '/C', '/Q')");
+    expect(permissions).toContain("if ($item.PSIsContainer) { $resetArgs += @('/T', '/L') }");
+    expect(permissions).toContain("& $nodeFile.FullName --version");
+    expect(installer).toContain("Set-RyzeLocalDataPermissions.ps1') -DataRoot $localData -Force");
+    expect(installer.indexOf("Set-RyzeLocalDataPermissions.ps1")).toBeGreaterThan(installer.indexOf("create-local-config.mjs"));
+    expect(updater).toContain("Join-Path $SourceDirectory 'scripts\\windows\\Set-RyzeLocalDataPermissions.ps1'");
+    expect(updater).toContain("& $permissionsScript -DataRoot $DataRoot");
+    expect(updater.indexOf("Set-RyzeLocalDataPermissions.ps1")).toBeLessThan(updater.indexOf("& node"));
+    expect(installer).not.toContain("/grant:r \"${identity}:(OI)(CI)F\" /T");
+  });
+
   it("bootstraps the packageManager-pinned pnpm with npm and uses that exact executable", () => {
     const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
     expect(installer).toContain("$packageManifest.packageManager");

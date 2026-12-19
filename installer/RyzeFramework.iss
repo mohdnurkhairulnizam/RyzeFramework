@@ -25,6 +25,9 @@ UninstallDisplayIcon={sys}\cmd.exe
 [Files]
 Source: "..\build\staging\RyzeFramework\*"; DestDir: "{tmp}\RyzeFramework"; Flags: recursesubdirs createallsubdirs ignoreversion
 
+[Icons]
+Name: "{userdesktop}\RyzeFramework - Installation folder"; Filename: "{sys}\explorer.exe"; Parameters: """{app}"""; WorkingDir: "{app}"
+
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{tmp}\RyzeFramework\scripts\windows\Install-Ryze.ps1"" -InstallDirectory ""{app}"""; WorkingDir: "{tmp}\RyzeFramework"; Description: "Set up Ryze for a new installation"; Flags: waituntilterminated skipifsilent; Check: ShouldRunNewInstall
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{tmp}\RyzeFramework\scripts\windows\Update-Ryze.ps1"" -InstallDirectory ""{app}"""; WorkingDir: "{tmp}\RyzeFramework"; Description: "Update Ryze and preserve its configuration and data"; Flags: waituntilterminated skipifsilent; Check: ShouldRunUpdateInstall

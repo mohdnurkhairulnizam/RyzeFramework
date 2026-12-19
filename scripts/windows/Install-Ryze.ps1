@@ -264,8 +264,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the local configuration file.' }
   $localData = Join-Path $env:LOCALAPPDATA 'RyzeFramework'
   New-Item -ItemType Directory -Path $localData -Force | Out-Null
-  & icacls.exe $localData /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the local database and files directory.' }
+  & (Join-Path $PSScriptRoot 'Set-RyzeLocalDataPermissions.ps1') -DataRoot $localData -Force
 } finally {
   Pop-Location
 }
