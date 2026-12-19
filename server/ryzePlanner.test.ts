@@ -57,26 +57,54 @@ describe("Ryze planner contract", () => {
   });
 
   it("rejects invalid planner JSON and refuses dispatch when the provider is unconfigured", async () => {
-    await expect(planRyzeTask(context, { provider: provider(["not-json"]) })).rejects.toMatchObject({ category: "invalid_plan" });
+    const malformed = provider(["not-json", "still-not-json"]);
+    await expect(planRyzeTask(context, { provider: malformed })).rejects.toMatchObject({ category: "invalid_plan" });
+    expect(malformed.completeStructured).toHaveBeenCalledTimes(2);
     const unconfigured = provider([]);
     unconfigured.profile.configured = false;
     await expect(planRyzeTask(context, { provider: unconfigured })).rejects.toMatchObject({ category: "provider_failure" });
     expect(unconfigured.completeStructured).not.toHaveBeenCalled();
   });
 
+  it("repairs one malformed plan on the same provider using only bounded validation codes", async () => {
+    const model = provider(["not-json", JSON.stringify(output)], "ollama");
+    const plan = await planRyzeTask(context, { provider: model });
+
+    expect(model.completeStructured).toHaveBeenCalledTimes(2);
+    expect(plan.contract).toMatchObject({ ownerId: context.ownerId, taskId: context.taskId, sessionId: context.sessionId, providerProfileId: "ollama", executorProviderProfileId: "freellmapi", permissions: ["ryze-live-tool-registry"], workspace: { boundary: "opencode-owner-session" }, limits: { maxSubtasks: 4 }, escalationPolicy: "block-with-reason" });
+    const correction = model.completeStructured.mock.calls[1]?.[0];
+    expect(correction?.system).toContain("previous plan failed deterministic validation");
+    expect(JSON.parse(correction?.user ?? "{}")).toMatchObject({ request: context.userRequest, correction: { priorResponseRejected: true, validationIssueCodes: ["invalid_json"] } });
+    expect(correction?.user).not.toContain("not-json");
+  });
+
+  it("stops after one correction when the second planner response is still invalid", async () => {
+    const first = { ...output, permissions: ["shell"], secret: "private-token-value" };
+    const second = { ...output, permissions: ["network"] };
+    const model = provider([JSON.stringify(first), JSON.stringify(second)]);
+    await expect(planRyzeTask(context, { provider: model })).rejects.toMatchObject({ category: "invalid_plan" });
+    expect(model.completeStructured).toHaveBeenCalledTimes(2);
+    const correction = model.completeStructured.mock.calls[1]?.[0];
+    expect(JSON.parse(correction?.user ?? "{}").correction.validationIssueCodes).toEqual(["unrecognized_keys"]);
+    expect(correction?.user).not.toContain("private-token-value");
+    expect(correction?.user).not.toContain("shell");
+  });
+
   it("distinguishes invalid structured inference from transport/provider unavailability", async () => {
     const invalidResponse = provider([]);
     vi.mocked(invalidResponse.completeStructured).mockRejectedValueOnce(new ModelProviderError("freellmapi", "invalid_response"));
     await expect(planRyzeTask(context, { provider: invalidResponse })).rejects.toMatchObject({ category: "invalid_plan" });
+    expect(invalidResponse.completeStructured).toHaveBeenCalledTimes(1);
 
     const unavailable = provider([]);
     vi.mocked(unavailable.completeStructured).mockRejectedValueOnce(new ModelProviderError("freellmapi", "unavailable"));
     await expect(planRyzeTask(context, { provider: unavailable })).rejects.toMatchObject({ category: "provider_failure" });
+    expect(unavailable.completeStructured).toHaveBeenCalledTimes(1);
   });
 
   it("keeps provider-supplied identity and permission fields out of the accepted schema", async () => {
     const escalated = { ...output, ownerId: 99, permissions: ["shell"], workspace: { paths: ["/"] } };
-    await expect(planRyzeTask(context, { provider: provider([JSON.stringify(escalated)]) })).rejects.toMatchObject({ category: "invalid_plan" });
+    await expect(planRyzeTask(context, { provider: provider([JSON.stringify(escalated), JSON.stringify(escalated)]) })).rejects.toMatchObject({ category: "invalid_plan" });
   });
 
   it("constructs a bounded executor prompt with a server-bound delegation identity and untrusted task material", async () => {

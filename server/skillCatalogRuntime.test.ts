@@ -128,6 +128,8 @@ describe("approved skill guidance at OpenCode runtime", () => {
     expect(result.success).toBe(false);
     expect(openCodeMocks.createOpenCodeConversation).not.toHaveBeenCalled();
     expect(openCodeMocks.sendOpenCodePrompt).not.toHaveBeenCalled();
+    expect(dbMocks.savePlannerOpenCodeSessionId).not.toHaveBeenCalled();
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM ryze_planner_contracts").get()).toEqual({ count: 0 });
     expect(dbMocks.updateTask).toHaveBeenLastCalledWith(73, "task-complex", expect.objectContaining({ status: "FAILED" }));
   });
 
