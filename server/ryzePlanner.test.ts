@@ -181,6 +181,39 @@ describe("Ryze result verification", () => {
     expect(result.evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
   });
 
+  it("repairs malformed verifier JSON once against the same evidence and provider", async () => {
+    const accepted = { status: "accepted", criteria: [{ criterion: output.acceptanceCriteria[0], met: true, evidenceRefs: ["call:call-7"] }], limitations: [] };
+    const model = provider([JSON.stringify(output), "not-json", JSON.stringify(accepted)]);
+    const plan = await planRyzeTask(context, { provider: model });
+    const result = await verifyRyzeResult({ plan, answer: "The report answers the objective.", toolEvidence: evidence });
+
+    expect(result).toMatchObject({ verified: true, status: "accepted" });
+    expect(model.completeStructured).toHaveBeenCalledTimes(3);
+    const correction = model.completeStructured.mock.calls[2]?.[0];
+    expect(JSON.parse(correction?.user ?? "{}")).toMatchObject({ objective: output.objective, acceptanceCriteria: output.acceptanceCriteria, correction: { priorResponseRejected: true, validationIssueCodes: ["invalid_json"] } });
+    expect(correction?.user).not.toContain("not-json");
+  });
+
+  it("stops after one verifier correction and does not echo rejected evidence references", async () => {
+    const invalid = { status: "accepted", criteria: [{ criterion: output.acceptanceCriteria[0], met: true, evidenceRefs: ["call:invented"] }], limitations: [] };
+    const model = provider([JSON.stringify(output), JSON.stringify(invalid), JSON.stringify(invalid)]);
+    const plan = await planRyzeTask(context, { provider: model });
+    await expect(verifyRyzeResult({ plan, answer: "The report answers the objective.", toolEvidence: evidence })).rejects.toMatchObject({ category: "verification_failure" });
+
+    expect(model.completeStructured).toHaveBeenCalledTimes(3);
+    const correction = model.completeStructured.mock.calls[2]?.[0];
+    expect(JSON.parse(correction?.user ?? "{}").correction.validationIssueCodes).toEqual(["unknown_evidence_reference"]);
+    expect(correction?.user).not.toContain("call:invented");
+  });
+
+  it("does not retry verifier provider failures", async () => {
+    const model = provider([JSON.stringify(output)]);
+    const plan = await planRyzeTask(context, { provider: model });
+    vi.mocked(model.completeStructured).mockRejectedValueOnce(new ModelProviderError("freellmapi", "unavailable"));
+    await expect(verifyRyzeResult({ plan, answer: "The report answers the objective.", toolEvidence: evidence })).rejects.toMatchObject({ category: "verification_failure" });
+    expect(model.completeStructured).toHaveBeenCalledTimes(2);
+  });
+
   it("does not let prose alone verify completion when structured evidence is absent", async () => {
     const model = provider([JSON.stringify(output)]);
     const plan = await planRyzeTask(context, { provider: model });
