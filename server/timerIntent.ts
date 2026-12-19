@@ -36,6 +36,18 @@ export function parseNaturalLanguageTimer(text: string, now = new Date()): Timer
   const value = text.trim().replace(/\s+/g, " ");
   if (value.length < 12 || value.length > 5000) return null;
 
+  const genericReminderMatch = value.match(/^(?:please\s+)?set\s+(?:a\s+)?reminder(?:\s+for\s+me)?\s+(?:in|for)\s+([0-9]+\s*(?:seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d))$/i);
+  if (genericReminderMatch) {
+    const duration = genericReminderMatch[1]!.match(DELAY);
+    if (!duration) return null;
+    const count = Number(duration[1]);
+    const unit = duration[2]!.toLowerCase();
+    const multiplier = unit.startsWith("s") ? 1000 : unit.startsWith("m") ? 60_000 : unit.startsWith("h") ? 3_600_000 : 86_400_000;
+    const dueAt = new Date(now.getTime() + count * multiplier);
+    if (!Number.isSafeInteger(dueAt.getTime()) || dueAt.getTime() <= now.getTime()) return null;
+    return { when: { after: duration[0] }, prompt: "This is your reminder.", dueAt };
+  }
+
   const delayMatch = value.match(/^(?:please\s+)?(?:remind\s+me|set\s+(?:a\s+)?timer)\s+(?:in|for)\s+([0-9]+\s*(?:seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d))\s*(?::|to|that)\s*(.+)$/i);
   if (delayMatch) {
     const duration = delayMatch[1]!.match(DELAY);

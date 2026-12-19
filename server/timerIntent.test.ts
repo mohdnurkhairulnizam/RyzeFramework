@@ -10,6 +10,13 @@ describe("parseNaturalLanguageTimer", () => {
     expect(result?.dueAt.getTime()).toBe(now.getTime() + 60_000);
   });
 
+  it("schedules the requested generic reminder without sending it to the chat model", () => {
+    const result = parseNaturalLanguageTimer("set reminder for me for 5min", now);
+    expect(result?.prompt).toBe("This is your reminder.");
+    expect(result?.when).toEqual({ after: "5min" });
+    expect(result?.dueAt.getTime()).toBe(now.getTime() + 5 * 60_000);
+  });
+
   it("parses an explicit absolute local time", () => {
     const result = parseNaturalLanguageTimer("remind me at 8:30am to check the worker", now);
     expect(result?.prompt).toBe("check the worker");
