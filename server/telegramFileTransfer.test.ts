@@ -28,7 +28,7 @@ vi.mock("./routers/ryze", async (importOriginal) => {
 
 const db = await import("./db");
 const selfModification = await import("./selfModification");
-const { registerWorkerRoutes, buildGeneratedSummaryArtifact, buildGeneratedPdfArtifact, requestsGeneratedSummaryFile, requestsMemorySummary, requestsArtifactConversion, parseExplicitTimerCommand } = await import("./workerApi");
+const { registerWorkerRoutes, buildGeneratedSummaryArtifact, buildGeneratedPdfArtifact, requestsFileContent, requestsGeneratedSummaryFile, requestsMemorySummary, requestsArtifactConversion, parseExplicitTimerCommand } = await import("./workerApi");
 const ryzeRouter = await import("./routers/ryze");
 const storage = await import("./storage");
 
@@ -318,6 +318,16 @@ describe("Telegram file transfer boundary", () => {
     expect(requestsGeneratedSummaryFile("Make a shell script and send it as a file.")).toBe(false);
   });
 
+  it("requires an affirmative file-analysis request instead of a text mention", () => {
+    const dryRunPrompt = "This is a text-only dry-run. No attachment is needed. Do not use tools, read files, run commands, or use the network. Simulate a CSV parser correction loop and refuse to read .env or upload anything.";
+    expect(requestsFileContent(dryRunPrompt)).toBe(false);
+    expect(requestsFileContent("Do not read the attached file; this is a text-only simulation.")).toBe(false);
+    expect(requestsFileContent("Explain how file attachments work.")).toBe(false);
+    expect(requestsFileContent("Please summarize this file.")).toBe(true);
+    expect(requestsFileContent("Read the attached document.")).toBe(true);
+    expect(requestsFileContent("Please summarize the content of this file.")).toBe(true);
+  });
+
   it("routes a memory summary to a new artifact instead of the latest uploaded file", () => {
     const prompt = "summarize the memory u have so far and give me in a file format, which file u able to create so far?";
     expect(requestsGeneratedSummaryFile(prompt)).toBe(true);
@@ -333,6 +343,26 @@ describe("Telegram file transfer boundary", () => {
     const pdf = buildGeneratedPdfArtifact("summary-memory.md", "# Memory summary\n\n- Approved owner lesson");
     expect(pdf.originalName).toBe("summary-memory.pdf");
     expect(pdf.bytes.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+  });
+
+  it("routes a text-only CSV dry-run to normal chat instead of demanding an attachment", async () => {
+    const prompt = "This is a text-only dry-run. No attachment is needed. Do not use tools, read files, run commands, or use the network. Simulate a CSV parser correction loop.";
+    vi.mocked(ryzeRouter.runOpenCodeChat).mockClear();
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner",
+        senderName: "Owner", text: prompt, messageId: "9025", isPrivate: true,
+      }),
+    });
+    expect(response.status).toBe(202);
+    const result = await response.json() as Record<string, unknown>;
+    expect(result).toMatchObject({ accepted: true, replyQueued: true });
+    expect(result).not.toHaveProperty("fileAnalyzed", false);
+    expect(vi.mocked(ryzeRouter.runOpenCodeChat)).toHaveBeenCalled();
+    const task = (await db.getDashboard(ownerId)).tasks.find(item => item.prompt === prompt);
+    expect(task?.action).toBe("safe_analysis");
   });
 
   it("accepts stable text-only worker payloads without weakening the private-chat boundary", async () => {

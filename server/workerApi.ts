@@ -195,8 +195,11 @@ function replyKeyFor(workerId: string, chatId: string, messageId: string, purpos
   return crypto.createHash("sha256").update(`${workerId}\0${chatId}\0${messageId}\0${purpose}`).digest("hex");
 }
 
-function requestsFileContent(text: string) {
-  return /\b(file|document|attachment|attached|content)\b/i.test(text);
+export function requestsFileContent(text: string) {
+  const clauses = text.split(/[.!?;\n]+/);
+  const affirmativeRequest = /\b(?:read|open|analy[sz]e|summari[sz]e|review|inspect|extract|parse|translate|convert|explain|describe|check)\b\s+(?:(?:the|this|that|my|a|an|attached|uploaded|provided|sent)\s+)*(?:attached\s+|uploaded\s+)?(?:files?|documents?|attachments?|content)\b/i;
+  const negatedRequest = /\b(?:do\s+not|don't|dont|never|avoid)\b[\s\S]{0,60}\b(?:read|open|analy[sz]e|summari[sz]e|review|inspect|extract|parse|translate|convert|explain|describe|check)\b[\s\S]{0,30}\b(?:files?|documents?|attachments?|content)\b/i;
+  return clauses.some(clause => affirmativeRequest.test(clause) && !negatedRequest.test(clause));
 }
 
 function requestsLatestFile(text: string) {
@@ -1153,7 +1156,8 @@ export function registerWorkerRoutes(app: Express) {
     const wantsMemorySummary = authorization.kind === "owner" && wantsGeneratedSummaryFile && requestsMemorySummary(input.data.text);
     const wantsArtifactConversion = requestsArtifactConversion(input.data.text);
     const wantsConversationSummary = wantsGeneratedSummaryFile && requestsConversationSummary(input.data.text);
-    const requestFile = !tempTextFileRequest && !tempTextFileParseFailed && ((requestsFileContent(input.data.text) && !wantsConversationSummary && !wantsMemorySummary && !wantsArtifactConversion) || Boolean(input.data.fileId));
+    const wantsUploadedFileSummary = wantsGeneratedSummaryFile && !wantsConversationSummary && !wantsMemorySummary;
+    const requestFile = !tempTextFileRequest && !tempTextFileParseFailed && (((requestsFileContent(input.data.text) || wantsUploadedFileSummary) && !wantsConversationSummary && !wantsMemorySummary && !wantsArtifactConversion) || Boolean(input.data.fileId));
     const subadmin = authorization.kind === "subadmin" ? authorization : null;
     const session = isGroup
       ? await ensureTelegramGroupSession(userId, input.data.chatId)
