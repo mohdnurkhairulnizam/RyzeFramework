@@ -429,7 +429,7 @@ export default function Home() {
   });
   const [selectedPrivateBackup, setSelectedPrivateBackup] = useState("");
   const privateBackup = trpc.ryze.privateBackup.useMutation({
-    onSuccess: async result => { await utils.ryze.privateBackups.invalidate(); toast.success(`Private backup created: ${result.backupDirectory}`); },
+    onSuccess: async result => { setSelectedPrivateBackup(result.backupDirectory); await utils.ryze.privateBackups.invalidate(); toast.success("Full migration snapshot created and selected."); },
     onError: mutationError => toast.error(mutationError.message),
   });
   const privateBackups = trpc.ryze.privateBackups.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
@@ -805,7 +805,7 @@ export default function Home() {
           setSelectedPrivateBackup={setSelectedPrivateBackup}
           requestPrivateRestore={() => {
             if (!selectedPrivateBackup) return toast.error("Select a backup first.");
-            if (window.confirm("Restore this backup on the next Ryze start? Current live data will be preserved first, but the selected backup will replace the active database, files, configuration, and Telegram session.")) privateRestore.mutate({ backupPath: selectedPrivateBackup });
+            if (window.confirm("Migrate from this Ryze backup on the next start? This replaces the destination database and files (not a merge), app configuration, credential-vault keys, saved service-start preferences, Telegram session, and—when present—FreeLLMAPI provider keys. A rollback copy is made first. Browser/cloud sign-ins and Windows-bound state may still require reauthorization. This package contains secrets; continue only with a backup you trust.")) privateRestore.mutate({ backupPath: selectedPrivateBackup });
           }}
           privateRestoreRunning={privateRestore.isPending}
         />
@@ -2210,10 +2210,7 @@ function SettingsView({
               Windows computer baseline
             </div>
             <p className="mt-3 text-xs leading-5 text-slate-400">
-              One safe button creates a private backup, rehearses a restore
-              without replacing live data, creates test database/log/file
-              records, and checks Windows permissions. No manual PowerShell
-              steps.
+              This diagnostic rehearsal saves a protected baseline folder, tests a temporary copy without replacing live data, creates test database/log/file records, and checks Windows permissions. It is not a migration package and cannot be restored from the migration controls.
             </p>
             <Button
               onClick={runBaseline}
@@ -2234,7 +2231,7 @@ function SettingsView({
             ) : null}
             <div className="mt-5 border-t border-white/[0.08] pt-4">
               <p className="text-xs leading-5 text-slate-400">
-                Need only a recovery copy? Create a protected backup without running the test records or restore rehearsal.
+                Create one full portable Ryze-state migration snapshot from the latest live database and local files. It includes memory and other SQLite records, stored files, app configuration/secrets, account-vault encryption keys, saved service-start preferences, Telegram session data, and FreeLLMAPI provider keys when present. It is not a Windows image: runtime dependencies are rebuilt, and browser/cloud sign-ins or Windows-bound items may require reauthorization. Protect this secret-bearing package during transfer.
               </p>
               <Button
                 variant="outline"
@@ -2243,18 +2240,18 @@ function SettingsView({
                 className="mt-3 w-full rounded-xl border-emerald-300/20 bg-emerald-300/[0.04] text-emerald-100 hover:bg-emerald-300/[0.12]"
               >
                 {privateBackupRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
-                {privateBackupRunning ? "Creating backup…" : "Create private backup"}
+                {privateBackupRunning ? "Creating migration snapshot…" : "Create full Ryze migration snapshot"}
               </Button>
               <div className="mt-4 border-t border-white/[0.08] pt-4">
-                <p className="text-xs font-semibold text-slate-200">Restore an existing backup</p>
-                <p className="mt-2 text-[11px] leading-5 text-slate-500">Ryze queues the restore and applies it only when you next start the app. Current database, files, configuration, and Telegram session are preserved first in a protected <code>Ryze-pre-restore-*</code> folder. The Telegram virtual environment is not replaced.</p>
+                <p className="text-xs font-semibold text-slate-200">Migrate from a backup</p>
+                <p className="mt-2 text-[11px] leading-5 text-slate-500">The newest backup is selected by default. For a cross-machine move, copy the complete folder or ZIP into the destination Windows account's <code>Documents\RyzeFramework-backups</code>, then use that newest snapshot. Restore queues until the next start and replaces (does not merge) portable Ryze state, including SQLite memory, credentials plus their vault keys, files, Telegram data, and provider keys when present. A protected rollback copy is made first. Install Ryze on the destination; runtimes are prepared there, and external/browser sign-ins or Windows-bound state may need reauthorization.</p>
                 <select value={selectedPrivateBackup} onChange={event => setSelectedPrivateBackup(event.target.value)} disabled={!localBuild || privateBackupRunning || privateRestoreRunning || baselineRunning} className="mt-3 flex h-10 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-xs text-slate-100 outline-none focus:border-cyan-300/40">
                   <option value="">Select a backup…</option>
                   {privateBackups.map(backup => <option key={backup.backupPath} value={backup.backupPath}>{backup.name} · {formatDate(backup.modifiedAt)}</option>)}
                 </select>
                 <Button variant="outline" onClick={requestPrivateRestore} disabled={!localBuild || !selectedPrivateBackup || privateBackupRunning || privateRestoreRunning || baselineRunning} className="mt-3 w-full rounded-xl border-amber-300/20 bg-amber-300/[0.04] text-amber-100 hover:bg-amber-300/[0.12]">
                   {privateRestoreRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
-                  {privateRestoreRunning ? "Queueing restore…" : "Restore selected backup"}
+                  {privateRestoreRunning ? "Queueing migration…" : "Migrate from selected backup"}
                 </Button>
                 {!privateBackups.length ? <p className="mt-2 text-[11px] text-slate-500">No protected Ryze backups were found under Documents\RyzeFramework-backups.</p> : null}
               </div>

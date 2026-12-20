@@ -16,6 +16,10 @@ The current project status is:
 - **Stage 3:** In progress and incomplete. Registry, governed OpenCode execution slices, self-awareness, bounded repair, recovery evidence, specialist orchestration slices, browser diagnostics, account controls, executable-skill lifecycle slices, and Telegram group listening exist at different evidence levels. The full Stage 3 watchdog, containment, live Windows acceptance, and all workstream gates are not closed.
 - **Stage 4:** Future and design-only. It covers Master/Slave duplication, migration, identity lineage, independent operation, memory branching, synchronization, and safe RUN/STOP lifecycle.
 
+### Dated update — bounded Windows migration slice — 20 December 2026
+
+The `gptWS6` branch now contains a bounded private backup/restore implementation for moving Ryze persistent data between compatible Windows installations. It supports SQLite replacement import with rollback, file bytes, local configuration, optional Telegram state, and v2 FreeLLMAPI provider-key migration. Portable JSON remains export-only. Target-Windows and cross-machine acceptance remain pending. The broader Stage 4 design—installation identity and lineage, independent Master/Slave operation, memory branching, synchronization, conflict handling, Google Drive exchange, and full RUN/STOP lifecycle—remains open. See [`stage-4-windows-migration-plan.md`](./stage-4-windows-migration-plan.md).
+
 The owner-confirmed Telegram group-listening behavior is closed for the tested package lineage. It does not close WS2 executable-skill containment or Stage 3.
 
 The latest owner-confirmed group-listening package is `RyzeFramework-Windows-x64-UpdatePackage-ba2a9c9.zip`, revision `ba2a9c9e8352c318c964356fcaf55822971eded8`, SHA-256 `2ab93f2019d90f7a8a9f4bf51492307ead673ae0b4197fc5ddbb86cfecc37243`. Python worker tests passed 11/11, focused server group/timer tests passed 23/23, TypeScript validation passed, and the package audit passed.

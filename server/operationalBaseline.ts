@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   cp,
+  lstat,
   mkdir,
   readFile,
   readdir,
@@ -19,6 +20,7 @@ import {
   ensureSession,
   saveFileMetadata,
   updateTask,
+  getSqliteDatabase,
 } from "./db";
 import { storagePut } from "./storage";
 
@@ -33,7 +35,8 @@ function runQuietProcess(command: string, args: string[]) {
     child.once("error", reject);
     child.once("exit", code => {
       if (code === 0) resolve();
-      else reject(new Error(`${command} exited with code ${code ?? "unknown"}.`));
+      else
+        reject(new Error(`${command} exited with code ${code ?? "unknown"}.`));
     });
   });
 }
@@ -63,6 +66,50 @@ async function copyIfPresent(source: string, destination: string) {
     return true;
   }
   return false;
+}
+
+async function copyCredentialVaultKeys(sourceRoot: string, destinationRoot: string) {
+  if (!(await exists(sourceRoot))) return [] as string[];
+  const rootInfo = await lstat(sourceRoot);
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink())
+    throw new Error("Credential vault key directory is not a regular directory.");
+  const entries = await readdir(sourceRoot, { withFileTypes: true });
+  const copied: string[] = [];
+  for (const entry of entries) {
+    if (!/^account-vault\.key(?:\.v[1-9]\d*)?$/.test(entry.name)) continue;
+    if (!entry.isFile() || entry.isSymbolicLink())
+      throw new Error(`Credential vault key is not a regular file: ${entry.name}`);
+    const source = path.join(sourceRoot, entry.name);
+    if ((await sizeOf(source)) !== 32)
+      throw new Error(`Credential vault key has an invalid size: ${entry.name}`);
+    await copyIfPresent(source, path.join(destinationRoot, entry.name));
+    copied.push(entry.name);
+  }
+  return copied.sort();
+}
+
+async function preserveVaultEnvironmentKey(configPath: string) {
+  const value = process.env.RYZE_ACCOUNT_VAULT_KEY;
+  if (!value) return false;
+  let key: Buffer;
+  if (Buffer.byteLength(value, "utf8") === 32) key = Buffer.from(value, "utf8");
+  else if (/^[A-Za-z0-9+/]{43}=$/.test(value)) {
+    key = Buffer.from(value, "base64");
+    if (key.length !== 32 || key.toString("base64") !== value)
+      throw new Error("The configured account-vault environment key is invalid; no migration backup was created.");
+  } else {
+    throw new Error("The configured account-vault environment key is invalid; no migration backup was created.");
+  }
+  const encoded = key.toString("base64");
+  const content = await readFile(configPath, "utf8");
+  const assignment = `RYZE_ACCOUNT_VAULT_KEY=${encoded}`;
+  const expression = /^[ \t]*(?:export[ \t]+)?RYZE_ACCOUNT_VAULT_KEY=.*$/gm;
+  const existsInConfig = /^[ \t]*(?:export[ \t]+)?RYZE_ACCOUNT_VAULT_KEY=.*$/m.test(content);
+  const next = existsInConfig
+    ? content.replace(expression, assignment)
+    : `${content}${content && !content.endsWith("\n") ? "\n" : ""}${assignment}\n`;
+  await writeFile(configPath, next, { mode: 0o600 });
+  return true;
 }
 
 async function exists(target: string) {
@@ -110,7 +157,9 @@ async function aclReport(targets: string[]) {
         error && typeof error === "object" && "stdout" in error
           ? String(error.stdout)
           : String(error);
-      lines.push(`[FAIL] icacls failed for ${target}\n${boundDiagnosticText(detail)}`);
+      lines.push(
+        `[FAIL] icacls failed for ${target}\n${boundDiagnosticText(detail)}`
+      );
     }
   }
   return boundDiagnosticText(lines.join("\n"), 32_768);
@@ -137,47 +186,186 @@ async function protectBackupDirectory(target: string) {
 
 export async function createPrivateBackup() {
   if (!ENV.localMode)
-    throw new Error("Private backup is available only in the local Windows build.");
+    throw new Error(
+      "Private backup is available only in the local Windows build."
+    );
   const runStamp = stamp();
-  const databaseFile = ENV.databasePath;
   const filesDirectory = ENV.storageDir;
   const installDirectory = process.cwd();
   const envFile = path.join(installDirectory, ".env");
-  const telegramRoot = path.join(process.env.LOCALAPPDATA || os.homedir(), "RyzeFramework", "telegram-worker");
+  const localDataRoot = ENV.localDataDir;
+  const telegramRoot = path.join(localDataRoot, "telegram-worker");
+  const freeLlmApiRoot = path.join(localDataRoot, "freellmapi-sidecar");
+  const credentialVaultRoot = path.join(localDataRoot, "keys");
+  const servicePreferencesFile = path.join(
+    localDataRoot,
+    "service-start-preferences.json"
+  );
   const backupRoot = path.join(homeDocuments(), "RyzeFramework-backups");
   const backupDirectory = path.join(backupRoot, `Ryze-backup-${runStamp}`);
   await mkdir(backupRoot, { recursive: true });
   await mkdir(path.join(backupDirectory, "data"), { recursive: true });
   await mkdir(path.join(backupDirectory, "config"), { recursive: true });
-  await mkdir(path.join(backupDirectory, "telegram", "data"), { recursive: true });
+  await mkdir(path.join(backupDirectory, "telegram", "data"), {
+    recursive: true,
+  });
+  await mkdir(path.join(backupDirectory, "freellmapi"), { recursive: true });
   await protectBackupDirectory(backupRoot);
   await protectBackupDirectory(backupDirectory);
-  const databaseCopied = await copyIfPresent(databaseFile, path.join(backupDirectory, "data", "ryze.sqlite"));
-  await copyIfPresent(`${databaseFile}-wal`, path.join(backupDirectory, "data", "ryze.sqlite-wal"));
-  await copyIfPresent(`${databaseFile}-shm`, path.join(backupDirectory, "data", "ryze.sqlite-shm"));
-  const filesCopied = await copyIfPresent(filesDirectory, path.join(backupDirectory, "data", "files"));
-  const configCopied = await copyIfPresent(envFile, path.join(backupDirectory, "config", "app.env"));
-  const telegramConfigCopied = await copyIfPresent(path.join(telegramRoot, "worker.env"), path.join(backupDirectory, "telegram", "worker.env"));
-  let telegramSessionCopied = false;
-  for (const suffix of [".session", ".session-wal", ".session-shm", ".session-journal"]) {
-    telegramSessionCopied = (await copyIfPresent(path.join(telegramRoot, "data", `ryze-user${suffix}`), path.join(backupDirectory, "telegram", "data", `ryze-user${suffix}`))) || telegramSessionCopied;
+  const sidecarManager = path.join(
+    installDirectory,
+    "scripts",
+    "windows",
+    "Manage-FreeLLMAPI.ps1"
+  );
+  let restartFreeLlmApi = false;
+  try {
+    if (process.platform === "win32" && (await exists(sidecarManager))) {
+      const statusResult = await execFileAsync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          sidecarManager,
+          "-Action",
+          "Status",
+          "-InstallDirectory",
+          installDirectory,
+        ],
+        { windowsHide: true, maxBuffer: 256 * 1024 }
+      );
+      let sidecarStatus: { running?: boolean };
+      try {
+        sidecarStatus = JSON.parse(statusResult.stdout.trim());
+      } catch {
+        throw new Error(
+          "Could not safely determine FreeLLMAPI sidecar state; no migration backup was created."
+        );
+      }
+      restartFreeLlmApi = sidecarStatus.running === true;
+      if (restartFreeLlmApi)
+        await runQuietProcess("powershell.exe", [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          sidecarManager,
+          "-Action",
+          "Stop",
+          "-InstallDirectory",
+          installDirectory,
+        ]);
+    }
+    const liveDatabase = await getSqliteDatabase();
+    await liveDatabase.backup(
+      path.join(backupDirectory, "data", "ryze.sqlite")
+    );
+    const filesCopied = await copyIfPresent(
+      filesDirectory,
+      path.join(backupDirectory, "data", "files")
+    );
+    const configCopied = await copyIfPresent(
+      envFile,
+      path.join(backupDirectory, "config", "app.env")
+    );
+    const freeLlmApiDataCopied = await copyIfPresent(
+      path.join(freeLlmApiRoot, "data"),
+      path.join(backupDirectory, "freellmapi", "data")
+    );
+    const freeLlmApiConfigCopied = await copyIfPresent(
+      path.join(freeLlmApiRoot, "sidecar.env"),
+      path.join(backupDirectory, "freellmapi", "sidecar.env")
+    );
+    const freeLlmApiStateCopied = await copyIfPresent(
+      path.join(freeLlmApiRoot, "state.json"),
+      path.join(backupDirectory, "freellmapi", "state.json")
+    );
+    const credentialVaultKeyFiles = await copyCredentialVaultKeys(
+      credentialVaultRoot,
+      path.join(backupDirectory, "keys")
+    );
+    const servicePreferencesCopied = await copyIfPresent(
+      servicePreferencesFile,
+      path.join(backupDirectory, "runtime", "service-start-preferences.json")
+    );
+    const telegramConfigCopied = await copyIfPresent(
+      path.join(telegramRoot, "worker.env"),
+      path.join(backupDirectory, "telegram", "worker.env")
+    );
+    let telegramSessionCopied = false;
+    for (const suffix of [
+      ".session",
+      ".session-wal",
+      ".session-shm",
+      ".session-journal",
+    ]) {
+      telegramSessionCopied =
+        (await copyIfPresent(
+          path.join(telegramRoot, "data", `ryze-user${suffix}`),
+          path.join(backupDirectory, "telegram", "data", `ryze-user${suffix}`)
+        )) || telegramSessionCopied;
+    }
+    if (!configCopied)
+      throw new Error(
+        "The local .env configuration is missing; no usable backup was created."
+      );
+    const credentialVaultEnvironmentKeyIncluded = await preserveVaultEnvironmentKey(
+      path.join(backupDirectory, "config", "app.env")
+    );
+    const manifest = {
+      format: "ryze-private-backup-v3",
+      createdAt: new Date().toISOString(),
+      warning:
+        "Private backup: may contain password hashes, signing secrets, account-vault keys, provider API keys, Telegram session credentials, and personal data. Keep encrypted or otherwise physically protected during transfer.",
+      entries: {
+        databaseBytes: await sizeOf(
+          path.join(backupDirectory, "data", "ryze.sqlite")
+        ),
+        filesBytes: filesCopied
+          ? await sizeOf(path.join(backupDirectory, "data", "files"))
+          : 0,
+        filesIncluded: filesCopied,
+        configIncluded: configCopied,
+        telegramConfigIncluded: telegramConfigCopied,
+        telegramSessionIncluded: telegramSessionCopied,
+        freeLlmApiIncluded:
+          freeLlmApiDataCopied &&
+          (await exists(path.join(freeLlmApiRoot, "data", "freeapi.db"))) &&
+          freeLlmApiConfigCopied,
+        freeLlmApiDataBytes: freeLlmApiDataCopied
+          ? await sizeOf(path.join(backupDirectory, "freellmapi", "data"))
+          : 0,
+        freeLlmApiStateIncluded: freeLlmApiStateCopied,
+        credentialVaultKeyFiles,
+        credentialVaultEnvironmentKeyIncluded,
+        servicePreferencesIncluded: servicePreferencesCopied,
+      },
+    };
+    await writeFile(
+      path.join(backupDirectory, "manifest.json"),
+      JSON.stringify(manifest, null, 2),
+      { mode: 0o600 }
+    );
+    return { backupDirectory, manifest };
+  } catch (error) {
+    await rm(backupDirectory, { recursive: true, force: true });
+    throw error;
+  } finally {
+    if (restartFreeLlmApi)
+      await runQuietProcess("powershell.exe", [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        sidecarManager,
+        "-Action",
+        "Start",
+        "-InstallDirectory",
+        installDirectory,
+      ]);
   }
-  if (!databaseCopied || !configCopied)
-    throw new Error("The local database or .env configuration is missing; no usable backup was created.");
-  const manifest = {
-    format: "ryze-private-backup-v1",
-    createdAt: new Date().toISOString(),
-    warning: "Private backup: may contain the owner password hash, signing secret, gateway key, and personal data.",
-    entries: {
-      databaseBytes: await sizeOf(path.join(backupDirectory, "data", "ryze.sqlite")),
-      filesBytes: filesCopied ? await sizeOf(path.join(backupDirectory, "data", "files")) : 0,
-      configIncluded: configCopied,
-      telegramConfigIncluded: telegramConfigCopied,
-      telegramSessionIncluded: telegramSessionCopied,
-    },
-  };
-  await writeFile(path.join(backupDirectory, "manifest.json"), JSON.stringify(manifest, null, 2), { mode: 0o600 });
-  return { backupDirectory, manifest };
 }
 
 export async function listPrivateBackups() {
@@ -187,40 +375,79 @@ export async function listPrivateBackups() {
   const entries = await readdir(root, { withFileTypes: true });
   const backups = [];
   for (const entry of entries) {
-    if (!entry.isDirectory() && path.extname(entry.name).toLowerCase() !== ".zip") continue;
-    if (!/^Ryze-(backup|baseline)-|^Ryze-backup-.*\.zip$/i.test(entry.name)) continue;
+    const isBackupFolder = entry.isDirectory() && /^Ryze-backup-/i.test(entry.name);
+    const isBackupZip =
+      !entry.isDirectory() && /^Ryze-backup-.*\.zip$/i.test(entry.name);
+    if (!isBackupFolder && !isBackupZip)
+      continue;
     const fullPath = path.join(root, entry.name);
     const info = await stat(fullPath);
-    backups.push({ name: entry.name, backupPath: fullPath, modifiedAt: info.mtime.toISOString(), kind: entry.isDirectory() ? "folder" : "zip" });
+    backups.push({
+      name: entry.name,
+      backupPath: fullPath,
+      modifiedAt: info.mtime.toISOString(),
+      kind: entry.isDirectory() ? "folder" : "zip",
+    });
   }
   return backups.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
 }
 
-export function validateRestoreSelection(backupRoot: string, backupPath: string) {
+export function validateRestoreSelection(
+  backupRoot: string,
+  backupPath: string
+) {
   const root = `${path.resolve(backupRoot)}${path.sep}`;
   const requested = path.resolve(backupPath);
-  if (!requested.toLowerCase().startsWith(root.toLowerCase())) throw new Error("The selected backup is outside the protected Ryze backup folder.");
-  if (!path.basename(requested).match(/^Ryze-(backup|baseline)-/i) && path.extname(requested).toLowerCase() !== ".zip") {
-    throw new Error("The selected item is not a Ryze backup folder or ZIP archive.");
+  if (!requested.toLowerCase().startsWith(root.toLowerCase()))
+    throw new Error(
+      "The selected backup is outside the protected Ryze backup folder."
+    );
+  if (!/^Ryze-backup-/i.test(path.basename(requested))) {
+    throw new Error(
+      "The selected item is not a Ryze migration backup. Operational-baseline rehearsals cannot be restored."
+    );
   }
+  if (path.extname(requested).toLowerCase() === ".zip" && !/^Ryze-backup-.*\.zip$/i.test(path.basename(requested)))
+    throw new Error("The selected ZIP is not a Ryze migration backup archive.");
   return requested;
 }
 
 export async function requestPrivateRestore(backupPath: string) {
-  if (!ENV.localMode) throw new Error("Restore is available only in the local Windows build.");
+  if (!ENV.localMode)
+    throw new Error("Restore is available only in the local Windows build.");
   const root = path.join(homeDocuments(), "RyzeFramework-backups");
   const requested = validateRestoreSelection(root, backupPath);
-  if (!(await exists(requested))) throw new Error("The selected backup no longer exists.");
+  if (!(await exists(requested)))
+    throw new Error("The selected backup no longer exists.");
   const selectedInfo = await stat(requested);
   if (selectedInfo.isDirectory()) {
-    if (!(await exists(path.join(requested, "data", "ryze.sqlite"))) || !(await exists(path.join(requested, "config", "app.env"))))
-      throw new Error("The selected backup is missing the Ryze database or configuration.");
+    if (
+      !(await exists(path.join(requested, "data", "ryze.sqlite"))) ||
+      !(await exists(path.join(requested, "config", "app.env")))
+    )
+      throw new Error(
+        "The selected backup is missing the Ryze database or configuration."
+      );
   } else if (path.extname(requested).toLowerCase() !== ".zip") {
-    throw new Error("The selected item is not a Ryze backup folder or ZIP archive.");
+    throw new Error(
+      "The selected item is not a Ryze backup folder or ZIP archive."
+    );
   }
-  const requestPath = path.join(ENV.localDataDir, "data", "ryze-restore-request.json");
+  const requestPath = path.join(
+    ENV.localDataDir,
+    "data",
+    "ryze-restore-request.json"
+  );
   await mkdir(path.dirname(requestPath), { recursive: true });
-  await writeFile(requestPath, JSON.stringify({ backupPath: requested, requestedAt: new Date().toISOString() }, null, 2), { encoding: "utf8", mode: 0o600 });
+  await writeFile(
+    requestPath,
+    JSON.stringify(
+      { backupPath: requested, requestedAt: new Date().toISOString() },
+      null,
+      2
+    ),
+    { encoding: "utf8", mode: 0o600 }
+  );
   return { name: path.basename(requested), restartRequired: true };
 }
 

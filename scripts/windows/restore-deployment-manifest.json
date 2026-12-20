@@ -3,7 +3,7 @@
   "criticalFiles": [
     {
       "path": "scripts/windows/Apply-RyzeRestore.ps1",
-      "sha256": "099FD1C22CD3C79EED080091D0E9CD3C59B2AE3EEF0B0993400066A5D94949AF"
+      "sha256": "7536F7C5051D0DF5CF430A6940D31DE37A45D2D0D9A83F28D5171B046557F4CA"
     },
     {
       "path": "scripts/windows/validate-restore-db.mjs",

@@ -63,7 +63,7 @@ Before changing an implementation directive, update the implementation-side comp
 | Original file bytes kept outside the database | `server/storage.ts` stores bytes under the current Windows user's app-data directory; authenticated owner downloads and private Telegram receipt use server-generated storage keys and validated file metadata |
 | Portable export and credential-safe migration | `server/ryzeExport.ts`; provider and integration flags export disabled |
 | Bounded recovery attempts and diagnostic audit trail | `server/ryzeExecution.ts` and persisted task logs |
-| Protected private backup | Dashboard **Create private backup** action copies the local database, WAL/SHM files, local files, and `.env` into a protected `Documents\\RyzeFramework-backups` folder without test records |
+| Protected private migration snapshot | Dashboard **Create full Ryze migration snapshot** action copies the latest SQLite state, file bytes, `.env`, versioned credential-vault keys, saved service-start preferences, optional Telegram state and FreeLLMAPI provider-key state into the protected backup folder; migration replaces destination state |
 | Telegram user-account transport | `worker/ryze_telegram_worker.py`; local Telethon login/session worker with heartbeat, private authorized text/file receipt, same-chat text/file delivery, integrity checks, acknowledgements, and session locking |
 | Worker API | `server/workerApi.ts` plus generated local worker token; authenticated raw binary intake is capped at 5 MiB and file download is tied to an acknowledged owner-scoped send command |
 | Verification before claiming completion | Vitest coverage in `server/*.test.ts`, plus `docs/verification.md` |
@@ -108,7 +108,9 @@ The repository has safe action routing, skill XP, bounded retries and portable e
 
 ### Stage 4 — Master/slave duplication and memory branching
 
-Portable JSON export and computer-localization guidance are present, but they are not a complete Master/Slave installer. Unique installation identity, memory snapshots, branch lineage, credential handling, conflict queues and Google Drive exchange remain design work as identified in the origin blueprint.
+The Windows migration slice is recorded in [`stage-4-windows-migration-plan.md`](./stage-4-windows-migration-plan.md). The v3 private package covers portable Ryze SQLite state, stored files, local configuration, account-vault keys, saved service-start preferences, optional Telegram state, and FreeLLMAPI provider-key data. Restore replaces destination state and preserves a rollback snapshot; it is not a database merge or a byte-for-byte Windows clone.
+
+This slice does not implement the complete Stage 4 Master/Slave design. Unique installation identity and lineage, memory branching, independent operation, synchronization, conflict queues, Google Drive exchange, and the full RUN/STOP lifecycle remain open. Portable JSON remains export-only and omits file bytes, credentials, and Telegram sessions. Target-Windows migration and rollback acceptance is pending, so Stage 4 remains **NOT IMPLEMENTED / DESIGN ONLY** as a whole.
 
 ## Non-negotiable safety rules carried into implementation
 

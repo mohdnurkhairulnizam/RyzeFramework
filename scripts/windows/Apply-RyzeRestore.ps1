@@ -12,6 +12,10 @@ if (-not (Test-Path -LiteralPath $requestPath)) { exit 0 }
 $request = Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
 $backupRoot = Join-Path $env:USERPROFILE 'Documents\RyzeFramework-backups'
 $requestedPath = [IO.Path]::GetFullPath([string]$request.backupPath)
+$requestedName = [IO.Path]::GetFileName($requestedPath)
+if ($requestedName -notmatch '^Ryze-backup-' -or ([IO.Path]::GetExtension($requestedPath) -ieq '.zip' -and $requestedName -notmatch '^Ryze-backup-.*\.zip$')) {
+  throw 'Only Ryze migration backups can be restored; operational-baseline rehearsals are not migration packages.'
+}
 $allowedRoot = ([IO.Path]::GetFullPath($backupRoot)).TrimEnd('\') + '\'
 if (-not $requestedPath.StartsWith($allowedRoot, [StringComparison]::OrdinalIgnoreCase)) {
   throw 'The requested restore is outside the protected Ryze backup folder.'
@@ -29,6 +33,9 @@ $node = (Get-Command node -ErrorAction Stop).Source
 $db = Join-Path $dataRoot 'data\ryze.sqlite'
 $envFile = Join-Path $InstallDirectory '.env'
 $workerRoot = Join-Path $dataRoot 'telegram-worker'
+$freeLlmApiRoot = Join-Path $dataRoot 'freellmapi-sidecar'
+$vaultKeyRoot = Join-Path $dataRoot 'keys'
+$servicePreferencesFile = Join-Path $dataRoot 'service-start-preferences.json'
 
 function Invoke-DatabaseValidation([string]$DatabasePath) {
   $result = & $node $validator $DatabasePath 2>&1
@@ -56,10 +63,19 @@ function Copy-TreeIfPresent([string]$Source, [string]$Destination) {
   return $false
 }
 
+function Protect-FreeLlmApiState() {
+  if (-not (Test-Path -LiteralPath $freeLlmApiRoot)) { return }
+  $identity = (& whoami).Trim()
+  & icacls.exe $freeLlmApiRoot /inheritance:r /grant:r "${identity}:(OI)(CI)F" /T /C | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to restored FreeLLMAPI provider credentials and encryption configuration.' }
+}
+
 function Save-CurrentState([string]$DestinationRoot) {
   New-Item -ItemType Directory -Path (Join-Path $DestinationRoot 'data') -Force | Out-Null
   New-Item -ItemType Directory -Path (Join-Path $DestinationRoot 'config') -Force | Out-Null
   New-Item -ItemType Directory -Path (Join-Path $DestinationRoot 'telegram\data') -Force | Out-Null
+  New-Item -ItemType Directory -Path (Join-Path $DestinationRoot 'freellmapi') -Force | Out-Null
+  New-Item -ItemType Directory -Path (Join-Path $DestinationRoot 'keys') -Force | Out-Null
   $dbSaved = Copy-OptionalFile $db (Join-Path $DestinationRoot 'data\ryze.sqlite')
   if (-not $dbSaved) { throw 'The current Ryze database is missing; refusing to restore without a rollback point.' }
   if (-not (Test-Path -LiteralPath $envFile)) { throw 'The current Ryze configuration is missing; refusing to restore without a rollback point.' }
@@ -67,8 +83,20 @@ function Save-CurrentState([string]$DestinationRoot) {
     Copy-OptionalFile (Join-Path (Split-Path -Parent $db) $sidecar) (Join-Path $DestinationRoot "data\$sidecar") | Out-Null
   }
   Copy-TreeIfPresent (Join-Path $dataRoot 'files') (Join-Path $DestinationRoot 'data\files') | Out-Null
+  $freeLlmApiDataSaved = Copy-TreeIfPresent (Join-Path $freeLlmApiRoot 'data') (Join-Path $DestinationRoot 'freellmapi\data')
+  $freeLlmApiConfigSaved = Copy-OptionalFile (Join-Path $freeLlmApiRoot 'sidecar.env') (Join-Path $DestinationRoot 'freellmapi\sidecar.env')
+  Copy-OptionalFile (Join-Path $freeLlmApiRoot 'state.json') (Join-Path $DestinationRoot 'freellmapi\state.json') | Out-Null
   Copy-OptionalFile $envFile (Join-Path $DestinationRoot 'config\app.env') | Out-Null
   Copy-OptionalFile (Join-Path $workerRoot 'worker.env') (Join-Path $DestinationRoot 'telegram\worker.env') | Out-Null
+  $credentialVaultKeyFiles = @()
+  if (Test-Path -LiteralPath $vaultKeyRoot) {
+    Get-ChildItem -LiteralPath $vaultKeyRoot -File | Where-Object { $_.Name -match '^account-vault\.key(\.v[1-9][0-9]*)?$' } | ForEach-Object {
+      if ($_.Length -ne 32) { throw "The current credential vault key has an invalid size: $($_.Name)" }
+      Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $DestinationRoot "keys\$($_.Name)") -Force
+      $credentialVaultKeyFiles += $_.Name
+    }
+  }
+  $servicePreferencesSaved = Copy-OptionalFile $servicePreferencesFile (Join-Path $DestinationRoot 'runtime\service-start-preferences.json')
   foreach ($suffix in @('.session', '.session-wal', '.session-shm', '.session-journal')) {
     Copy-OptionalFile (Join-Path $workerRoot "data\ryze-user$suffix") (Join-Path $DestinationRoot "telegram\data\ryze-user$suffix") | Out-Null
   }
@@ -77,10 +105,13 @@ function Save-CurrentState([string]$DestinationRoot) {
     if (Test-Path -LiteralPath (Join-Path $workerRoot "data\ryze-user$suffix")) { $sessionFiles += $suffix }
   }
   $manifest = @{
-    format = 'ryze-pre-restore-v1'
+    format = 'ryze-pre-restore-v3'
     filesPresent = Test-Path -LiteralPath (Join-Path $dataRoot 'files')
     workerEnvPresent = Test-Path -LiteralPath (Join-Path $workerRoot 'worker.env')
     sessionFiles = $sessionFiles
+    freeLlmApiIncluded = $freeLlmApiDataSaved -and $freeLlmApiConfigSaved
+    credentialVaultKeyFiles = @($credentialVaultKeyFiles)
+    servicePreferencesIncluded = $servicePreferencesSaved
   }
   $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $DestinationRoot 'pre-restore-manifest.json') -Encoding UTF8
   Invoke-DatabaseValidation (Join-Path $DestinationRoot 'data\ryze.sqlite')
@@ -130,6 +161,59 @@ function Apply-State([string]$SourceRoot) {
       Remove-Item -LiteralPath (Join-Path $workerRoot "data\ryze-user$suffix") -Force
     }
   }
+
+  $vaultKeyFilesProperty = $stateManifest.PSObject.Properties['credentialVaultKeyFiles']
+  if ($null -ne $vaultKeyFilesProperty) {
+    if (Test-Path -LiteralPath $vaultKeyRoot) { Remove-Item -LiteralPath $vaultKeyRoot -Recurse -Force }
+    New-Item -ItemType Directory -Path $vaultKeyRoot -Force | Out-Null
+    foreach ($keyName in @($stateManifest.credentialVaultKeyFiles)) {
+      if ([string]$keyName -notmatch '^account-vault\.key(\.v[1-9][0-9]*)?$') { throw 'The migration manifest contains an invalid credential-vault key name.' }
+      $sourceKey = Join-Path (Join-Path $SourceRoot 'keys') ([string]$keyName)
+      if (-not (Test-Path -LiteralPath $sourceKey -PathType Leaf) -or (Get-Item -LiteralPath $sourceKey).Length -ne 32) { throw "A declared credential-vault key is missing or invalid: $keyName" }
+      Copy-Item -LiteralPath $sourceKey -Destination (Join-Path $vaultKeyRoot ([string]$keyName)) -Force
+    }
+  }
+  $servicePreferencesProperty = $stateManifest.PSObject.Properties['servicePreferencesIncluded']
+  if ($null -ne $servicePreferencesProperty) {
+    $sourceServicePreferences = Join-Path $SourceRoot 'runtime\service-start-preferences.json'
+    if ($stateManifest.servicePreferencesIncluded) {
+      if (-not (Test-Path -LiteralPath $sourceServicePreferences -PathType Leaf)) { throw 'The migration manifest declares service preferences, but the file is missing.' }
+      Copy-Item -LiteralPath $sourceServicePreferences -Destination $servicePreferencesFile -Force
+    } elseif (Test-Path -LiteralPath $servicePreferencesFile) {
+      Remove-Item -LiteralPath $servicePreferencesFile -Force
+    }
+  }
+
+  $freeLlmApiIncludedProperty = $stateManifest.PSObject.Properties['freeLlmApiIncluded']
+  if ($null -ne $freeLlmApiIncludedProperty) {
+    $sourceFreeLlmApi = Join-Path $SourceRoot 'freellmapi'
+    if ($stateManifest.freeLlmApiIncluded) {
+      $sourceFreeLlmApiData = Join-Path $sourceFreeLlmApi 'data'
+      $sourceFreeLlmApiConfig = Join-Path $sourceFreeLlmApi 'sidecar.env'
+      if (-not (Test-Path -LiteralPath (Join-Path $sourceFreeLlmApiData 'freeapi.db')) -or -not (Test-Path -LiteralPath $sourceFreeLlmApiConfig)) {
+        throw 'The migration manifest says FreeLLMAPI keys are included, but its database or encryption config is missing.'
+      }
+      if (Test-Path -LiteralPath (Join-Path $freeLlmApiRoot 'data')) { Remove-Item -LiteralPath (Join-Path $freeLlmApiRoot 'data') -Recurse -Force }
+      New-Item -ItemType Directory -Path $freeLlmApiRoot -Force | Out-Null
+      Copy-TreeIfPresent $sourceFreeLlmApiData (Join-Path $freeLlmApiRoot 'data') | Out-Null
+      Copy-Item -LiteralPath $sourceFreeLlmApiConfig -Destination (Join-Path $freeLlmApiRoot 'sidecar.env') -Force
+      $sidecarEnvFile = Join-Path $freeLlmApiRoot 'sidecar.env'
+      $destinationDatabasePath = Join-Path (Join-Path $freeLlmApiRoot 'data') 'freeapi.db'
+      $sidecarEnvLines = @(Get-Content -LiteralPath $sidecarEnvFile)
+      $dbPathLineFound = $false
+      $sidecarEnvLines = @($sidecarEnvLines | ForEach-Object {
+        if ($_ -match '^FREEAPI_DB_PATH=') { $dbPathLineFound = $true; "FREEAPI_DB_PATH=$destinationDatabasePath" }
+        else { $_ }
+      })
+      if (-not $dbPathLineFound) { $sidecarEnvLines += "FREEAPI_DB_PATH=$destinationDatabasePath" }
+      [IO.File]::WriteAllLines($sidecarEnvFile, [string[]]$sidecarEnvLines, [Text.UTF8Encoding]::new($false))
+      $sourceFreeLlmApiState = Join-Path $sourceFreeLlmApi 'state.json'
+      if (Test-Path -LiteralPath $sourceFreeLlmApiState) { Copy-Item -LiteralPath $sourceFreeLlmApiState -Destination (Join-Path $freeLlmApiRoot 'state.json') -Force }
+      elseif (Test-Path -LiteralPath (Join-Path $freeLlmApiRoot 'state.json')) { Remove-Item -LiteralPath (Join-Path $freeLlmApiRoot 'state.json') -Force }
+    } else {
+      if (Test-Path -LiteralPath $freeLlmApiRoot) { Remove-Item -LiteralPath $freeLlmApiRoot -Recurse -Force }
+    }
+  }
 }
 
 try {
@@ -145,7 +229,7 @@ try {
     try {
       foreach ($entry in $archive.Entries) {
         $entryName = $entry.FullName.Replace('/', '\')
-        $allowedEntry = $entryName -match '^(data(\\|$)|config(\\|$)|config\\app\.env$|telegram(\\|$)|manifest\.json$)'
+        $allowedEntry = $entryName -match '^(data(\\|$)|config(\\|$)|config\\app\.env$|telegram(\\|$)|freellmapi(\\|$)|keys(\\|$)|runtime(\\|$)|manifest\.json$)'
         if (-not $allowedEntry -or [IO.Path]::IsPathRooted($entryName) -or $entryName -match '(^|\\)\.\.(\\|$)' -or $entryName.Contains(':')) {
           throw 'The backup archive contains an unsafe path and was rejected before extraction.'
         }
@@ -176,15 +260,62 @@ try {
   if (Test-Path -LiteralPath (Join-Path $expanded 'telegram')) {
     Copy-Item -LiteralPath (Join-Path $expanded 'telegram') -Destination (Join-Path $candidateRoot 'telegram') -Recurse
   }
+  if (Test-Path -LiteralPath (Join-Path $expanded 'freellmapi')) {
+    Copy-Item -LiteralPath (Join-Path $expanded 'freellmapi') -Destination (Join-Path $candidateRoot 'freellmapi') -Recurse
+  }
+  if (Test-Path -LiteralPath (Join-Path $expanded 'keys')) {
+    Copy-Item -LiteralPath (Join-Path $expanded 'keys') -Destination (Join-Path $candidateRoot 'keys') -Recurse
+  }
+  if (Test-Path -LiteralPath (Join-Path $expanded 'runtime')) {
+    Copy-Item -LiteralPath (Join-Path $expanded 'runtime') -Destination (Join-Path $candidateRoot 'runtime') -Recurse
+  }
   $candidateSessionFiles = @()
   foreach ($suffix in @('.session', '.session-wal', '.session-shm', '.session-journal')) {
     if (Test-Path -LiteralPath (Join-Path $candidateRoot "telegram\data\ryze-user$suffix")) { $candidateSessionFiles += $suffix }
   }
-  @{
+  $restoreState = @{
     filesPresent = Test-Path -LiteralPath (Join-Path $candidateRoot 'data\files')
     workerEnvPresent = Test-Path -LiteralPath (Join-Path $candidateRoot 'telegram\worker.env')
     sessionFiles = $candidateSessionFiles
-  } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $candidateRoot 'restore-state.json') -Encoding UTF8
+  }
+  $backupManifestPath = Join-Path $expanded 'manifest.json'
+  if (Test-Path -LiteralPath $backupManifestPath) {
+    $backupManifest = Get-Content -LiteralPath $backupManifestPath -Raw | ConvertFrom-Json
+    if ($backupManifest.format -in @('ryze-private-backup-v2', 'ryze-private-backup-v3')) {
+      $restoreState.freeLlmApiIncluded = [bool]$backupManifest.entries.freeLlmApiIncluded
+    }
+    if ($backupManifest.format -eq 'ryze-private-backup-v3') {
+      if ($null -eq $backupManifest.entries.PSObject.Properties['credentialVaultKeyFiles'] -or $null -eq $backupManifest.entries.PSObject.Properties['servicePreferencesIncluded'] -or $null -eq $backupManifest.entries.PSObject.Properties['credentialVaultEnvironmentKeyIncluded']) {
+        throw 'The v3 migration manifest is missing required credential or service-state inventory.'
+      }
+      $restoreState.credentialVaultKeyFiles = @($backupManifest.entries.credentialVaultKeyFiles)
+      $restoreState.servicePreferencesIncluded = [bool]$backupManifest.entries.servicePreferencesIncluded
+      $restoreState.credentialVaultEnvironmentKeyIncluded = [bool]$backupManifest.entries.credentialVaultEnvironmentKeyIncluded
+    }
+  }
+  if ((Test-Path -LiteralPath (Join-Path $candidateRoot 'freellmapi\data\freeapi.db')) -and (Test-Path -LiteralPath (Join-Path $candidateRoot 'freellmapi\sidecar.env'))) {
+    $restoreState.freeLlmApiIncluded = $true
+  }
+  $restoreState | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $candidateRoot 'restore-state.json') -Encoding UTF8
+  if ($restoreState.ContainsKey('credentialVaultKeyFiles')) {
+    foreach ($keyName in @($restoreState.credentialVaultKeyFiles)) {
+      if ([string]$keyName -notmatch '^account-vault\.key(\.v[1-9][0-9]*)?$') { throw 'The v3 migration manifest contains an invalid credential-vault key name.' }
+      $candidateKey = Join-Path (Join-Path $candidateRoot 'keys') ([string]$keyName)
+      if (-not (Test-Path -LiteralPath $candidateKey -PathType Leaf) -or (Get-Item -LiteralPath $candidateKey).Length -ne 32) { throw "A declared credential-vault key is missing or invalid: $keyName" }
+    }
+    if ($restoreState.servicePreferencesIncluded) {
+      $candidatePreferences = Join-Path $candidateRoot 'runtime\service-start-preferences.json'
+      if (-not (Test-Path -LiteralPath $candidatePreferences -PathType Leaf)) { throw 'The v3 migration manifest declares service preferences, but the file is missing.' }
+      try { Get-Content -LiteralPath $candidatePreferences -Raw | ConvertFrom-Json | Out-Null }
+      catch { throw 'The v3 migration service-start preferences file is not valid JSON.' }
+    }
+    if ($restoreState.credentialVaultEnvironmentKeyIncluded -and -not (Select-String -LiteralPath (Join-Path $candidateRoot 'config\app.env') -Pattern '^[ \t]*(?:export[ \t]+)?RYZE_ACCOUNT_VAULT_KEY=' -Quiet)) {
+      throw 'The v3 manifest declares an environment-supplied credential-vault key, but app.env does not contain it.'
+    }
+  }
+  if ($restoreState.freeLlmApiIncluded -and (-not (Test-Path -LiteralPath (Join-Path $candidateRoot 'freellmapi\data\freeapi.db') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $candidateRoot 'freellmapi\sidecar.env') -PathType Leaf))) {
+    throw 'The migration manifest declares FreeLLMAPI state, but its database or encryption configuration is missing.'
+  }
   Write-Host 'Validating selected backup database before touching the installed data.'
   Invoke-DatabaseValidation (Join-Path $candidateRoot 'data\ryze.sqlite')
 
@@ -203,6 +334,7 @@ try {
     $identity = (& whoami).Trim()
     & icacls.exe $dataRoot /reset /T /C | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'The restored Ryze data ACL repair failed.' }
+    Protect-FreeLlmApiState
     if (Test-Path -LiteralPath $envFile) {
       & icacls.exe $envFile /inheritance:r /grant:r "${identity}:F" | Out-Null
       if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the restored local configuration.' }
@@ -218,6 +350,7 @@ try {
       Invoke-DatabaseValidation $db
       & icacls.exe $dataRoot /reset /T /C | Out-Null
       if ($LASTEXITCODE -ne 0) { throw 'Rollback ACL repair failed.' }
+      Protect-FreeLlmApiState
       if (Test-Path -LiteralPath $envFile) {
         $identity = (& whoami).Trim()
         & icacls.exe $envFile /inheritance:r /grant:r "${identity}:F" | Out-Null

@@ -48,7 +48,7 @@ Validated package: `RyzeFramework-Windows-x64-UpdatePackage-ba2a9c9.zip`; revisi
 
 ## Canonical stage alignment and OpenCode capability plan — 18 December 2026
 
-Use [`project-stage-alignment-report-2026-12-18.md`](./project-stage-alignment-report-2026-12-18.md) as the current terminology and status reference. Stage 1 is closed for sequencing/foundation scope, Stage 2 is closed with owner approval for its documented identity and memory scope, Stage 3 is incomplete, and Stage 4 is future design work.
+Use [`project-stage-alignment-report-2026-12-18.md`](./project-stage-alignment-report-2026-12-18.md) as the current terminology and status reference. Stage 1 is closed for sequencing/foundation scope, Stage 2 is closed with owner approval for its documented identity and memory scope, and Stage 3 is incomplete. Stage 4 remains design-only overall; a bounded Windows machine-migration slice is documented in [`stage-4-windows-migration-plan.md`](./stage-4-windows-migration-plan.md), with target-Windows acceptance pending.
 
 The expanded OpenCode plan is recorded there with L0_READ through L6_SELF_EVOLUTION, owner-controlled bounded/owner-authorized/master-owner-unsafe modes, checkpoints, rollback, cancellation, redaction, network controls, emergency stop, and restart reconciliation. Direct-host execution is explicitly uncontained and is not WS2 security evidence. The owner-confirmed Telegram group-listening behavior is closed for the tested package only; WS2 containment and Stage 3 remain open.
 
