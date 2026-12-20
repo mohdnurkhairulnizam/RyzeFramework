@@ -1183,7 +1183,7 @@ export function registerWorkerRoutes(app: Express) {
         completedSteps: 1,
         completedAt: new Date(),
       });
-      await addTaskLog(userId, teachingTask.id, "ryze", teaching.kind === "rejected" ? "warning" : "success", teaching.summary);
+      await addTaskLog(userId, teachingTask.id, "ryze", teaching.kind === "saved" || teaching.kind === "approved" ? "success" : "warning", teaching.summary);
       const queued = await queueTextReply(userId, replyInput, `Ryze: ${teaching.summary}`, teachingTask.id, `owner-correction:${teaching.kind}`);
       return void res.status(202).json({ taskId: teachingTask.id, accepted: true, replyQueued: queued, teaching: teaching.kind });
     }

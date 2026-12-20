@@ -351,7 +351,7 @@ export const ryzeOwnerCorrections = sqliteTable("ryze_owner_corrections", {
   ownerStatement: text("ownerStatement").notNull(),
   correctionType: text("correctionType", { enum: ["interpretation_error", "planning_error", "execution_error", "validation_error", "factual_correction", "communication_preference", "workflow_lesson", "safety_boundary_lesson", "capability_gap", "not_a_correction"] }).notNull(),
   proposedLesson: text("proposedLesson").notNull(),
-  approvalStatus: text("approvalStatus", { enum: ["pending", "approved", "rejected", "superseded"] }).notNull().default("pending"),
+  approvalStatus: text("approvalStatus", { enum: ["pending", "approved", "ai_saved", "save_failed", "rejected", "superseded"] }).notNull().default("pending"),
   reviewSnapshot: text("reviewSnapshot"),
   candidateMemoryId: text("candidateMemoryId"),
   capabilityProposalId: text("capabilityProposalId"),

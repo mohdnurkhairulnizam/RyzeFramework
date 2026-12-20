@@ -1,65 +1,140 @@
-import { describe, expect, it } from "vitest";
-import { detectOwnerApproval, detectOwnerCorrection, detectOwnerRejection } from "./conversationalTeaching";
+import { describe, expect, it, vi } from "vitest";
+import type { ModelProvider } from "./modelProvider";
+import { judgeOwnerCorrection } from "./ownerCorrectionJudge";
+import { detectOwnerApproval, detectOwnerRejection, handleConversationalTeaching } from "./conversationalTeaching";
 
-describe("conversational teaching intent detection", () => {
-  it("detects an explicit owner correction at the start of a message", () => {
-    const result = detectOwnerCorrection("The previous answer was wrong. Telegram was not the problem; the task was misunderstood.");
-    expect(result?.type).toBe("safety_boundary_lesson");
-    expect(result?.lesson).toContain("Telegram was not the problem");
+function testProvider(response: string, configured = true): ModelProvider {
+  return {
+    profile: {
+      id: "ollama",
+      displayName: "Test model",
+      apiCompatibility: "ollama-native-chat",
+      model: "test-model",
+      privacy: "local_loopback",
+      configured,
+      authorization: configured ? "none_required" : "needs_setup",
+      capabilities: { chat: configured, structuredJson: configured, toolCalling: false },
+    },
+    completeStructured: vi.fn(async () => response),
+    health: vi.fn(async () => configured ? "connected" : "not_configured"),
+  };
+}
+
+const correctionMessage = "Correction: your previous response misunderstood me. That was a text-only prompt, not a request to analyze a file.";
+const previousRequest = "Explain what a CSV parser does.";
+const previousRyzeResponse = "I could not find a recent file from this private chat.";
+
+function fakeTeachingDependencies(overrides: Partial<Parameters<typeof handleConversationalTeaching>[3]> = {}) {
+  return {
+    pending: vi.fn(async () => null),
+    latestTask: vi.fn(async () => ({ id: "task_owner_original", prompt: previousRequest, summary: previousRyzeResponse })),
+    judge: vi.fn(async () => ({
+      decision: "save" as const,
+      correctionType: "interpretation_error" as const,
+      confidence: 0.97,
+      lesson: "Treat explicit text-only wording as no request to analyze an uploaded file.",
+    })),
+    capture: vi.fn(async () => ({ id: "corr_ai_test" })),
+    save: vi.fn(async () => ({ saved: true as const, memory: { id: "memory_ai_test" } })),
+    ...overrides,
+  };
+}
+
+describe("AI-led correction learning", () => {
+  it("asks the configured structured model to judge a correction using the immediately previous exchange", async () => {
+    const answer = JSON.stringify({
+      decision: "save", correctionType: "interpretation_error", confidence: 0.96,
+      lesson: "Treat an explicit text-only prompt as not requesting file analysis.", supersedesMemoryIds: [],
+    });
+    const provider = testProvider(answer);
+    const result = await judgeOwnerCorrection({ ownerMessage: correctionMessage, previousRequest, previousRyzeResponse }, provider);
+
+    expect(result).toMatchObject({ decision: "save", correctionType: "interpretation_error", confidence: 0.96 });
+    const call = vi.mocked(provider.completeStructured).mock.calls[0]?.[0];
+    expect(call?.system).toContain("owner-feedback learning judge");
+    expect(call?.system).toContain("When uncertain, choose ignore");
+    expect(JSON.parse(call?.user ?? "{}")).toMatchObject({
+      ownerMessage: correctionMessage,
+      previousTask: { request: previousRequest, ryzeResponse: previousRyzeResponse },
+    });
+    expect(call?.maxOutputChars).toBe(1200);
   });
 
-  it("detects a direct correction lead that identifies the previous answer", () => {
-    const result = detectOwnerCorrection("Correction: your previous response was incorrect. The task was about the existing installation.");
-    expect(result?.type).toBe("interpretation_error");
-    expect(result?.lesson).toContain("Correction: your previous response was incorrect");
+  it("fails closed on an unconfigured provider, invalid output, low confidence, or an unsupported capability lesson", async () => {
+    const notConfigured = testProvider("{}", false);
+    await expect(judgeOwnerCorrection({ ownerMessage: correctionMessage, previousRequest, previousRyzeResponse }, notConfigured)).resolves.toBeNull();
+    expect(notConfigured.completeStructured).not.toHaveBeenCalled();
+
+    await expect(judgeOwnerCorrection({ ownerMessage: correctionMessage, previousRequest, previousRyzeResponse }, testProvider("not-json"))).resolves.toBeNull();
+
+    for (const response of [
+      JSON.stringify({ decision: "save", correctionType: "interpretation_error", confidence: 0.4, lesson: "Uncertain lesson" }),
+      JSON.stringify({ decision: "save", correctionType: "capability_gap", confidence: 0.99, lesson: "Add a new executable skill" }),
+      JSON.stringify({ decision: "save", correctionType: "workflow_lesson", confidence: 0.99, lesson: "" }),
+    ]) {
+      await expect(judgeOwnerCorrection({ ownerMessage: correctionMessage, previousRequest, previousRyzeResponse }, testProvider(response))).resolves.toMatchObject({ decision: "ignore" });
+    }
   });
 
-  it("detects a conversational no-prefixed correction", () => {
-    expect(detectOwnerCorrection("No, I was asking about my memory system, not previous files.")?.type).toBe("interpretation_error");
-    expect(detectOwnerCorrection("You answered a different question than the one I asked.")?.type).toBe("interpretation_error");
+  it("allows supersession only for an exact existing Experience Memory ID supplied to the judge", async () => {
+    const existingLessons = [{ id: "memory_old", content: "Old lesson" }];
+    const valid = JSON.stringify({
+      decision: "save", correctionType: "communication_preference", confidence: 0.96,
+      lesson: "Use concise answers.", supersedesMemoryIds: ["memory_old"],
+    });
+    await expect(judgeOwnerCorrection({ ownerMessage: "Please replace that preference.", previousRequest, previousRyzeResponse, existingLessons }, testProvider(valid)))
+      .resolves.toMatchObject({ decision: "save", supersedesMemoryIds: ["memory_old"] });
+
+    const forgedId = JSON.stringify({
+      decision: "save", correctionType: "communication_preference", confidence: 0.96,
+      lesson: "Use concise answers.", supersedesMemoryIds: ["memory_not_provided"],
+    });
+    await expect(judgeOwnerCorrection({ ownerMessage: "Please replace that preference.", previousRequest, previousRyzeResponse, existingLessons }, testProvider(forgedId)))
+      .resolves.toBeNull();
   });
 
-  it("classifies an explicit missing capability correction", () => {
-    expect(detectOwnerCorrection("Correction: Ryze cannot select the correct artifact; this is a missing capability.")?.type).toBe("capability_gap");
+  it("automatically saves a confident AI-judged correction to Experience Memory without asking yes/no", async () => {
+    const dependencies = fakeTeachingDependencies();
+    const result = await handleConversationalTeaching(7, "session_test", correctionMessage, dependencies);
+
+    expect(result).toMatchObject({ handled: true, kind: "saved", correctionId: "corr_ai_test", lessonId: "memory_ai_test" });
+    expect(dependencies.capture).toHaveBeenCalledWith(7, expect.objectContaining({
+      sourceChannel: "owner-conversation-ai-judge",
+      sourceTaskId: "task_owner_original",
+      correctionType: "interpretation_error",
+      proposedLesson: "Treat explicit text-only wording as no request to analyze an uploaded file.",
+    }));
+    expect(dependencies.save).toHaveBeenCalledWith(7, "corr_ai_test", []);
+    expect(result.summary).not.toContain("Reply “yes”");
   });
 
-  it("does not classify an ordinary prompt as a correction", () => {
-    expect(detectOwnerCorrection("Create a briefing note about the uploaded document.")).toBeNull();
+  it("does not store ordinary feedback when the AI judge chooses ignore", async () => {
+    const dependencies = fakeTeachingDependencies({ judge: vi.fn(async () => ({ decision: "ignore" as const, confidence: 0.98 })) });
+    const result = await handleConversationalTeaching(7, "session_test", "Explain how file attachments work.", dependencies);
+
+    expect(result).toEqual({ handled: false });
+    expect(dependencies.capture).not.toHaveBeenCalled();
+    expect(dependencies.save).not.toHaveBeenCalled();
   });
 
-  it("does not classify a new task because it mentions corrections or denies being a correction", () => {
-    const prompt = [
-      "NEW TASK — RYZE POST-UPDATE SMOKE TEST 001",
-      "This is a new, independent diagnostic request, not a correction or continuation of any previous task.",
-      "Inspect the runtime, report the installed revision, and identify whether the correction classifier is working.",
-      "Do not create files, modify configuration, change memory, or execute external actions.",
-      "Return one complete report after the inspection is finished.",
-    ].join("\n");
-    expect(detectOwnerCorrection(prompt)).toBeNull();
+  it("does not save when the AI provider fails", async () => {
+    const dependencies = fakeTeachingDependencies({ judge: vi.fn(async () => { throw new Error("provider unavailable"); }) });
+    const result = await handleConversationalTeaching(7, "session_test", correctionMessage, dependencies);
+
+    expect(result).toEqual({ handled: false });
+    expect(dependencies.capture).not.toHaveBeenCalled();
+    expect(dependencies.save).not.toHaveBeenCalled();
   });
 
-  it("does not classify a regression report that discusses the correction router", () => {
-    const prompt = [
-      "POST-UPDATE REGRESSION — INTENT CLASSIFICATION",
-      "The new independent task was again classified as a correction to an old task.",
-      "Please investigate why the correction classifier routes new tasks into the correction workflow.",
-      "Fix the underlying classification and routing behaviour; do not create another memory lesson.",
-    ].join("\n");
-    expect(detectOwnerCorrection(prompt)).toBeNull();
+  it("asks the owner only when memory governance detects a conflicting lesson", async () => {
+    const dependencies = fakeTeachingDependencies({ save: vi.fn(async () => ({ saved: false as const, needsOwnerReview: true })) });
+    const result = await handleConversationalTeaching(7, "session_test", correctionMessage, dependencies);
+
+    expect(result).toMatchObject({ handled: true, kind: "review" });
+    expect(result.summary).toContain("existing Experience Memory may conflict");
   });
 
-  it("does not classify correction language embedded after an operational lead", () => {
-    expect(detectOwnerCorrection("Please investigate the correction classifier and report its actual routing decisions.")).toBeNull();
-    expect(detectOwnerCorrection("Run a new test. The previous answer was wrong only in the quoted test fixture.")).toBeNull();
-  });
-
-  it("does not convert a long operational prompt into a memory lesson", () => {
-    const prompt = "Correction: your previous response was incorrect.\n\n" + "Investigate the routing defect and report evidence. ".repeat(40);
-    expect(prompt.length).toBeGreaterThan(1200);
-    expect(detectOwnerCorrection(prompt)).toBeNull();
-  });
-
-  it("recognizes only short explicit approval and rejection replies", () => {
+  it("retains strict one-word yes/no handling for legacy pending corrections", () => {
     expect(detectOwnerApproval("yes")).toBe(true);
     expect(detectOwnerApproval("save this")).toBe(true);
     expect(detectOwnerApproval("yes, and also change Telegram")).toBe(false);

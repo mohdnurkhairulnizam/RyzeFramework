@@ -1,62 +1,31 @@
 import crypto from "node:crypto";
-import { approveOwnerCorrection, captureOwnerCorrection, getPendingCorrectionForSession, rejectOwnerCorrection } from "./correctionBridge";
+import {
+  approveOwnerCorrection,
+  autoSaveOwnerCorrectionMemory,
+  captureOwnerCorrection,
+  getPendingCorrectionForSession,
+  retrieveCorrectionLessons,
+  rejectOwnerCorrection,
+} from "./correctionBridge";
 import { getLatestTaskForSession } from "./db";
 import type { CorrectionType } from "./correctionBridge";
+import { judgeOwnerCorrection, type OwnerCorrectionJudgment } from "./ownerCorrectionJudge";
 
 export type ConversationalTeachingResult =
   | { handled: false }
-  | { handled: true; kind: "proposal" | "approved" | "rejected"; summary: string; correctionId?: string; lessonId?: string };
+  | { handled: true; kind: "saved" | "review" | "save_failed" | "approved" | "rejected"; summary: string; correctionId?: string; lessonId?: string };
+
+type ConversationalTeachingDependencies = {
+  pending?: (userId: number, sessionId: string) => Promise<{ id: string; correctionType: CorrectionType } | null>;
+  latestTask?: (userId: number, sessionId: string) => Promise<{ id: string; prompt: string; summary?: string | null } | null>;
+  existingLessons?: (userId: number) => Promise<Array<{ id: string; content: string }>>;
+  judge?: (input: { ownerMessage: string; previousRequest: string; previousRyzeResponse: string; existingLessons?: Array<{ id: string; content: string }> }) => Promise<OwnerCorrectionJudgment | null>;
+  capture?: (userId: number, input: Parameters<typeof captureOwnerCorrection>[1]) => Promise<{ id: string }>;
+  save?: (userId: number, correctionId: string, supersedesMemoryIds?: string[]) => Promise<{ saved: true; memory: { id: string } } | { saved: false; needsOwnerReview: boolean }>;
+};
 
 function digest(value: string) {
   return crypto.createHash("sha256").update(value).digest("hex");
-}
-
-/**
- * Correction capture is intentionally conservative. It only runs when the
- * owner's message starts with an explicit correction of Ryze's prior answer.
- * Mentioning "correction", "fix", or "the actual problem" inside a task,
- * diagnostic report, quotation, or document is not correction intent.
- */
-const EXPLICIT_CORRECTION_LEADS = [
-  /^\s*(?:no[,.]?\s+)?(?:(?:my|the|your|that|this)\s+(?:previous\s+)?|previous\s+)(?:answer|response|diagnosis|analysis|plan|result)\s+(?:was|is)\s+(?:wrong|incorrect|not right)\b/i,
-  /^\s*(?:you|ryze)\s+(?:misunderstood|got it wrong|made a mistake|are wrong)\b/i,
-  /^\s*no[,.]?\s+(?:i\s+(?:was|meant|asked)|what\s+i\s+meant|the\s+request\s+was)\b/i,
-  /^\s*(?:you|ryze)\s+(?:answered|responded to)\s+(?:a\s+)?different\s+(?:question|request)\b/i,
-  /^\s*that\s+(?:does not|doesn't) answer what i asked\b/i,
-  /^\s*correction\s*:\s*(?:(?:(?:your|the|that|this)\s+(?:previous\s+)?)(?:answer|response|diagnosis|analysis|plan|result)\b|(?:you|ryze)\b)/i,
-  /^\s*(?:this is|i have)\s+(?:a\s+)?correction\s+(?:to|for)\s+(?:your|the previous)\s+(?:answer|response|diagnosis|analysis|plan|result)\b/i,
-  /^\s*i\s+(?:want|need)\s+to correct\s+(?:your|the previous)\s+(?:answer|response|diagnosis|analysis|plan|result)\b/i,
-  /^\s*please correct\s+(?:your|the previous)\s+(?:answer|response|diagnosis|analysis|plan|result)\b/i,
-  /^\s*i\s+(?:want|need)\s+to correct\s+(?:what|something)\s+(?:you|ryze)\s+(?:said|wrote)\b/i,
-] as const;
-
-const MAX_PROPOSED_LESSON_LENGTH = 800;
-const MAX_IMPLICIT_CORRECTION_PROMPT_LENGTH = 1200;
-
-export function detectOwnerCorrection(prompt: string): { type: CorrectionType; lesson: string } | null {
-  const text = prompt.trim();
-  if (!text || !EXPLICIT_CORRECTION_LEADS.some(pattern => pattern.test(text))) return null;
-
-  // Long operational prompts must not be converted wholesale into a memory
-  // lesson. An owner can still provide a long correction by explicitly
-  // supplying a concise "Lesson:" section.
-  const lessonMatch = text.match(/(?:^|\n)lesson\s*:\s*([\s\S]+)$/i);
-  const firstParagraph = text.split(/\r?\n\s*\r?\n/, 1)[0]?.trim() ?? text;
-  if (!lessonMatch && (text.length > MAX_IMPLICIT_CORRECTION_PROMPT_LENGTH || firstParagraph.length > MAX_PROPOSED_LESSON_LENGTH)) {
-    return null;
-  }
-  const lesson = (lessonMatch?.[1] ?? firstParagraph).trim().replace(/\s+/g, " ");
-  if (!lesson || lesson.length > MAX_PROPOSED_LESSON_LENGTH) return null;
-
-  const lower = text.toLocaleLowerCase();
-  const type: CorrectionType = /\b(?:capability gap|missing capability|cannot|can't|unable to|does not know how)\b/i.test(text)
-    ? "capability_gap"
-    : /\b(?:telegram|transport|communication medium)\b/i.test(lower) && /\b(?:do not|don't|not)\b/i.test(lower)
-      ? "safety_boundary_lesson"
-      : /\b(?:preference|prefer|always|normally|format)\b/i.test(lower)
-        ? "communication_preference"
-        : "interpretation_error";
-  return { type, lesson };
 }
 
 export function detectOwnerApproval(prompt: string) {
@@ -67,8 +36,13 @@ export function detectOwnerRejection(prompt: string) {
   return /^(?:no|n|reject|rejected|cancel|cancel it|not now|do not save|don't save)[.!\s]*$/i.test(prompt.trim());
 }
 
-export async function handleConversationalTeaching(userId: number, sessionId: string, prompt: string): Promise<ConversationalTeachingResult> {
-  const pending = await getPendingCorrectionForSession(userId, sessionId);
+export async function handleConversationalTeaching(
+  userId: number,
+  sessionId: string,
+  prompt: string,
+  dependencies: ConversationalTeachingDependencies = {},
+): Promise<ConversationalTeachingResult> {
+  const pending = await (dependencies.pending ?? getPendingCorrectionForSession)(userId, sessionId);
   if (pending && detectOwnerApproval(prompt)) {
     const approved = await approveOwnerCorrection(userId, pending.id, {
       ownerConfirmed: true,
@@ -81,7 +55,7 @@ export async function handleConversationalTeaching(userId: number, sessionId: st
       kind: "approved",
       correctionId: pending.id,
       lessonId: approved.memory.id,
-      summary: "Correction approved and saved as Experience Memory (lesson " + approved.memory.id + "). It will guide future bounded retrieval. No permissions, System Memory, or Telegram behavior was changed.",
+      summary: "The correction was saved as Experience Memory after your confirmation. No permissions, code, routing rules, or regression tests were changed.",
     };
   }
   if (pending && detectOwnerRejection(prompt)) {
@@ -93,25 +67,82 @@ export async function handleConversationalTeaching(userId: number, sessionId: st
       summary: "Understood. I did not save the proposed correction as memory.",
     };
   }
-  const detected = detectOwnerCorrection(prompt);
-  if (!detected) return { handled: false };
-  const original = await getLatestTaskForSession(userId, sessionId);
-  if (!original) return { handled: false };
-  const correction = await captureOwnerCorrection(userId, {
-    sourceChannel: "owner-conversation",
-    sourceTaskId: original.id,
-    sourceSessionId: sessionId,
-    originalRequestRef: original.id,
-    originalAnswerRef: original.id,
-    originalAnswerDigest: digest(original.summary ?? original.prompt),
-    ownerStatement: prompt.trim(),
-    correctionType: detected.type,
-    proposedLesson: detected.lesson,
-  });
+
+  const latestTask = await (dependencies.latestTask ?? getLatestTaskForSession)(userId, sessionId);
+  if (!latestTask) return { handled: false };
+
+  let judgment: OwnerCorrectionJudgment | null;
+  try {
+    const existingLessons = dependencies.existingLessons
+      ? await dependencies.existingLessons(userId)
+      : await retrieveCorrectionLessons(userId, undefined, 12);
+    judgment = await (dependencies.judge ?? judgeOwnerCorrection)({
+      ownerMessage: prompt,
+      previousRequest: latestTask.prompt,
+      previousRyzeResponse: latestTask.summary ?? "",
+      existingLessons,
+    });
+  } catch {
+    // A provider error or invalid AI decision must never create a memory lesson.
+    return { handled: false };
+  }
+  if (!judgment || judgment.decision !== "save") return { handled: false };
+
+  let correction;
+  try {
+    correction = await (dependencies.capture ?? captureOwnerCorrection)(userId, {
+      sourceChannel: "owner-conversation-ai-judge",
+      sourceTaskId: latestTask.id,
+      sourceSessionId: sessionId,
+      originalRequestRef: latestTask.id,
+      originalAnswerRef: latestTask.id,
+      originalAnswerDigest: digest(latestTask.summary ?? latestTask.prompt),
+      ownerStatement: prompt.trim(),
+      correctionType: judgment.correctionType as CorrectionType,
+      proposedLesson: judgment.lesson,
+      reviewSnapshot: JSON.stringify({ decisionAuthority: "ai", confidence: judgment.confidence, ...(judgment.providerId ? { providerId: judgment.providerId } : {}) }),
+    });
+  } catch {
+    return {
+      handled: true,
+      kind: "save_failed",
+      summary: "I interpreted that as a correction, but could not record it safely. No Experience Memory lesson was saved.",
+    };
+  }
+
+  let result;
+  try {
+    result = await (dependencies.save ?? autoSaveOwnerCorrectionMemory)(userId, correction.id, judgment.supersedesMemoryIds ?? []);
+  } catch {
+    return {
+      handled: true,
+      kind: "save_failed",
+      correctionId: correction.id,
+      summary: "I interpreted that as a correction, but the Experience Memory save failed its safety checks. No code, routing rule, or regression test was changed.",
+    };
+  }
+
+  if (result.saved === false && result.needsOwnerReview) {
+    return {
+      handled: true,
+      kind: "review",
+      correctionId: correction.id,
+      summary: "I interpreted that as a correction, but an existing Experience Memory may conflict. I have not saved it automatically. Reply “yes” to approve this memory lesson or “no” to discard it.",
+    };
+  }
+  if (!result.saved) {
+    return {
+      handled: true,
+      kind: "save_failed",
+      correctionId: correction.id,
+      summary: "I decided not to save that correction as Experience Memory. No code, routing rule, or regression test was changed.",
+    };
+  }
   return {
     handled: true,
-    kind: "proposal",
+    kind: "saved",
     correctionId: correction.id,
-    summary: "I detected this as a correction to task " + original.id + ". Proposed Experience Memory lesson: “" + detected.lesson + "” Reply “yes” to save it, or “no” to discard it. It will not change permissions, System Memory, Telegram behavior, or activate a skill.",
+    lessonId: result.memory.id,
+    summary: `I judged this to be a useful correction and saved it as Experience Memory (lesson ${result.memory.id}). This does not change code, routing rules, permissions, or regression tests.`,
   };
 }

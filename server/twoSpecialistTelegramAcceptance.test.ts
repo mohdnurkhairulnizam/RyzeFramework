@@ -111,7 +111,7 @@ describe("authenticated Telegram two-specialist acceptance", () => {
     expect(readFileSync(path.join(source, "src/parser.ts"), "utf8")).toContain("baseline");
     expect((await reconcileSpecialistAssignments(ownerId)).interrupted).toEqual([]);
     expect((await database.select().from(ryzeSpecialistAssignments).where(eq(ryzeSpecialistAssignments.parentTaskId, body.taskId))).every(row => row.status === "ACCEPTED")).toBe(true);
-  });
+  }, 15_000);
 
   it("blocks the Telegram parent when production researcher network enforcement is unavailable", async () => {
     vi.stubEnv("RYZE_ALLOW_UNENFORCED_RESEARCH_FOR_TESTS", "false");

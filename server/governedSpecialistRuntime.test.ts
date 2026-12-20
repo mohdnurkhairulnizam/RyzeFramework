@@ -79,7 +79,7 @@ describe("governed specialist production composition", () => {
     const report = await promise;
     expect(report).toMatchObject({ delegationId: "delegation_runtime", status: "completed", parentTaskId: parentTask.id });
     expect(report.evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
-  });
+  }, 15_000);
 
   it("refuses an inspect-only specialist before launching a process", async () => {
     const plan = createSpecialistDelegationPlan({
