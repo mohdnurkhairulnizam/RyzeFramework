@@ -858,4 +858,9 @@ The owner supplied a timestamped private-chat transcript covering three checks. 
 - A request to remind in 31 days received a safe parse-refusal response with shorter examples and made no claim that a timer had been scheduled. This is evidence of a non-claiming refusal for this request, not proof of the configured 30-day boundary implementation or general boundary coverage.
 - For the harmless README/package-manifest verification request, Ryze reported the retained file list empty and capability inspection rejected twice; it did not read the requested files, run or invent commands, or modify files. This is an honest stop, not a successful planner→dispatch→verification test. It surfaces a live workspace-read/capability-inspection availability gap to diagnose with sanitized diagnostics.
 
-No owner-side updater success or installed revision marker was included in this transcript, so the owner install/revision gate remains open. Stage 3 and WS2 remain **INCOMPLETE**.
+At the time this transcript was received, it did not include updater success or the installed revision marker, so the owner install/revision status was then open. The owner later confirmed the updater and installed revision check passed; see the correction below. Stage 3 and WS2 remain **INCOMPLETE**.
+
+
+#### Owner-confirmed updater and installed-revision status — 2026-12-20 10:44 +08
+
+The owner explicitly confirms that updater success and installed revision verification are **PASS**. This supersedes the earlier open revision status, which was based on the transcript not including the verification. Record the gate as **PASS (owner-confirmed)**. The exact installed marker/full revision was not included in this correction and was not independently inspected by the agent; no further evidence is claimed. Timer delivery acknowledgement/retry, provider planner→dispatch→verification, native Browser Use, Hyper-V/containment and other listed gates remain open. Stage 3 and WS2 remain **INCOMPLETE**.
