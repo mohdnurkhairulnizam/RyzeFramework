@@ -202,9 +202,11 @@ describe("Telegram file transfer boundary", () => {
 
     const realFetch = globalThis.fetch;
     let timerApiRequest: { url: string; init?: RequestInit } | undefined;
+    let naturalScheduleCount = 0;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.startsWith("http://127.0.0.1:3778/api/timers/v1/")) {
+        if (url.endsWith("/schedule")) naturalScheduleCount += 1;
         timerApiRequest = { url, init };
         const body = url.endsWith("/list") ? { timers: [] } : { timerId: "abcdef0123456789", dueLocal: "2026-12-07T17:10:00+08:00" };
         return { ok: true, text: async () => JSON.stringify(body) } as Response;
@@ -229,6 +231,56 @@ describe("Telegram file transfer boundary", () => {
       expect(await ownerTimer.json()).toMatchObject({ accepted: true, timer: "list" });
       expect(timerApiRequest?.url).toBe("http://127.0.0.1:3778/api/timers/v1/list");
       expect(JSON.parse(String(timerApiRequest?.init?.body))).toEqual({ chatId: "12345", senderId: "12345", isGroup: false });
+
+      await db.setTelegramAdminIdentity(ownerId, "@owner");
+      try {
+        vi.mocked(ryzeRouter.runOpenCodeChat).mockClear();
+        const naturalStartCount = naturalScheduleCount;
+        for (const [phrase, messageId, expectedPrompt] of [
+          ["say hello after 1min", "9220", "say hello"],
+          ["remind me to say hello in 1min", "9221", "say hello"],
+        ]) {
+          const natural = await sendInbound("12345", phrase, messageId, "owner");
+          expect(await natural.json()).toMatchObject({ accepted: true, timer: "schedule" });
+          expect(timerApiRequest?.url).toBe("http://127.0.0.1:3778/api/timers/v1/schedule");
+          expect(JSON.parse(String(timerApiRequest?.init?.body))).toMatchObject({ prompt: expectedPrompt, after: "1min" });
+        }
+        expect(naturalScheduleCount - naturalStartCount).toBe(2);
+        expect(ryzeRouter.runOpenCodeChat).not.toHaveBeenCalled();
+
+        const unsupported = await sendInbound("12345", "remind me later to check the report", "9222", "owner");
+        expect(await unsupported.json()).toMatchObject({ accepted: true, timer: "clarification" });
+        expect(naturalScheduleCount - naturalStartCount).toBe(2);
+        expect(ryzeRouter.runOpenCodeChat).not.toHaveBeenCalled();
+
+        const usernameSchedule = await sendInbound("12345", "remind me in 1 minute to check the report", "9213", "owner");
+        expect(await usernameSchedule.json()).toMatchObject({ accepted: true, timer: "schedule" });
+        const schedulePayload = JSON.parse(String(timerApiRequest?.init?.body)) as {
+          chatId: string; senderId: string; senderUsername: string; prompt: string;
+          timerId: string; taskId: string; idempotencyKey: string;
+        };
+        expect(schedulePayload.senderUsername).toBe("owner");
+
+        const timerEvent = {
+          workerId: "primary", chatId: schedulePayload.chatId, senderId: schedulePayload.senderId,
+          senderName: "Ryze timer", text: schedulePayload.prompt, isPrivate: true, source: "timer",
+          timerId: schedulePayload.timerId, timerTaskId: schedulePayload.taskId,
+          timerIdempotencyKey: schedulePayload.idempotencyKey,
+        };
+        const withoutUsername = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+          method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+          body: JSON.stringify({ ...timerEvent, messageId: "9214" }),
+        });
+        expect(await withoutUsername.json()).toMatchObject({ accepted: false, ignored: true });
+
+        const withUsername = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+          method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+          body: JSON.stringify({ ...timerEvent, senderUsername: schedulePayload.senderUsername, messageId: "9215" }),
+        });
+        expect(await withUsername.json()).toMatchObject({ accepted: true, replyQueued: true });
+      } finally {
+        await db.setTelegramAdminIdentity(ownerId, "12345");
+      }
     } finally {
       vi.stubGlobal("fetch", realFetch);
     }
@@ -348,6 +400,10 @@ describe("Telegram file transfer boundary", () => {
     const groupSession = await db.ensureTelegramGroupSession(ownerId, groupId);
     expect(groupTask!.sessionId).toBe(groupSession.id);
     expect(groupTask!.sessionId).not.toBe(privateSession.id);
+    const durationReply = await sendGroup("5min", "9312");
+    expect(await durationReply.json()).toMatchObject({ accepted: true, listening: "active", durationMinutes: 5 });
+    const ordinaryGroupMessage = await sendGroup("hello everyone", "9313");
+    expect(await ordinaryGroupMessage.json()).toMatchObject({ accepted: true, replyQueued: true });
     const groupReplies = (await db.listWorkerCommands(ownerId, "primary", 0))
       .filter(command => command.command === "send_message")
       .map(command => JSON.parse(command.payload ?? "{}") as { chatId?: string });

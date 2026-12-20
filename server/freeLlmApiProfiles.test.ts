@@ -35,6 +35,7 @@ describe("FreeLLMAPI profile protection", () => {
 
   it("accepts loopback HTTP but rejects hosted HTTP", () => {
     expect(validateProfileInput({ label: "Local", baseUrl: "http://localhost:31415/v1", model: "", apiKey: "abcdefgh123" }).baseUrl).toContain("localhost");
+    expect(validateProfileInput({ label: "Local root", baseUrl: "http://127.0.0.1:31415", model: "", apiKey: "abcdefgh123" }).baseUrl).toBe("http://127.0.0.1:31415/v1");
     expect(validateProfileInput({ label: "Local", baseUrl: "http://localhost:31415/v1", model: "provider/specific-model", apiKey: "abcdefgh123" }).model).toBe("");
     expect(() => validateProfileInput({ label: "Hosted", baseUrl: "http://gateway.example/v1", model: "", apiKey: "abcdefgh123" })).toThrow(/HTTPS/i);
   });

@@ -78,6 +78,39 @@ export const ryzeTasks = sqliteTable("ryze_tasks", {
   completedAt: integer("completedAt", { mode: "timestamp_ms" }),
 });
 
+export const ryzePlannerContracts = sqliteTable("ryze_planner_contracts", {
+  contractId: text("contractId").primaryKey(),
+  ownerId: integer("ownerId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  taskId: text("taskId").notNull().references(() => ryzeTasks.id, { onDelete: "cascade" }),
+  sessionId: text("sessionId").notNull().references(() => ryzeSessions.id, { onDelete: "cascade" }),
+  contractVersion: text("contractVersion").notNull(),
+  contractDigest: text("contractDigest").notNull(),
+  plannerProviderProfileId: text("plannerProviderProfileId", { enum: ["freellmapi", "ollama"] }).notNull(),
+  executorProviderProfileId: text("executorProviderProfileId", { enum: ["freellmapi"] }).notNull(),
+  contractJson: text("contractJson").notNull(),
+  status: text("status", { enum: ["PREPARED", "DISPATCHED", "VERIFIED", "INCOMPLETE", "BLOCKED", "FAILED", "CANCELLED", "INTERRUPTED"] }).notNull(),
+  verificationEvidenceDigest: text("verificationEvidenceDigest"),
+  stopReason: text("stopReason"),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_planner_contracts_owner_task_uq").on(table.ownerId, table.taskId),
+  index("ryze_planner_contracts_owner_status_idx").on(table.ownerId, table.status, table.updatedAt),
+  check("ryze_planner_contracts_status_ck", sql`${table.status} IN ('PREPARED','DISPATCHED','VERIFIED','INCOMPLETE','BLOCKED','FAILED','CANCELLED','INTERRUPTED')`),
+  check("ryze_planner_contracts_provider_ck", sql`${table.plannerProviderProfileId} IN ('freellmapi','ollama') AND ${table.executorProviderProfileId} = 'freellmapi'`),
+]);
+
+export const ryzePlannerOpenCodeSessions = sqliteTable("ryze_planner_opencode_sessions", {
+  contractId: text("contractId").primaryKey().references(() => ryzePlannerContracts.contractId, { onDelete: "cascade" }),
+  ownerId: integer("ownerId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  ryzeSessionId: text("ryzeSessionId").notNull().references(() => ryzeSessions.id, { onDelete: "cascade" }),
+  openCodeSessionId: text("openCodeSessionId").notNull(),
+  createdAt: timestampMs("createdAt"),
+}, (table) => [
+  uniqueIndex("ryze_planner_opencode_sessions_opencode_id_uq").on(table.openCodeSessionId),
+  index("ryze_planner_opencode_sessions_owner_session_idx").on(table.ownerId, table.ryzeSessionId),
+]);
+
 export const ryzeOwnerContinuations = sqliteTable("ryze_owner_continuations", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -118,6 +151,9 @@ export const ryzeApprovalRequests = sqliteTable("ryze_approval_requests", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
   sessionId: text("sessionId").notNull(),
+  plannerContractId: text("plannerContractId").references(() => ryzePlannerContracts.contractId, { onDelete: "cascade" }),
+  plannerTaskId: text("plannerTaskId"),
+  plannerContractDigest: text("plannerContractDigest"),
   toolName: text("toolName").notNull(),
   risk: text("risk").notNull(),
   inputDigest: text("inputDigest").notNull(),
@@ -126,9 +162,12 @@ export const ryzeApprovalRequests = sqliteTable("ryze_approval_requests", {
   requestedAt: timestampMs("requestedAt"),
   resolvedAt: integer("resolvedAt", { mode: "timestamp_ms" }),
   resolutionRef: text("resolutionRef"),
+  expiresAt: integer("expiresAt", { mode: "timestamp_ms" }),
 }, (table) => [
   index("ryze_approval_requests_owner_status_idx").on(table.userId, table.status, table.requestedAt),
   index("ryze_approval_requests_match_idx").on(table.userId, table.sessionId, table.toolName, table.inputDigest, table.status),
+  index("ryze_approval_requests_planner_binding_idx").on(table.userId, table.plannerContractId, table.plannerTaskId, table.status),
+  index("ryze_approval_requests_expiry_idx").on(table.userId, table.status, table.expiresAt),
 ]);
 
 export const ryzeMemory = sqliteTable("ryze_memory", {

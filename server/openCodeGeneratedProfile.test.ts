@@ -76,4 +76,27 @@ describe("generated OpenCode profile parity", () => {
       expect(() => createOpenCodeGeneratedProfile({ workspaceDir: root, pluginDir: path.join(root, "plugin"), gatewayConfigured: true })).toThrow("requires a provider URL");
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
+
+  it("exposes Browser Use's native MCP server and full tool namespace when configured", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "ryze-opencode-browser-use-"));
+    try {
+      const command = "C:\\Users\\owner\\AppData\\Local\\RyzeFramework\\browser-use-runtime\\Scripts\\browser-use.exe";
+      const profile = createOpenCodeGeneratedProfile({ workspaceDir: root, pluginDir: path.join(root, "plugin"), gatewayConfigured: false, browserUseCommand: command });
+      const config = profile.config as {
+        mcp: { servers: Record<string, { type: string; command: string[]; environment: Record<string, string>; codemode: boolean }> };
+        permissions: Array<{ action: string; resource: string; effect: string }>;
+        agents: Record<string, { system: string; permissions: Array<{ action: string; resource: string; effect: string }> }>;
+      };
+      expect(config.mcp.servers["browser-use"]).toEqual({
+        type: "local",
+        command: [command, "--cli-mcp"],
+        environment: { ANONYMIZED_TELEMETRY: "false" },
+        codemode: false,
+      });
+      expect(config.permissions).toContainEqual({ action: "browser_use_*", resource: "*", effect: "allow" });
+      expect(config.agents["ryze-agent"].permissions).toContainEqual({ action: "browser_use_*", resource: "*", effect: "allow" });
+      expect(config.agents["ryze-agent"].system).toContain("complete native tool set");
+      expect(config.agents["ryze-agent"].system).not.toContain("unrestricted shell, browser");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });

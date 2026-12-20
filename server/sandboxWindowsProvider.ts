@@ -69,6 +69,15 @@ export function createWindowsSandboxProvider(): VerifiedSandboxProvider | null {
   if (!launcherAvailable()) return null;
   return {
     id: "windows-appcontainer-job",
+    // AppContainer remains valid for helper-boundary operations, but Node.js
+    // startup is not verified and therefore it cannot run governed JavaScript.
+    capabilities: {
+      supportsJavaScriptRuntime: false,
+      supportsNetworkDeniedProbe: false,
+      supportsReadOnlySource: true,
+      supportsDedicatedWritableOutput: true,
+      supportsCancellation: true,
+    },
     mechanism: MECHANISM,
     launcherDigest: windowsSandboxLauncherDigest,
     run: request => runInWindowsSandbox(request),

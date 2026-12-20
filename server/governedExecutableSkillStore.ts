@@ -45,6 +45,9 @@ export type ExecutableSkillRevision = {
   sandboxProvider: string | null;
   sandboxLauncherDigest: string | null;
   sandboxProbeDigest: string | null;
+  /** Set only for run-bundle worker providers (Hyper-V VM worker): identity and test bundle digests. */
+  sandboxWorkerIdentityDigest: string | null;
+  sandboxBundleDigest: string | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -105,6 +108,8 @@ export function ensureExecutableSkillsSchema(sqlite: Database.Database) {
     sandboxProvider TEXT,
     sandboxLauncherDigest TEXT,
     sandboxProbeDigest TEXT,
+    sandboxWorkerIdentityDigest TEXT,
+    sandboxBundleDigest TEXT,
     createdAt INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
     updatedAt INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
     FOREIGN KEY (ownerId, skillId) REFERENCES ryze_executable_skills(ownerId, skillId)
@@ -129,7 +134,7 @@ export function ensureExecutableSkillsSchema(sqlite: Database.Database) {
     ],
     ryze_executable_skill_revisions: [
       ["permissionsEscalation", "INTEGER NOT NULL DEFAULT 0"], ["permissionScopeApprovalId", "TEXT"], ["permissionScopeApprovedAt", "TEXT"],
-      ["evidenceFileDigest", "TEXT"], ["testEvidenceDigest", "TEXT"], ["sandboxProvider", "TEXT"], ["sandboxLauncherDigest", "TEXT"], ["sandboxProbeDigest", "TEXT"],
+      ["evidenceFileDigest", "TEXT"], ["testEvidenceDigest", "TEXT"], ["sandboxProvider", "TEXT"], ["sandboxLauncherDigest", "TEXT"], ["sandboxProbeDigest", "TEXT"], ["sandboxWorkerIdentityDigest", "TEXT"], ["sandboxBundleDigest", "TEXT"],
       ["previousActiveRevisionId", "TEXT"], ["approvalId", "TEXT"], ["approvalAt", "TEXT"],
     ],
   };
@@ -170,6 +175,8 @@ function parseRevision(row: Record<string, unknown>, ownerId: number): Executabl
     permissionsEscalation: Boolean(row.permissionsEscalation), previousActiveRevisionId: row.previousActiveRevisionId ? String(row.previousActiveRevisionId) : null,
     sandboxProvider: row.sandboxProvider ? String(row.sandboxProvider) : null, sandboxLauncherDigest: row.sandboxLauncherDigest ? String(row.sandboxLauncherDigest) : null,
     sandboxProbeDigest: row.sandboxProbeDigest ? String(row.sandboxProbeDigest) : null,
+    sandboxWorkerIdentityDigest: row.sandboxWorkerIdentityDigest ? String(row.sandboxWorkerIdentityDigest) : null,
+    sandboxBundleDigest: row.sandboxBundleDigest ? String(row.sandboxBundleDigest) : null,
     createdAt: Number(row.createdAt), updatedAt: Number(row.updatedAt),
   };
   if (manifestDigest(manifest) !== record.manifestDigest || digest(record.fileListing) !== record.contentDigest || record.findingsDigest !== skillFindingsDigest(record.contentDigest, record.manifestDigest, record.findings as unknown as import("./governedExecutableSkillInspection").ExecutableSkillFinding[], record.provenance)) throw new Error("Executable skill stored digest does not match its immutable metadata/provenance.");

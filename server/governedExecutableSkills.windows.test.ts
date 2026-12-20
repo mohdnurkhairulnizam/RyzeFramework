@@ -16,9 +16,12 @@ describe.skipIf(!provider)("Windows AppContainer executable skill lifecycle (hos
     const boundary = await inspectSandboxBoundary();
     expect(boundary.status).toBe("enforced"); expect(boundary.provider).toBe("windows-appcontainer-job");
     expect(boundary.childProcessCoverage).toBe("verified"); expect(boundary.filesystemIsolation).toBe("verified");
+    const runtime = await provider!.run({ command: process.execPath, args: ["-e", "process.stdout.write('ryze-node-runtime-ok')"], cwd: root, env: { HOME: root, TMPDIR: root, TZ: "UTC", NODE_NO_WARNINGS: "1" }, readOnlyPaths: [root, path.dirname(process.execPath)], writablePaths: [root], timeoutMs: 5_000, maxOutputBytes: 4_096 });
+    expect(runtime.status, `${runtime.status}/${runtime.exitCode}; stderr=${runtime.stderr.slice(0, 200)}`).toBe("succeeded");
+    expect(runtime.exitCode).toBe(0);
     const options = { sqlite, dataRoot: root };
     const staged = await stageExecutableSkill({ ownerId: 1, sourcePath: source, authorizeTestExecution: true, options });
-    expect(staged.status).toBe("tested"); expect(staged.revisionStatus).toBe("TESTED"); expect(staged.approvalRequirement).not.toBeNull();
+    expect(staged.status, staged.reason).toBe("tested"); expect(staged.revisionStatus).toBe("TESTED"); expect(staged.approvalRequirement).not.toBeNull();
     await expect(activateExecutableSkill(1, staged.revisionId!, "windows-approval", () => false, options)).rejects.toThrow(/approval callback/);
     const active = await activateExecutableSkill(1, staged.revisionId!, "windows-approval", () => true, options);
     expect(active.status).toBe("ACTIVE");

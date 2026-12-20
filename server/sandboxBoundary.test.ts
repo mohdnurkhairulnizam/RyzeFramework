@@ -48,6 +48,12 @@ describe("sandbox probe evaluation", () => {
     expect(evaluateSandboxProbe({ ...allDenied, descendantWrite: "allowed" }).every(check => check.passed)).toBe(false);
   });
 
+  it("fails closed when external or descendant DNS/network access is reachable", () => {
+    expect(evaluateSandboxProbe({ ...allDenied, externalTcp: "allowed" }).every(check => check.passed)).toBe(false);
+    expect(evaluateSandboxProbe({ ...allDenied, descendantDns: "allowed" }).every(check => check.passed)).toBe(false);
+    expect(evaluateSandboxProbe({ ...allDenied, descendantExternalTcp: "allowed" }).every(check => check.passed)).toBe(false);
+  });
+
   it("fails closed when the probe produced no observations", () => {
     expect(evaluateSandboxProbe(undefined).every(check => check.passed)).toBe(false);
     expect(evaluateSandboxProbe(undefined).every(check => check.observed === "unknown")).toBe(true);

@@ -105,9 +105,17 @@ type GeneratedOpenCodeConfig = {
   agents?: Record<string, { permissions?: Array<{ action?: string; resource?: string; effect?: string }> }>;
   permissions?: Array<{ action?: string; resource?: string; effect?: string }>;
   plugins?: string[];
+  mcp?: { servers?: Record<string, { type?: string; command?: string[]; disabled?: boolean }> };
   model?: string;
   providers?: Record<string, unknown>;
 };
+
+const BROWSER_USE_MCP_TOOLS = [
+  "browser_use_browser_exec",
+  "browser_use_browser_screenshot",
+  "browser_use_browser_login",
+  "browser_use_browser_feedback",
+];
 
 function openCodeWorkspaceDir(rootDir: string) {
   return path.resolve(ENV.localDataDir, "opencode-workspace");
@@ -147,12 +155,20 @@ export function inspectOpenCodeProfile(rootDir = process.cwd()): Pick<RuntimeIde
     .filter(entry => entry && entry.effect === "allow" && typeof entry.action === "string" && /^ryze_[a-z0-9_]{1,72}$/.test(entry.action))
     .map(entry => entry.action as string)
     .sort();
+  const browserUseServer = config.mcp?.servers?.["browser-use"];
+  const browserUseConfigured = browserUseServer?.type === "local"
+    && browserUseServer.disabled !== true
+    && Array.isArray(browserUseServer.command)
+    && browserUseServer.command[0]?.toLowerCase().includes("browser-use")
+    && permissions.some(entry => entry?.action === "browser_use_*" && entry.effect === "allow");
+  if (browserUseConfigured) allowed.push(...BROWSER_USE_MCP_TOOLS);
+  allowed.sort();
   const pluginPresent = Array.isArray(config.plugins) && config.plugins.length === 1 && typeof config.plugins[0] === "string"
     && fs.existsSync(path.join(config.plugins[0], "index.mjs"));
   const model = typeof config.model === "string" && /^[a-z0-9_-]+\/[A-Za-z0-9_.-]+$/i.test(config.model) ? config.model : null;
   const providerNames = config.providers && typeof config.providers === "object" ? Object.keys(config.providers).sort() : [];
   const nativeMutationAllowed = permissions.some(entry => entry?.effect === "allow" && (entry.action === "*" || /^(bash|edit|write|patch|shell)/i.test(entry.action ?? "")));
-  const digestInput = { allowed, pluginPresent, model, providerNames, agent: Boolean(config.agents?.["ryze-agent"]), denyAll: permissions.some(entry => entry?.effect === "deny" && entry.action === "*" && entry.resource === "*") };
+  const digestInput = { allowed, pluginPresent, model, providerNames, browserUseConfigured, agent: Boolean(config.agents?.["ryze-agent"]), denyAll: permissions.some(entry => entry?.effect === "deny" && entry.action === "*" && entry.resource === "*") };
   return {
     openCodeConfigState: pluginPresent ? "generated" : "missing",
     openCodeProfileDigest: digest(digestInput),

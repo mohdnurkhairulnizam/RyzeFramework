@@ -23,6 +23,12 @@ describe("FreeLLMAPI endpoint validation", () => {
     expect((await loadEnv()).freeLlmApiBaseUrl).toBe("http://127.0.0.1:3001/v1");
   });
 
+  it("adds the OpenAI-compatible /v1 path when a loopback root is supplied", async () => {
+    vi.stubEnv("RYZE_LOCAL_MODE", "true");
+    vi.stubEnv("RYZE_FREELLMAPI_BASE_URL", "http://127.0.0.1:31415");
+    expect((await loadEnv()).freeLlmApiBaseUrl).toBe("http://127.0.0.1:31415/v1");
+  });
+
   it.each([
     "http://gateway.example/v1",
     "https://user:pass@gateway.example/v1",

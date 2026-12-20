@@ -95,6 +95,17 @@ def validate_target(chat_id: str, sender_id: str, is_group: bool = False) -> tup
     return chat_id, sender_id
 
 
+def validate_sender_username(value: object | None) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("Telegram sender username is invalid.")
+    username = value.strip().removeprefix("@").lower()
+    if not re.fullmatch(r"[a-z0-9_]{5,32}", username):
+        raise ValueError("Telegram sender username is invalid.")
+    return username
+
+
 def message_id_for_now() -> str:
     # Ryze's worker API requires a numeric message ID and deduplicates retries
     # by worker ID/chat/message tuple. Reuse this value for every retry.
@@ -163,6 +174,7 @@ class TimerStore:
             worker_id TEXT NOT NULL,
             chat_id TEXT NOT NULL,
             sender_id TEXT NOT NULL,
+            sender_username TEXT NOT NULL DEFAULT '',
             subadmin_id INTEGER,
             subadmin_version INTEGER,
             is_group INTEGER NOT NULL DEFAULT 0,
@@ -178,6 +190,8 @@ class TimerStore:
         )
         """)
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(timers)")}
+        if "sender_username" not in columns:
+            self.db.execute("ALTER TABLE timers ADD COLUMN sender_username TEXT NOT NULL DEFAULT ''")
         if "subadmin_id" not in columns:
             self.db.execute("ALTER TABLE timers ADD COLUMN subadmin_id INTEGER")
         if "subadmin_version" not in columns:
@@ -203,8 +217,9 @@ class TimerStore:
                  due_at: float, now: float | None = None, subadmin_id: int | None = None,
                  subadmin_version: int | None = None, is_group: bool = False,
                  timer_id: str | None = None, task_id: str | None = None,
-                 idempotency_key: str | None = None) -> str:
+                 idempotency_key: str | None = None, sender_username: str | None = None) -> str:
         chat_id, sender_id = validate_target(chat_id, sender_id, is_group)
+        sender_username = validate_sender_username(sender_username)
         if (subadmin_id is None) != (subadmin_version is None) or (subadmin_id is not None and (subadmin_id <= 0 or subadmin_version is None or subadmin_version <= 0)):
             raise ValueError("Sub-admin timer identity must include a positive membership ID and version.")
         prompt = prompt.strip()
@@ -222,14 +237,17 @@ class TimerStore:
             raise ValueError("Timer must be in the future and no more than 30 days away.")
         existing = self.db.execute("SELECT * FROM timers WHERE timer_id=? OR (worker_id=? AND idempotency_key=?)", (timer_id, worker_id, idempotency_key)).fetchone()
         if existing:
-            same = (existing["task_id"] == task_id and existing["worker_id"] == worker_id and existing["chat_id"] == chat_id and existing["sender_id"] == sender_id and existing["prompt"] == prompt and abs(existing["due_at"] - due_at) < 0.001 and existing["idempotency_key"] == idempotency_key)
+            same = (existing["task_id"] == task_id and existing["worker_id"] == worker_id and existing["chat_id"] == chat_id and existing["sender_id"] == sender_id and existing["prompt"] == prompt and abs(existing["due_at"] - due_at) < 0.001 and existing["idempotency_key"] == idempotency_key and existing["sender_username"] in ("", sender_username or ""))
             if not same:
                 raise ValueError("Conflicting duplicate timer definition.")
+            if not existing["sender_username"] and sender_username:
+                self.db.execute("UPDATE timers SET sender_username=? WHERE timer_id=?", (sender_username, existing["timer_id"]))
+                self.db.commit()
             return existing["timer_id"]
         self.db.execute(
-            "INSERT INTO timers(timer_id,task_id,idempotency_key,worker_id,chat_id,sender_id,subadmin_id,subadmin_version,is_group,message_id,prompt,due_at,expires_at,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (timer_id, task_id, idempotency_key, worker_id, chat_id, sender_id, subadmin_id, subadmin_version, int(is_group), message_id_for_now(), prompt, due_at,
-             due_at + MAX_DELIVERY_LAG_SECONDS, "scheduled", now, now),
+            "INSERT INTO timers(timer_id,task_id,idempotency_key,worker_id,chat_id,sender_id,sender_username,subadmin_id,subadmin_version,is_group,message_id,prompt,due_at,expires_at,state,attempts,last_error,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (timer_id, task_id, idempotency_key, worker_id, chat_id, sender_id, sender_username or "", subadmin_id, subadmin_version, int(is_group), message_id_for_now(), prompt, due_at,
+             due_at + MAX_DELIVERY_LAG_SECONDS, "scheduled", 0, None, now, now),
         )
         self.db.commit()
         return timer_id
@@ -329,6 +347,8 @@ def build_payload(row: sqlite3.Row) -> dict:
         "timerTaskId": row["task_id"],
         "timerIdempotencyKey": row["idempotency_key"],
     }
+    if row["sender_username"]:
+        payload["senderUsername"] = row["sender_username"]
     if row["subadmin_id"] is not None and row["subadmin_version"] is not None:
         payload["timerSubadminId"] = row["subadmin_id"]
         payload["timerSubadminVersion"] = row["subadmin_version"]
@@ -389,6 +409,14 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
             self.end_headers()
             self.wfile.write(encoded)
 
+        def do_GET(self) -> None:
+            if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                return self.send_json(403, {"status": "unavailable"})
+            if self.path != TIMER_API_PREFIX + "health":
+                return self.send_json(404, {"status": "unavailable"})
+            # Deliberately disclose no token, paths, timer content, IDs, or owner data.
+            return self.send_json(200, {"service": "ryze_timer_runner", "status": "healthy"})
+
         def do_POST(self) -> None:
             if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
                 return self.send_json(403, {"error": "local requests only"})
@@ -419,6 +447,12 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
                 if type(is_group) is not bool:
                     return self.send_json(400, {"error": "invalid request"})
                 chat_id, sender_id = validate_target(str(payload.get("chatId", "")), str(payload.get("senderId", "")), is_group)
+                sender_username = None
+                if self.path.endswith("/schedule"):
+                    try:
+                        sender_username = validate_sender_username(payload.get("senderUsername"))
+                    except ValueError:
+                        return self.send_json(400, {"error": "invalid request"})
                 if self.path.endswith("/cancel"):
                     cancel_allowed = {"chatId", "senderId", "timerId", "isGroup", "timerSubadminId", "timerSubadminVersion"}
                     has_subadmin_id = "timerSubadminId" in payload
@@ -429,7 +463,7 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
                 store = TimerStore(database)
                 try:
                     if self.path.endswith("/schedule"):
-                        allowed = {"workerId", "chatId", "senderId", "after", "at", "prompt", "isGroup", "timerId", "taskId", "idempotencyKey", "timerSubadminId", "timerSubadminVersion"}
+                        allowed = {"workerId", "chatId", "senderId", "senderUsername", "after", "at", "prompt", "isGroup", "timerId", "taskId", "idempotencyKey", "timerSubadminId", "timerSubadminVersion"}
                         if set(payload) - allowed or (bool(payload.get("after")) == bool(payload.get("at"))) or not {"timerId", "taskId", "idempotencyKey"}.issubset(payload):
                             return self.send_json(400, {"error": "invalid request"})
                         has_subadmin_id = "timerSubadminId" in payload
@@ -449,7 +483,7 @@ def create_timer_api_server(database: Path, token: str, host: str = TIMER_API_HO
                                                   prompt=str(payload.get("prompt", "")), due_at=due_at, now=now,
                                                   subadmin_id=subadmin_id, subadmin_version=subadmin_version, is_group=is_group,
                                                   timer_id=str(payload["timerId"]), task_id=str(payload["taskId"]),
-                                                  idempotency_key=str(payload["idempotencyKey"]))
+                                                  idempotency_key=str(payload["idempotencyKey"]), sender_username=sender_username)
                         return self.send_json(202, {"accepted": True, "timerId": timer_id,
                                                     "dueLocal": dt.datetime.fromtimestamp(due_at).astimezone().isoformat(timespec="seconds")})
                     if self.path.endswith("/list"):

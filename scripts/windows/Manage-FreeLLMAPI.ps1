@@ -7,6 +7,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+$machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+$env:Path = (($userPath, $machinePath | Where-Object { $_ }) -join ';')
 $SourceRoot = $InstallDirectory
 $ManifestPath = Join-Path $SourceRoot 'vendor\freellmapi\runtime-manifest.json'
 $ArchiveRoot = Join-Path $SourceRoot 'vendor\freellmapi'

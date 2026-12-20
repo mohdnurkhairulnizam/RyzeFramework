@@ -4,7 +4,7 @@ vi.mock("./db", async () => {
   const Database = (await import("better-sqlite3")).default;
   const { drizzle } = await import("drizzle-orm/better-sqlite3");
   const sqlite = new Database(":memory:");
-  sqlite.exec(`CREATE TABLE ryze_approval_requests (id text primary key, userId integer not null, sessionId text not null, toolName text not null, risk text not null, inputDigest text not null, argumentKeys text not null, status text not null default 'pending', requestedAt integer not null default 0, resolvedAt integer, resolutionRef text)`);
+  sqlite.exec(`CREATE TABLE ryze_approval_requests (id text primary key, userId integer not null, sessionId text not null, plannerContractId text, plannerTaskId text, plannerContractDigest text, toolName text not null, risk text not null, inputDigest text not null, argumentKeys text not null, status text not null default 'pending', requestedAt integer not null default 0, resolvedAt integer, resolutionRef text, expiresAt integer)`);
   sqlite.exec(`CREATE TABLE ryze_account_prepared_actions (
     actionId TEXT PRIMARY KEY NOT NULL, ownerId INTEGER NOT NULL, provider TEXT NOT NULL,
     accountId TEXT NOT NULL, operation TEXT NOT NULL, parametersJson TEXT NOT NULL, digest TEXT NOT NULL,
@@ -27,11 +27,11 @@ async function seedAction(status = "PREPARED", readOnly = 0, requiresApproval = 
   sqlite.prepare("INSERT INTO ryze_account_prepared_actions (actionId,ownerId,provider,accountId,operation,parametersJson,digest,status,readOnly,requiresApproval,requiredScopes,expiresAt,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(ACTION_ID, 7, "github", "owner/repo", "issue.create", "{}", "d".repeat(64), status, readOnly, requiresApproval, "", expiresAt, Date.now(), Date.now());
 }
 
-async function setApproval(approvalId: string, status: string, digest: string, toolName = ACCOUNT_ACTION_APPROVAL_TOOL) {
+async function setApproval(approvalId: string, status: string, digest: string, toolName = ACCOUNT_ACTION_APPROVAL_TOOL, expiresAt = new Date(Date.now() + 60_000)) {
   const db = await getDb();
   const { ryzeApprovalRequests } = await import("../drizzle/schema");
   await db.delete(ryzeApprovalRequests);
-  await db.insert(ryzeApprovalRequests).values({ id: approvalId, userId: 7, sessionId: `account_action:${ACTION_ID}`.slice(0, 100), toolName, risk: "L2_CONTROLLED_EXECUTION", inputDigest: digest, argumentKeys: "[]", status });
+  await db.insert(ryzeApprovalRequests).values({ id: approvalId, userId: 7, sessionId: `account_action:${ACTION_ID}`.slice(0, 100), toolName, risk: "L2_CONTROLLED_EXECUTION", inputDigest: digest, argumentKeys: "[]", status, expiresAt });
 }
 
 describe("account action owner approval binding (WS5)", () => {
@@ -42,7 +42,8 @@ describe("account action owner approval binding (WS5)", () => {
     expect(request.approvalId).toMatch(/^approval_/);
     const db = await getDb();
     const [row] = await db.select().from((await import("../drizzle/schema")).ryzeApprovalRequests);
-    expect(row).toMatchObject({ id: request.approvalId, status: "pending", toolName: ACCOUNT_ACTION_APPROVAL_TOOL });
+    expect(row).toMatchObject({ id: request.approvalId, status: "pending", toolName: ACCOUNT_ACTION_APPROVAL_TOOL, expiresAt: request.expiresAt });
+    expect(request.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 15 * 60 * 1000);
     await expect(requestAccountActionApproval(8, ACTION_ID)).rejects.toThrow(/not found/);
     await seedAction("EXECUTED");
     await expect(requestAccountActionApproval(7, ACTION_ID)).rejects.toThrow(/PREPARED/);
@@ -75,6 +76,22 @@ describe("account action owner approval binding (WS5)", () => {
     expect(await resolveAccountActionApproval(8, approvalId, "approved", "x")).toBe(false);
     expect(await resolveAccountActionApproval(7, approvalId, "denied", "telegram-owner:7")).toBe(true);
     expect(await resolveAccountActionApproval(7, approvalId, "approved", "telegram-owner:7")).toBe(false);
+  });
+
+  it("marks expired approvals and refuses both owner resolution and execution consumption", async () => {
+    const approvalId = "approval_expired00000001";
+    const digest = accountActionBindingDigest(ACTION_ID, approvalId);
+    await setApproval(approvalId, "pending", digest, ACCOUNT_ACTION_APPROVAL_TOOL, new Date(Date.now() - 1));
+    expect(await resolveAccountActionApproval(7, approvalId, "approved", "telegram-owner:7")).toBe(false);
+    const db = await getDb();
+    const { ryzeApprovalRequests } = await import("../drizzle/schema");
+    let [row] = await db.select().from(ryzeApprovalRequests);
+    expect(row?.status).toBe("expired");
+
+    await setApproval(approvalId, "approved", digest, ACCOUNT_ACTION_APPROVAL_TOOL, new Date(Date.now() - 1));
+    expect(await verifyAccountActionApproval({ ownerId: 7, actionId: ACTION_ID, digest: "d".repeat(64), approvalId })).toBe(false);
+    [row] = await db.select().from(ryzeApprovalRequests);
+    expect(row?.status).toBe("expired");
   });
 
   it("parses request/approve/deny commands and refuses credential-like text", () => {

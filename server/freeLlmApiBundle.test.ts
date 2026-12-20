@@ -173,22 +173,71 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(startScript).not.toContain("Test-Path -LiteralPath $sidecarManager -PathType Leaf -and Test-Path -LiteralPath $sidecarManifest");
   });
 
-  it("bootstraps supported Node.js through user-scoped winget when needed", () => {
+  it("falls back to a checksum-verified official Node.js ZIP when winget cannot provide one", () => {
     const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
     expect(installer).toContain("Get-Command winget.exe -ErrorAction SilentlyContinue");
     expect(installer).toContain("--id OpenJS.NodeJS.LTS --exact --source winget --scope user");
     expect(installer).toContain("--accept-package-agreements --accept-source-agreements --disable-interactivity");
     expect(installer).toContain("Refresh-ProcessPath");
     expect(installer).toContain("Get-SupportedNode");
-    expect(installer).toContain("winget could not install Node.js LTS");
-    expect(installer).not.toContain("Invoke-WebRequest");
+    expect(installer).toContain("($major -eq 22 -or $major -eq 24)");
+    expect(installer).toContain("https://nodejs.org/dist/index.json");
+    expect(installer).toContain("SHASUMS256.txt");
+    expect(installer).toContain("Get-FileHash -LiteralPath $zipPath -Algorithm SHA256");
+    expect(installer).toContain("Add-UserPathEntry $nodeDirectory");
+  });
+
+  it("repairs protected-empty data ACLs without recursively granting directory-only ACEs to files", () => {
+    const permissions = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Set-RyzeLocalDataPermissions.ps1"), "utf8");
+    const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
+    const updater = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8");
+    expect(permissions).toContain("${identity}:(OI)(CI)F");
+    expect(permissions).toContain("$DataRoot, '/inheritance:r', '/grant:r'");
+    expect(permissions).toContain("@($item.FullName, '/reset', '/C', '/Q')");
+    expect(permissions).toContain("if ($item.PSIsContainer) { $resetArgs += @('/T', '/L') }");
+    expect(permissions).toContain("& $nodeFile.FullName --version");
+    expect(installer).toContain("Set-RyzeLocalDataPermissions.ps1') -DataRoot $localData -Force");
+    expect(installer.indexOf("Set-RyzeLocalDataPermissions.ps1")).toBeGreaterThan(installer.indexOf("create-local-config.mjs"));
+    expect(updater).toContain("Join-Path $SourceDirectory 'scripts\\windows\\Set-RyzeLocalDataPermissions.ps1'");
+    expect(updater).toContain("& $permissionsScript -DataRoot $DataRoot");
+    expect(updater.indexOf("Set-RyzeLocalDataPermissions.ps1")).toBeLessThan(updater.indexOf("& node"));
+    expect(installer).not.toContain("/grant:r \"${identity}:(OI)(CI)F\" /T");
+  });
+
+  it("bootstraps the packageManager-pinned pnpm with npm and uses that exact executable", () => {
+    const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
+    expect(installer).toContain("$packageManifest.packageManager");
+    expect(installer).toContain('install --global "pnpm@$pnpmVersion"');
+    expect(installer).toContain("$script:PnpmExecutable = $pnpmPath");
+    expect(installer).toContain("& $script:PnpmExecutable @PnpmArgs");
+    expect(installer).not.toContain("npx.cmd --yes pnpm@10.18.0 @PnpmArgs");
   });
 
   it("resolves the pinned Windows pnpm executable directly", () => {
     const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
     expect(installer).toContain("Get-Command pnpm.cmd -ErrorAction SilentlyContinue");
-    expect(installer).toContain("& $pnpm.Source @PnpmArgs");
+    expect(installer).toContain("& $script:PnpmExecutable @PnpmArgs");
     expect(installer).not.toContain("npx.cmd --yes pnpm@10.18.0 @PnpmArgs");
+  });
+
+  it("prepares the Python runtime before allowing local configuration to be created", () => {
+    const installer = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
+    const pythonSetup = installer.indexOf("Install-MemPalaceRuntime.ps1");
+    const localConfig = installer.indexOf("create-local-config.mjs");
+    expect(pythonSetup).toBeGreaterThanOrEqual(0);
+    expect(localConfig).toBeGreaterThan(pythonSetup);
+    expect(installer).toContain("No local .env has been created");
+    const pythonInstaller = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Install-MemPalaceRuntime.ps1"), "utf8");
+    expect(pythonInstaller).toContain("Refresh-ProcessPath");
+  });
+
+  it("refreshes the current user's PATH before starting, updating, or managing sidecars", () => {
+    for (const scriptName of ["Start-Ryze.ps1", "Update-Ryze.ps1", "Manage-FreeLLMAPI.ps1"]) {
+      const script = readFileSync(path.join(repositoryRoot, "scripts", "windows", scriptName), "utf8");
+      expect(script).toContain("[Environment]::GetEnvironmentVariable('Path', 'User')");
+      expect(script).toContain("[Environment]::GetEnvironmentVariable('Path', 'Machine')");
+      expect(script).toContain("$env:Path = (($userPath, $machinePath | Where-Object { $_ }) -join ';')");
+    }
   });
 
   it("rejects unparenthesized Test-Path conjunctions across every Windows PowerShell script", () => {

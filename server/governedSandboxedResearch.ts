@@ -94,6 +94,10 @@ export async function runSandboxedResearchOperation(request: ResearchOp, options
       env.RYZE_RESEARCH_MAX_BYTES = String(request.op === "read_file" ? request.maxBytes ?? 32768 : 32768);
       env.RYZE_RESEARCH_MAX_RESULTS = String(request.op === "grep" ? request.maxResults ?? 40 : 40);
       readOnlyPaths = [root, helperRoot];
+    } else {
+      const requestFile = path.join(tmp, "request.json");
+      fs.writeFileSync(requestFile, JSON.stringify(request), { mode: 0o600 });
+      args = [helperCopy, requestFile];
     }
     const result = await provider.run({
       command,

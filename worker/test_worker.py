@@ -58,6 +58,9 @@ class WorkerSafetyTests(unittest.TestCase):
         self.assertNotIn('ignored-unapproved-group', source)
         self.assertIn('ignored-not-addressed', source)
         self.assertIn('group-file-private-only', source)
+        worker_source = SOURCE.read_text(encoding="utf-8")
+        self.assertNotIn("if not is_addressed:\n                        return", worker_source)
+        self.assertIn("Forward every group text event", worker_source)
 
     def test_send_file_completion_ack_matches_sender_filename_size_mime_and_hash(self):
         source = SOURCE.read_text(encoding="utf-8")

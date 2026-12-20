@@ -18,7 +18,7 @@ TELEGRAM_SESSION_PATH=./data/ryze-user
 
 For a fresh local Ryze install, the installer creates a separate random `RYZE_WORKER_TOKEN` in the protected application `.env`. The Ryze Settings dashboard provisions the protected worker environment and prompts for Telegram API ID, API hash, phone, and interactive login. The token is not the owner password and must not be pasted into chat. The standalone PowerShell helper remains a recovery path for diagnosed legacy installations, not the fresh-install flow.
 
-The connected account supports authorized private chats and addressed group messages. The configured admin or sub-admin may address Ryze by mentioning it or replying to one of its messages in a group where the account is a member; no per-group approval list is required. In private chat, the permanent admin sender is allowed; a sender that supplies the exact recovery code is allowed for one hour; every other sender is ignored. Files from unauthorized senders are not stored by the server.
+The connected account supports authorized private chats and group listening windows. The configured admin or sub-admin may address Ryze by mentioning it or replying to one of its messages in a group where the account is a member; that mention starts a durable group-specific listening activation prompt. During a selected listening window, ordinary unmentioned group messages are forwarded to the server and may receive replies; inactive groups remain ignored by the server. In private chat, the permanent admin sender is allowed; a sender that supplies the exact recovery code is allowed for one hour; every other sender is ignored. Files from unauthorized senders are not stored by the server.
 
 ## Install and authorize
 

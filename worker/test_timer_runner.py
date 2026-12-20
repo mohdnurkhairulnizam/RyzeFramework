@@ -100,6 +100,7 @@ class TimerRunnerTests(unittest.TestCase):
             self.assertEqual([row["timer_id"] for row in private_rows], ["0123456789abcdef"])
             self.assertEqual(group_rows, [])
             self.assertEqual(migrated.db.execute("SELECT is_group FROM timers WHERE timer_id=?", ("0123456789abcdef",)).fetchone()[0], 0)
+            self.assertEqual(migrated.db.execute("SELECT sender_username FROM timers WHERE timer_id=?", ("0123456789abcdef",)).fetchone()[0], "")
         finally:
             migrated.close()
 
@@ -117,6 +118,18 @@ class TimerRunnerTests(unittest.TestCase):
         self.assertFalse(build_payload(group_row)["isPrivate"])
         with self.assertRaises(ValueError):
             self.schedule(prompt="x" * 5001)
+
+    def test_sender_username_is_normalized_persisted_and_forwarded(self):
+        timer_id = self.store.schedule(worker_id="primary", chat_id="123456", sender_id="123456",
+                                       prompt="Check the report", due_at=1010, now=1000,
+                                       sender_username="@OWNER")
+        row = self.store.db.execute("SELECT * FROM timers WHERE timer_id=?", (timer_id,)).fetchone()
+        self.assertEqual(row["sender_username"], "owner")
+        self.assertEqual(build_payload(row)["senderUsername"], "owner")
+        with self.assertRaisesRegex(ValueError, "username is invalid"):
+            self.store.schedule(worker_id="primary", chat_id="123456", sender_id="123456",
+                                prompt="Check the report", due_at=1010, now=1000,
+                                sender_username="not a telegram username")
 
     def test_timer_is_durable_and_retry_reuses_deduplication_message_id(self):
         timer_id = self.schedule()
@@ -165,6 +178,10 @@ class TimerRunnerTests(unittest.TestCase):
         thread.start()
         base = f"http://127.0.0.1:{api.server_address[1]}/api/timers/v1"
         try:
+            with urllib.request.urlopen(base + "/health", timeout=2) as response:
+                health = json.loads(response.read())
+            self.assertEqual(health, {"service": "ryze_timer_runner", "status": "healthy"})
+
             def post(path, payload, with_auth=True):
                 headers = {"Content-Type": "application/json"}
                 if with_auth:
@@ -175,9 +192,12 @@ class TimerRunnerTests(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as unauthorized:
                 post("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "after": "10s", "prompt": "secret prompt"}, False)
             self.assertEqual(unauthorized.exception.code, 401)
-            with post("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "after": "10s", "prompt": "secret prompt", "timerId": "timer_test_approval", "taskId": "task_test_approval", "idempotencyKey": "timer:test:approval", "timerSubadminId": 7, "timerSubadminVersion": 4}) as response:
+            with post("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "senderUsername": "OWNER", "after": "10s", "prompt": "secret prompt", "timerId": "timer_test_approval", "taskId": "task_test_approval", "idempotencyKey": "timer:test:approval", "timerSubadminId": 7, "timerSubadminVersion": 4}) as response:
                 scheduled = json.loads(response.read())
             timer_id = scheduled["timerId"]
+            scheduled_row = self.store.db.execute("SELECT * FROM timers WHERE timer_id=?", (timer_id,)).fetchone()
+            self.assertEqual(scheduled_row["sender_username"], "owner")
+            self.assertEqual(build_payload(scheduled_row)["senderUsername"], "owner")
             with post("list", {"chatId": "123456", "senderId": "123456"}) as response:
                 listed = json.loads(response.read())
             self.assertEqual(listed["timers"], [])
@@ -256,6 +276,7 @@ class TimerRunnerTests(unittest.TestCase):
             for path, payload in [
                 ("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "isGroup": True, "after": "10s", "prompt": "No group ID", "timerId": "t1", "taskId": "k1", "idempotencyKey": "i1"}),
                 ("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "isGroup": "yes", "after": "10s", "prompt": "x", "timerId": "t2", "taskId": "k2", "idempotencyKey": "i2"}),
+                ("schedule", {"workerId": "primary", "chatId": "123456", "senderId": "123456", "senderUsername": "not a username", "after": "10s", "prompt": "x", "timerId": "timer_invalid_user", "taskId": "task_invalid_user", "idempotencyKey": "timer:invalid:user"}),
                 ("list", {"chatId": "not-a-chat", "senderId": "123456"}),
                 ("cancel", {"chatId": "123456", "senderId": "123456"}),
             ]:

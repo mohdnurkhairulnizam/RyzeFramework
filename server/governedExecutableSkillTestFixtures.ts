@@ -59,7 +59,7 @@ export function seedRevision(input: {
     evidenceDigest: null, evidenceFileDigest: null, testEvidenceDigest: null, riskVerdict: "allowed", findings: inspection.findings,
     provenance: inspection.provenance, fileListing: inspection.fileListing, sourceLabel: inspection.sourceLabel, stagedDir,
     approvalId: null, approvalAt: null, permissionScopeApprovalId: null, permissionScopeApprovedAt: null,
-    permissionsEscalation: false, previousActiveRevisionId: null, sandboxProvider: null, sandboxLauncherDigest: null, sandboxProbeDigest: null,
+    permissionsEscalation: false, previousActiveRevisionId: null, sandboxProvider: null, sandboxLauncherDigest: null, sandboxProbeDigest: null, sandboxWorkerIdentityDigest: null, sandboxBundleDigest: null,
     createdAt: Date.now(), updatedAt: Date.now() };
 }
 export function cleanupSkill(dir: string) {

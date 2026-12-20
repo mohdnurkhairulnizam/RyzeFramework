@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasOpenCodeCredential, isActiveOwnerToolSession, isLoopbackAddress } from "./openCodeToolBridge";
+import { hasOpenCodeCredential, isActiveOwnerToolSession, isActivePlannerContractBinding, isLoopbackAddress } from "./openCodeToolBridge";
 
 const credentials = { username: "opencode", password: "test-password" };
 const request = (authorization?: string) => ({ headers: authorization ? { authorization } : {} });
@@ -10,6 +10,14 @@ describe("live OpenCode tool bridge boundaries", () => {
     expect(isActiveOwnerToolSession(null)).toBe(false);
     expect(isActiveOwnerToolSession({ status: "archived", telegramSubadminId: null })).toBe(false);
     expect(isActiveOwnerToolSession({ status: "active", telegramSubadminId: 42 })).toBe(false);
+  });
+
+  it("allows ordinary sessions but fail-closes planner sessions outside dispatched state", () => {
+    expect(isActivePlannerContractBinding(null)).toBe(true);
+    expect(isActivePlannerContractBinding({ status: "DISPATCHED" })).toBe(true);
+    expect(isActivePlannerContractBinding({ status: "PREPARED" })).toBe(false);
+    expect(isActivePlannerContractBinding({ status: "INCOMPLETE" })).toBe(false);
+    expect(isActivePlannerContractBinding({ status: "INTERRUPTED" })).toBe(false);
   });
 
   it("accepts only the configured Basic credential", () => {

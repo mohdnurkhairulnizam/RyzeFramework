@@ -87,6 +87,56 @@ class SessionLock:
         self.release()
 
 
+class WorkerSingleton:
+    """Prevent two Ryze Telegram workers from polling the same account on Windows."""
+
+    MUTEX_NAME = r"Local\RyzeFramework-TelegramWorker-v1"
+
+    def __init__(self) -> None:
+        self._handle: int | None = None
+        self._kernel32: Any = None
+        self._fallback: SessionLock | None = None
+
+    def acquire(self) -> None:
+        if os.name == "nt":
+            import ctypes
+
+            self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            self._kernel32.CreateMutexW.restype = ctypes.c_void_p
+            self._kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+            self._kernel32.GetLastError.restype = ctypes.c_ulong
+            self._kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            self._kernel32.ReleaseMutex.argtypes = [ctypes.c_void_p]
+            handle = self._kernel32.CreateMutexW(None, True, self.MUTEX_NAME)
+            if not handle:
+                raise RuntimeError("Ryze Telegram worker singleton could not be created")
+            if self._kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+                self._kernel32.CloseHandle(handle)
+                raise RuntimeError("Another Ryze Telegram worker is already running")
+            self._handle = int(handle)
+            return
+
+        lock_path = Path(os.environ.get("RYZE_WORKER_LOCK_PATH", str(Path.home() / ".ryze-telegram-worker.lock")))
+        self._fallback = SessionLock(lock_path.with_suffix(""))
+        self._fallback.acquire()
+
+    def release(self) -> None:
+        if self._handle is not None and self._kernel32 is not None:
+            self._kernel32.ReleaseMutex(self._handle)
+            self._kernel32.CloseHandle(self._handle)
+            self._handle = None
+        if self._fallback is not None:
+            self._fallback.release()
+            self._fallback = None
+
+    def __enter__(self) -> "WorkerSingleton":
+        self.acquire()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.release()
+
+
 @dataclass(frozen=True)
 class RuntimeConfig:
     base_url: str
@@ -430,8 +480,10 @@ class Worker:
                         except Exception:
                             replied_to_me = False
                     is_addressed = mentioned or replied_to_me
-                    if not is_addressed:
-                        return
+                    # Forward every group text event. The server owns the durable
+                    # listening gate: inactive groups are ignored, pending duration
+                    # replies are accepted, and active listening groups may respond
+                    # without another mention.
                 try:
                     telegram_file = getattr(event.message, "file", None)
                     if telegram_file:
@@ -531,8 +583,9 @@ async def main() -> None:
     elif args.command == "login":
         await authenticate()
     else:
-        worker = Worker(RuntimeApi(RuntimeConfig.from_env()))
-        await worker.run()
+        with WorkerSingleton():
+            worker = Worker(RuntimeApi(RuntimeConfig.from_env()))
+            await worker.run()
 
 
 if __name__ == "__main__":

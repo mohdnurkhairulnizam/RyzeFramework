@@ -1,0 +1,66 @@
+name: Windows Hyper-V container compatibility diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [WS2]
+
+jobs:
+  windows-hyperv-container-compatibility:
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Enable pnpm through Corepack
+        shell: pwsh
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.5 --activate
+      - name: Install dependencies
+        shell: pwsh
+        run: pnpm install --frozen-lockfile
+      - name: Build pinned Node Hyper-V worker image
+        shell: pwsh
+        run: >-
+          docker build --isolation=hyperv
+          --build-arg NODE_VERSION=20.20.2
+          --build-arg NODE_SHA256=dc3700fdd57a63eedb8fd7e3c7baaa32e6a740a1b904167ff4204bc68ed8bf77
+          --tag ryze-node-windows:ltsc2022
+          scripts/sandbox/windows-hyperv-worker
+      - name: Run Hyper-V container compatibility spike
+        id: compatibility
+        shell: pwsh
+        env:
+          RYZE_HYPERV_NODE_IMAGE: ryze-node-windows:ltsc2022
+          RYZE_HYPERV_IMAGE_PREBUILT: "1"
+          RYZE_HYPERV_NETWORK: none
+          RYZE_HYPERV_REPORT: ${{ runner.temp }}\ryze-windows-hyperv-compatibility.json
+        run: pnpm exec tsx scripts/sandbox/windows-hyperv-compat.ts
+      - name: Publish diagnostic summary
+        if: always()
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}\ryze-windows-hyperv-compatibility.json
+        run: |
+          if (Test-Path $env:REPORT) {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## Windows Hyper-V container compatibility"
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```json'
+            Get-Content $env:REPORT | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
+          } else {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'Hyper-V compatibility diagnostic did not produce a report.'
+          }
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-hyperv-container-compatibility
+          path: ${{ runner.temp }}\ryze-windows-hyperv-compatibility.json
+          if-no-files-found: warn

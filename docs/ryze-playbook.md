@@ -141,6 +141,8 @@ Timers require explicit commands, for example:
 /timer cancel TIMER_ID
 ```
 
+The owner can also set a reminder in plain language. For example, `set reminder for me for 5min` schedules a generic reminder that says “This is your reminder.” A request such as `remind me in 10 minutes to check the report` schedules the supplied reminder text. If you do not include reminder text, Ryze uses the generic reminder message.
+
 The owner and Assistant/Operations sub-admins can use timers in private chats or addressed groups. Timer acceptance by Ryze is not proof that Telegram delivered the later message.
 
 ## 6. Backups and restore

@@ -12,7 +12,7 @@ vi.mock("./_core/env", () => ({
   },
 }));
 
-import { createOpenCodeConversation, getIntegrationStatus, OpenCodeError, sendOpenCodePrompt, sendOpenCodePromptDetailed } from "./openCode";
+import { createOpenCodeConversation, getIntegrationStatus, interruptOpenCodeSession, OpenCodeCancellationError, OpenCodeError, sendOpenCodePrompt, sendOpenCodePromptDetailed } from "./openCode";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -155,7 +155,7 @@ describe("OpenCode chat adapter", () => {
           info: { id: "message-assistant", role: "assistant", time: { created: now, completed: now }, finish: "stop" },
           parts: [
             { type: "tool-call", name: "ryze_get_weather", callID: "call-weather-1", input: { city: "Kuala Lumpur", units: "metric" } },
-            { type: "tool", tool: "ryze_get_weather", callID: "call-weather-1", state: { status: "completed", output: { temperature: 31, source: "open-meteo" } } },
+            { type: "tool", tool: "ryze_get_weather", callID: "call-weather-1", state: { status: "completed", output: { temperature: 31, source: "open-meteo", api_key: "owner-private-token" } } },
             { type: "text", text: "The weather is 31°C." },
           ],
         }], cursor: { previous: null, next: null } });
@@ -164,13 +164,36 @@ describe("OpenCode chat adapter", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(sendOpenCodePromptDetailed("ses_1234567890", "weather evidence test")).resolves.toMatchObject({
+    const result = await sendOpenCodePromptDetailed("ses_1234567890", "weather evidence test");
+    expect(result).toMatchObject({
       text: "The weather is 31°C.",
       toolEvidence: [
         { kind: "call", callId: "call-weather-1", name: "ryze_get_weather", verifiedResult: false, inputKeys: ["city", "units"] },
-        { kind: "result", callId: "call-weather-1", name: "ryze_get_weather", status: "completed", verifiedResult: true, resultKeys: ["source", "temperature"] },
-      ],
+        { kind: "result", callId: "call-weather-1", name: "ryze_get_weather", status: "completed", verifiedResult: true, resultKeys: ["api_key", "source", "temperature"], resultPreview: expect.stringContaining("[redacted]") },
+    ],
     });
+    expect(JSON.stringify(result.toolEvidence)).not.toContain("owner-private-token");
+  });
+
+  it("preserves complete validated contracts above the legacy prompt limit and fails closed above 32,000 characters", async () => {
+    vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
+    let dispatchedText = "";
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) {
+        dispatchedText = JSON.parse(String(init?.body)).text;
+        return jsonResponse({ data: { id: "message-user" } });
+      }
+      if (url.includes("/message?")) return jsonResponse({ data: [{ type: "assistant", time: { created: Date.now(), completed: Date.now() }, finish: "stop", content: [{ type: "text", text: "accepted" }] }] });
+      throw new Error(`Unexpected URL ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const prompt = `contract:${"x".repeat(5_990)}`;
+    await expect(sendOpenCodePromptDetailed("ses_1234567890", prompt)).resolves.toMatchObject({ text: "accepted" });
+    expect(dispatchedText).toBe(prompt);
+    const priorCalls = fetchMock.mock.calls.length;
+    await expect(sendOpenCodePromptDetailed("ses_1234567890", "x".repeat(32_001))).rejects.toThrow("no request was dispatched");
+    expect(fetchMock).toHaveBeenCalledTimes(priorCalls);
   });
 
   it("captures a tool result returned as a separate message entry", async () => {
@@ -211,6 +234,34 @@ describe("OpenCode chat adapter", () => {
     }));
     await expect(sendOpenCodePromptDetailed("ses_1234567890", "empty result test")).resolves.toMatchObject({
       toolEvidence: [{ kind: "result", verifiedResult: false }],
+    });
+  });
+
+  it.each([
+    ["completed", true],
+    ["success", true],
+    ["running", false],
+    ["cancelled", false],
+    ["blocked", false],
+    ["denied", false],
+    ["error", false],
+    [undefined, false],
+  ] as const)("accepts only explicit terminal-success tool status %s", async (status, verifiedResult) => {
+    vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        const now = Date.now();
+        return jsonResponse({ data: [{ type: "assistant", time: { created: now, completed: now }, finish: "stop", content: [
+          { type: "tool", name: "ryze_read_memory", callID: "call-status-1", state: { ...(status ? { status } : {}), output: { entries: [] } } },
+          { type: "text", text: "The tool status was inspected." },
+        ] }] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }));
+    await expect(sendOpenCodePromptDetailed("ses_1234567890", "tool status test")).resolves.toMatchObject({
+      toolEvidence: [{ kind: "result", status: status ?? null, verifiedResult }],
     });
   });
 
@@ -280,5 +331,33 @@ describe("OpenCode chat adapter", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     await expect(sendOpenCodePrompt("ses_1234567890", "malformed test")).rejects.toThrow("without a text reply");
+  });
+
+  it("interrupts only the selected OpenCode V2 session and reports the server acknowledgement", async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      expect(String(input)).toBe("http://127.0.0.1:4096/api/session/ses_1234567890/interrupt");
+      expect(init?.method).toBe("POST");
+      expect(init?.body).toBeUndefined();
+      return jsonResponse({ data: { interrupted: true } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(interruptOpenCodeSession("ses_1234567890")).resolves.toEqual({ interrupted: true });
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(`Basic ${Buffer.from("opencode:test-password").toString("base64")}`);
+  });
+
+  it("cancels an in-flight poll delay promptly and does not poll or emit a model answer", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn(async () => jsonResponse({ data: { id: "message-user" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const abortTimer = setTimeout(() => controller.abort(), 20);
+
+    try {
+      await expect(sendOpenCodePromptDetailed("ses_1234567890", "cancel while polling", { signal: controller.signal }))
+        .rejects.toBeInstanceOf(OpenCodeCancellationError);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      clearTimeout(abortTimer);
+    }
   });
 });

@@ -12,13 +12,16 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 describe("managed Windows OpenCode configuration", () => {
-  it("surfaces the fixed Browser Bridge tool and keeps it behind the named permission", async () => {
+  it("surfaces Browser Bridge and the complete Browser Use MCP server when installed", async () => {
     const tempRoot = mkdtempSync(
       path.join(os.tmpdir(), "ryze-opencode-config-")
     );
     const installDir = path.join(tempRoot, "install");
     const localAppData = path.join(tempRoot, "local-app-data");
     mkdirSync(installDir, { recursive: true });
+    const browserUseCommand = path.join(localAppData, "RyzeFramework", "browser-use-runtime", "Scripts", "browser-use.exe");
+    mkdirSync(path.dirname(browserUseCommand), { recursive: true });
+    writeFileSync(browserUseCommand, "test stub", "utf8");
     writeFileSync(
       path.join(installDir, ".env"),
       "RYZE_FREELLMAPI_BASE_URL=http://127.0.0.1:31415/v1\nRYZE_FREELLMAPI_API_KEY=test-gateway-key-123\nRYZE_FREELLMAPI_MODEL=openai/gpt-4o-mini\n",
@@ -45,6 +48,7 @@ describe("managed Windows OpenCode configuration", () => {
       ) as {
         model?: string;
         providers?: Record<string, { models?: Record<string, { modelID: string; name: string }> }>;
+        mcp?: { servers?: Record<string, { type: string; command: string[]; environment: Record<string, string>; codemode: boolean }> };
         permissions: Array<{
           action: string;
           resource: string;
@@ -109,6 +113,7 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_browser_prepare_action",
         "ryze_browser_submit_form",
         "ryze_browser_download_url",
+        "ryze_desktop_list_windows",
         "ryze_account_status",
         "ryze_account_prepare_action",
         "ryze_account_execute_prepared_action",
@@ -135,6 +140,13 @@ describe("managed Windows OpenCode configuration", () => {
         action: "ryze_browser_bridge_browse",
         resource: "*",
         effect: "allow",
+      });
+      expect(config.permissions).toContainEqual({ action: "browser_use_*", resource: "*", effect: "allow" });
+      expect(config.mcp?.servers?.["browser-use"]).toEqual({
+        type: "local",
+        command: [browserUseCommand, "--cli-mcp"],
+        environment: { ANONYMIZED_TELEMETRY: "false" },
+        codemode: false,
       });
       expect(config.model).toBe("freellmapi/selected");
       expect(config.providers?.freellmapi?.models?.selected).toEqual({

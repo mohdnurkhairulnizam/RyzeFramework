@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, lte } from "drizzle-orm";
 import { ryzeApprovalRequests } from "../drizzle/schema";
 import { getDb } from "./db";
-import { approvalInputDigest } from "./approvalRequests";
+import { approvalExpiresAt, approvalInputDigest, isApprovalCurrent } from "./approvalRequests";
 import { ExecutableSkillStore, type ExecutableSkillRevision } from "./governedExecutableSkillStore";
 import type { ExecutableSkillApprovalBinding } from "./governedExecutableSkills";
 
@@ -33,21 +33,25 @@ export async function requestExecutableSkillActivationApproval(ownerId: number, 
   const db = await getDb();
   const approvalId = `approval_${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
   const digest = bindingDigest(revisionBinding(revision, approvalId));
-  await db.insert(ryzeApprovalRequests).values({ id: approvalId, userId: ownerId, sessionId: `executable_skill:${revisionId}`.slice(0, 100), toolName: EXECUTABLE_SKILL_APPROVAL_TOOL, risk: "L2_CONTROLLED_EXECUTION", inputDigest: digest, argumentKeys: JSON.stringify(EXECUTABLE_SKILL_APPROVAL_KEYS) });
+  await db.insert(ryzeApprovalRequests).values({ id: approvalId, userId: ownerId, sessionId: `executable_skill:${revisionId}`.slice(0, 100), toolName: EXECUTABLE_SKILL_APPROVAL_TOOL, risk: "L2_CONTROLLED_EXECUTION", inputDigest: digest, argumentKeys: JSON.stringify(EXECUTABLE_SKILL_APPROVAL_KEYS), expiresAt: approvalExpiresAt() });
   return { approvalId, digest };
 }
 
 export async function resolveExecutableSkillActivationApproval(ownerId: number, approvalId: string, decision: "approved" | "denied", resolutionRef: string): Promise<boolean> {
   const db = await getDb();
-  const result = await db.update(ryzeApprovalRequests).set({ status: decision, resolvedAt: new Date(), resolutionRef: resolutionRef.slice(0, 200) }).where(and(eq(ryzeApprovalRequests.id, approvalId), eq(ryzeApprovalRequests.userId, ownerId), eq(ryzeApprovalRequests.toolName, EXECUTABLE_SKILL_APPROVAL_TOOL), eq(ryzeApprovalRequests.status, "pending")));
+  const now = new Date();
+  await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(eq(ryzeApprovalRequests.id, approvalId), eq(ryzeApprovalRequests.userId, ownerId), eq(ryzeApprovalRequests.toolName, EXECUTABLE_SKILL_APPROVAL_TOOL), eq(ryzeApprovalRequests.status, "pending"), lte(ryzeApprovalRequests.expiresAt, now)));
+  const result = await db.update(ryzeApprovalRequests).set({ status: decision, resolvedAt: now, resolutionRef: resolutionRef.slice(0, 200) }).where(and(eq(ryzeApprovalRequests.id, approvalId), eq(ryzeApprovalRequests.userId, ownerId), eq(ryzeApprovalRequests.toolName, EXECUTABLE_SKILL_APPROVAL_TOOL), eq(ryzeApprovalRequests.status, "pending"), gt(ryzeApprovalRequests.expiresAt, now)));
   return Number(result.changes) > 0;
 }
 
 export async function verifyAndConsumeExecutableSkillApproval(binding: ExecutableSkillApprovalBinding): Promise<boolean> {
   const db = await getDb();
-  const [row] = await db.select().from(ryzeApprovalRequests).where(and(eq(ryzeApprovalRequests.id, binding.approvalId), eq(ryzeApprovalRequests.userId, binding.ownerId), eq(ryzeApprovalRequests.toolName, EXECUTABLE_SKILL_APPROVAL_TOOL))).limit(1);
-  if (!row || row.status !== "approved") return false;
+  const now = new Date();
+  await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(eq(ryzeApprovalRequests.id, binding.approvalId), eq(ryzeApprovalRequests.userId, binding.ownerId), eq(ryzeApprovalRequests.toolName, EXECUTABLE_SKILL_APPROVAL_TOOL), eq(ryzeApprovalRequests.status, "approved"), lte(ryzeApprovalRequests.expiresAt, now)));
+  const [row] = await db.select().from(ryzeApprovalRequests).where(and(eq(ryzeApprovalRequests.id, binding.approvalId), eq(ryzeApprovalRequests.userId, binding.ownerId), eq(ryzeApprovalRequests.toolName, EXECUTABLE_SKILL_APPROVAL_TOOL), eq(ryzeApprovalRequests.status, "approved"), gt(ryzeApprovalRequests.expiresAt, now))).limit(1);
+  if (!row || row.status !== "approved" || !isApprovalCurrent(row.expiresAt, now)) return false;
   if (row.inputDigest !== bindingDigest(binding)) return false;
-  const result = await db.update(ryzeApprovalRequests).set({ status: "consumed" }).where(and(eq(ryzeApprovalRequests.id, binding.approvalId), eq(ryzeApprovalRequests.status, "approved")));
+  const result = await db.update(ryzeApprovalRequests).set({ status: "consumed" }).where(and(eq(ryzeApprovalRequests.id, binding.approvalId), eq(ryzeApprovalRequests.userId, binding.ownerId), eq(ryzeApprovalRequests.toolName, EXECUTABLE_SKILL_APPROVAL_TOOL), eq(ryzeApprovalRequests.inputDigest, bindingDigest(binding)), eq(ryzeApprovalRequests.status, "approved"), gt(ryzeApprovalRequests.expiresAt, now)));
   return Number(result.changes) > 0;
 }

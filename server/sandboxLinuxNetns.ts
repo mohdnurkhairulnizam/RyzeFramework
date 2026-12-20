@@ -50,6 +50,13 @@ export function createLinuxNetnsSandboxProvider(): VerifiedSandboxProvider | nul
   if (!available()) return null;
   return {
     id: "linux-netns",
+    capabilities: {
+      supportsJavaScriptRuntime: true,
+      supportsNetworkDeniedProbe: true,
+      supportsReadOnlySource: true,
+      supportsDedicatedWritableOutput: true,
+      supportsCancellation: true,
+    },
     mechanism: MECHANISM,
     launcherDigest: linuxSandboxLauncherDigest,
     run: request => runInNetns(request),

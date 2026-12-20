@@ -89,8 +89,9 @@ describe("Telegram-originated capability questions", () => {
     expect(reply).toMatch(/revision eeeeeeeeeeee/);
     expect(reply).toMatch(/Changes since the previous session/);
     expect(reply).toMatch(/No verified comparison baseline exists yet/);
-    expect(reply).toMatch(/OpenCode agent profile exposes 0 Ryze tool\(s\)|OpenCode agent profile exposes \d+ Ryze tool\(s\)/);
-    expect(reply).toMatch(/Browser Bridge retrieves public HTTPS pages only/);
+    expect(reply).toMatch(/OpenCode agent profile exposes \d+ Ryze and configured MCP tool\(s\)/);
+    expect(reply).toMatch(/Browser Bridge only retrieves public HTTPS pages/);
+    expect(reply).toMatch(/Setup-BrowserUse\.cmd/);
     expect(reply).not.toMatch(/same toolset as before/);
     expect(reply).not.toMatch(/synthetic-only-key|Bearer /);
     expect(existsSync(opencodeMarker)).toBe(false);

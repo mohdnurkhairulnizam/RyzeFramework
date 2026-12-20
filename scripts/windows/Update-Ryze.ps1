@@ -5,6 +5,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+$machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+$env:Path = (($userPath, $machinePath | Where-Object { $_ }) -join ';')
 $SourceDirectory = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $EnvFile = Join-Path $InstallDirectory '.env'
 function Assert-CriticalDeploymentFiles([string]$RootDirectory, [string]$Context) {
@@ -136,6 +139,10 @@ if ($sidecarNeedsUpdate -and $sidecarWasRunning) {
   if ([bool]$afterStopStatus.running) { throw 'The managed FreeLLMAPI sidecar is still running. No application files were changed.' }
 }
 
+$permissionsScript = Join-Path $SourceDirectory 'scripts\windows\Set-RyzeLocalDataPermissions.ps1'
+if (-not (Test-Path -LiteralPath $permissionsScript -PathType Leaf)) { throw 'The update package is missing the local-data permissions repair script. No application files were changed.' }
+& $permissionsScript -DataRoot $DataRoot
+
 Write-Host 'This update replaces application code only. It preserves the installed .env, SQLite database, local files, and logs.'
 Write-Host 'Back up Ryze first if you have not done so recently.' -ForegroundColor Yellow
 $excludeDirs = @(
@@ -236,6 +243,13 @@ try {
 Write-Host 'Checking and preparing the Python/MemPalace dependency runtime. Existing SQLite data and configuration are not read or changed.'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Install-MemPalaceRuntime.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Python/MemPalace dependency setup failed. Resolve the dependency issue and rerun the updater.' }
+
+Write-Host 'Checking and preparing Browser Bridge dependencies and its packaged application.'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Setup-BrowserBridge.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Automatic Browser Bridge setup failed. Resolve the dependency issue and rerun the updater.' }
+Write-Host 'Checking and preparing the Browser Use MCP runtime and pinned Chromium browser.'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory 'scripts\windows\Install-BrowserUse.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Automatic Browser Use setup failed. Resolve the dependency issue and rerun the updater.' }
 
 if (Test-Path -LiteralPath (Join-Path $InstallDirectory 'vendor\freellmapi\runtime-manifest.json')) {
   if ($sidecarNeedsUpdate) {

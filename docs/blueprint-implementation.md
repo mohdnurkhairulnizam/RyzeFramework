@@ -119,6 +119,10 @@ Portable JSON export and computer-localization guidance are present, but they ar
 5. Preserve the last-known-good revision before changing a production component.
 6. Do not mark a stage complete until its acceptance tests pass.
 
+### WS2 continuation checkpoint — 17 December 2026
+
+The provider-neutral executable-skill run bundle now has a separate writable output root and a versioned request contract. `server/sandboxRunBundle.ts` emits `output/`, binds `outputRoot: "output"`, validates revision digests, and exposes `verifyExecutableSkillRunBundle()` for pre-launch tamper detection. This is a reusable contract for the future Hyper-V VM worker, not a provider implementation or Windows acceptance result. The Windows provider remains disabled/fail-closed until the real worker identity, network, filesystem, descendant, cancellation, lifecycle, and owner approval gates pass.
+
 ## Next implementation gates
 
 Continue Stage 2 using the active sequencing in [`stage-2-implementation-plan.md`](./stage-2-implementation-plan.md): retain Gate 4's fixed synthetic scope and exploratory paraphrase limitation; do not infer production-corpus quality or normal-profile Windows acceptance. Gate 5 is limited to the tested disposable synthetic scope; provider-response acceptance is passed for the tested Telegram → OpenCode → FreeLLMAPI route. Additional contract-hardening variants and automatic expiry are intentionally parked. The nine-item contract mapping is complete, while origin blueprint §2.9 retains ten bullet statements; preserve that distinction during final signoff. The file-creation skill issue is a separate Stage 2 design item and is not permission for broad write access or automatic skill mutation. ECC remains a research candidate only until compatibility, permissions, and component side effects are reviewed. Keep Stage 1 residual checks in the partial-close register; do not count ECC, Stage 2 work, or sandbox tests toward them. Stage 3 watchdog/skill lifecycle and Stage 4 copy/synchronization work remain future stages.
@@ -373,3 +377,44 @@ This status supersedes earlier current-status wording in this file where it conf
 Stage 3 has bounded repository implementations for protected skill metadata/validation, configuration and backup separation, controlled deployment primitives, catalog proposal governance, fixed provider adapters, and watchdog/incident handling. The first disposable-Windows watchdog attempt did not pass: the Ryze endpoint became healthy, but the watchdog recorded `restart_failed`, also restarted FreeLLMAPI, and recorded an OpenCode identity denial. An uncommitted Ryze-only recovery remediation and regression test are in the worktree; the replacement source-package audit passed, while PowerShell 5.1 validation and Windows retest remain pending. Runtime skill execution and promotion, the correction-learning bridge, full recovery acceptance, and all remaining origin §3.8 evidence are incomplete.
 
 The immediate next gate is a replacement-package validation and then a new owner-run disposable-Windows watchdog acceptance described in [`stage-3-execution-blueprint-2026-12-12.md`](./stage-3-execution-blueprint-2026-12-12.md). Do not repeat the crash test with the first package. Use synthetic data and preserve the live database, `.env` and configuration, FreeLLMAPI provider-key database, files, and Telegram sessions. No commit or push has been authorized.
+
+
+## Owner-confirmed TASK 002 bounded Telegram smoke test — 17 December 2026, 19:54
+
+The owner confirmed a brand-new `ryze-live-test-002.txt` file by checking the Windows file-manifest timestamp (`text/plain · 125 bytes · 17 Dec 2026, 19:54`) while running the working `f87710c` Windows package. The exact bounded artifact was created under `%TEMP%\\Ryze-Test-002`, verified at 125 bytes, and matched SHA-256 `2429dea12612fa88519bdbdf7fc135902f543abf03e2c067849ede2e024e57fa`.
+
+The exact file was delivered as a Telegram document to the originating authorized private chat. The worker first reported delivery pending, Telegram acknowledged the exact filename/size/hash, and Ryze then sent a separate final delivery confirmation. No stale or unrelated attachment was sent, and the bounded action recorded no persistent memory, skill or configuration changes. This is **PASS — owner-confirmed bounded Telegram/file smoke test** and closes the live TASK 002 blocker for the tested package lineage. It does not close the independent WS2 executable-skill containment/lifecycle gates or Stage 3.
+
+## WS2 dedicated Hyper-V VM worker — 17 December 2026 continuation
+
+The provider-neutral run-bundle contract is now implemented by a dedicated Hyper-V VM worker (`windows-hyperv-vm`): a structured request/response protocol (`server/workerProtocol.ts`), a VM-side runtime (`scripts/sandbox/worker/worker.mjs`), a PowerShell Direct launcher, a fail-closed provider that verifies VM identity before every use, and an independent boundary probe whose digest and worker identity are bound into governed revision evidence. The governed executable-skill lifecycle runs only through this worker when it verifies; there is no fallback to AppContainer, Job Objects or unrestricted Node. Hosted Windows runners cannot host the VM, so Windows acceptance evidence remains owner-device work: see `docs/ws2-owner-runbook-hyperv-vm-worker.md`. Stage 3 remains INCOMPLETE.
+
+### WS4 browser and desktop slice — 2026-12-17 continuation
+
+- Added the owner-facing browser configuration doctor (`server/governedBrowserDoctor.ts`) and the owner-private `/browser doctor` command: bounded, advisory report of origin allowlist syntax (invalid entries reported by index/code only, never echoed), executable discovery (Edge/Chrome locations, absolute `RYZE_BROWSER_BINARY` requirement), profile root and test flags. It performs no network access; navigation still fails closed through the runtime policy.
+- Added governed read-only desktop window metadata inspection (`server/governedDesktopInspection.ts`): Windows-only, disabled unless `RYZE_DESKTOP_INSPECTION_ENABLED=1`, one fixed bounded PowerShell query (4 s timeout, 64 KB output, 40 entries, sanitized titles). Registered as `ryze_desktop_list_windows` (L0_READ) in the live registry and the Windows OpenCode plugin/permission list.
+- Desktop input injection and pixel capture remain unavailable by design (elevation-safe automation requires a signed UIAccess application installed in a protected path; UIPI blocks cross-integrity input). The capability inventory now separates `desktop.window_metadata_inspection` from `browser.desktop_os_automation`.
+- Tests: doctor/desktop suite 12/12; browser tools registry 12/12; generator parity tests pass. Full suite and Windows runtime acceptance (owner device) remain as before. Stage 3 remains **INCOMPLETE**.
+
+
+## Current implementation addendum — Telegram group listening verified 18 December 2026
+
+The Telegram bridge now implements a durable, group-scoped listening window. An authorized owner or sub-admin mention starts a pending activation; Ryze asks for `5min`, `15min`, `30min`, or an explicit custom duration such as `45min` or `60min`. A valid duration reply may be unmentioned. During the active window, ordinary group messages are forwarded by the Telegram worker and routed by the server without requiring another mention. Expiry is reconciled by the five-second wake loop and produces one idempotent notice; a new mention is required for another window.
+
+The worker/server boundary is intentional: `worker/ryze_telegram_worker.py` forwards group text events, `server/workerApi.ts` enforces inactive/pending/active state, `server/groupListening.ts` owns durable SQLite state and strict duration parsing, and `server/ryzeWakeLoop.ts` handles expiry claims and retry-safe notification. Owner live evidence is recorded in `docs/project-memory.md` and `docs/stage-3-continuation-ledger.md`.
+
+This is a verified Telegram interaction capability, not general autonomous execution. It does not change the blueprint disposition: Stage 3 remains incomplete, WS2 executable-skill Windows containment remains open, and Stage 4 remains design-only.
+
+## Stage alignment and expanded OpenCode capability plan — 18 December 2026
+
+The full terminology and status alignment is recorded in [`project-stage-alignment-report-2026-12-18.md`](./project-stage-alignment-report-2026-12-18.md). The report is the current navigation point for the relationship between origin stages, sequencing phases, milestones, Stage 3 workstreams, work packages, slices, gates, checkpoints, and evidence classes.
+
+The expanded OpenCode plan is now part of the implementation direction. It classifies access from `L0_READ` through `L6_SELF_EVOLUTION`, maintains owner-controlled `bounded`, `owner-authorized`, and explicitly uncontained `master-owner-unsafe` modes, and requires visible/auditable/revocable identity binding. It preserves workspace limits, checkpoints, rollback, cancellation, output limits, secret redaction, network controls, prompt-injection defenses, stale-identity checks, emergency stop, and restart reconciliation.
+
+The plan expands Ryze's owner-authorized capability surface without changing the origin completion criteria or treating direct-host execution as a security boundary. Hyper-V or another independently verified OS boundary remains separate evidence. Stage 3 remains incomplete until its outstanding workstream and intended-environment gates are closed.
+
+## Two-layer Ryze AI architecture and provider selection — 18 December 2026
+
+The approved architecture specification is [`ryze-two-layer-ai-architecture.md`](./ryze-two-layer-ai-architecture.md). Ryze is the high-layer AI brain, planner, supervisor, verifier, and final-answer layer. NerdAgent is the first governed sub-agent implemented through OpenCode. FreeLLMAPI is a replaceable model-provider service beside both layers, with future provider profiles for Ollama and other owner-approved runtimes.
+
+The planned implementation adds a real Ryze planning step that converts normal-language requests into validated goal/task contracts. NerdAgent receives the contract, executes through OpenCode, and returns structured evidence. Ryze verifies the evidence against the original objective before furnishing the final result. This is an implementation upgrade to the current bounded context-injection path; it does not weaken permission, approval, checkpoint, rollback, cancellation, or evidence controls.

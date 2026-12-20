@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, like, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, lte, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -13,6 +13,8 @@ import {
   ryzeFiles,
   ryzeMemory,
   ryzeOpenCodeSessions,
+  ryzePlannerOpenCodeSessions,
+  ryzePlannerContracts,
   ryzeSessions,
   ryzeSettings,
   ryzeFreeLlmApiProfiles,
@@ -49,8 +51,9 @@ import {
 import { ensureStage2SchemaCompatibility } from "./stage2SchemaCompatibility";
 import { assertImmutableApprovedFields, assertSkillStatusTransition, assertValidRollbackPointer, assertValidSkillRegistryRevision, redactSkillRegistryRevision, type SkillRegistryRevision, type SkillStatus } from "./skillRegistry";
 import { encryptProfileExport, decryptProfileExport, encryptStoredApiKey, maskApiKey, profileView, decryptProfileSecret, validateProfileInput } from "./freeLlmApiProfiles";
-import { approvalArgumentKeys } from "./approvalRequests";
+import { approvalArgumentKeys, approvalExpiresAt, isApprovalCurrent } from "./approvalRequests";
 import { continuationInputDigest, isContinuationExpired, validateContinuationText, type OwnerContinuationKind } from "./ownerContinuation";
+import { reconcileRyzePlannerContractsOnStartup, SQLiteRyzePlannerContractStore } from "./ryzePlannerContractStore";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _sqlite: Database.Database | null = null;
@@ -65,6 +68,9 @@ export async function getDb() {
     _db = drizzle(_sqlite);
     const migrationsFolder = path.resolve(process.cwd(), "drizzle/sqlite");
     migrateRyzeDatabase(_db, _sqlite, migrationsFolder);
+    // Any persisted PREPARED/DISPATCHED contract is uncertain after restart;
+    // interrupt it before routers can observe or resume work. Never replay it.
+    reconcileRyzePlannerContractsOnStartup(_sqlite);
     ensureStage2SchemaCompatibility(_sqlite);
     ensureSelfModificationApprovalSchema(_sqlite);
     ensureGovernedActionJournalSchema(_sqlite);
@@ -75,6 +81,7 @@ export async function getDb() {
     ensureResearchRunSchema(_sqlite);
     ensureExecutableSkillsSchema(_sqlite);
     ensureGovernedBrowserSchema(_sqlite);
+    ensureGroupListeningSchema(_sqlite);
   }
   return _db;
 }
@@ -83,6 +90,31 @@ export async function getSqliteDatabase() {
   await getDb();
   if (!_sqlite) throw new Error("Ryze SQLite database is not initialized.");
   return _sqlite;
+}
+
+export function getSqlite() {
+  if (!_sqlite) throw new Error("Ryze SQLite database is not initialized.");
+  return _sqlite;
+}
+
+export function ensureGroupListeningSchema(sqlite: Database.Database) {
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS ryze_group_listening_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    chatId TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending','active','expired')),
+    requestedBy TEXT NOT NULL,
+    workerId TEXT NOT NULL,
+    senderId TEXT NOT NULL,
+    messageId TEXT NOT NULL,
+    durationMinutes INTEGER,
+    activeUntil INTEGER,
+    notifiedAt INTEGER,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    UNIQUE(userId, chatId)
+  );
+  CREATE INDEX IF NOT EXISTS ryze_group_listening_expiry_idx ON ryze_group_listening_sessions(status, activeUntil, notifiedAt);`);
 }
 
 export function ensureExternalConsultationSchema(sqlite: Database.Database) {
@@ -274,6 +306,84 @@ export async function ensureSettings(userId: number) {
   return rows[0]!;
 }
 
+type PlannerApprovalBinding = {
+  contractId: string;
+  ownerId: number;
+  taskId: string;
+  sessionId: string;
+  contractDigest: string;
+  status: string;
+};
+
+type ApprovalRequestRow = typeof ryzeApprovalRequests.$inferSelect;
+
+function approvalPlannerIdentityFilters(binding: PlannerApprovalBinding | null) {
+  return binding
+    ? [
+      eq(ryzeApprovalRequests.plannerContractId, binding.contractId),
+      eq(ryzeApprovalRequests.plannerTaskId, binding.taskId),
+      eq(ryzeApprovalRequests.plannerContractDigest, binding.contractDigest),
+    ]
+    : [
+      isNull(ryzeApprovalRequests.plannerContractId),
+      isNull(ryzeApprovalRequests.plannerTaskId),
+      isNull(ryzeApprovalRequests.plannerContractDigest),
+    ];
+}
+
+function hasPlannerApprovalIdentity(row: ApprovalRequestRow) {
+  return row.plannerContractId !== null || row.plannerTaskId !== null || row.plannerContractDigest !== null;
+}
+
+async function isCurrentPlannerApprovalIdentity(row: ApprovalRequestRow) {
+  const values = [row.plannerContractId, row.plannerTaskId, row.plannerContractDigest];
+  if (values.every(value => value === null)) return true;
+  if (values.some(value => value === null)) return false;
+  try {
+    const binding = await getPlannerOpenCodeSessionBinding(row.userId, row.sessionId);
+    return Boolean(binding
+      && binding.status === "DISPATCHED"
+      && binding.contractId === row.plannerContractId
+      && binding.taskId === row.plannerTaskId
+      && binding.contractDigest === row.plannerContractDigest);
+  } catch {
+    return false;
+  }
+}
+
+function plannerApprovalStillDispatched() {
+  return sql`EXISTS (
+    SELECT 1
+    FROM ryze_planner_opencode_sessions AS planner_session
+    JOIN ryze_planner_contracts AS planner_contract ON planner_contract.contractId = planner_session.contractId
+    WHERE planner_session.contractId = ${ryzeApprovalRequests.plannerContractId}
+      AND planner_session.ownerId = ${ryzeApprovalRequests.userId}
+      AND planner_session.openCodeSessionId = ${ryzeApprovalRequests.sessionId}
+      AND planner_session.ryzeSessionId = planner_contract.sessionId
+      AND planner_contract.ownerId = ${ryzeApprovalRequests.userId}
+      AND planner_contract.taskId = ${ryzeApprovalRequests.plannerTaskId}
+      AND planner_contract.contractDigest = ${ryzeApprovalRequests.plannerContractDigest}
+      AND planner_contract.status = 'DISPATCHED'
+  )`;
+}
+
+async function expireStalePlannerApprovalRequests(userId: number) {
+  const db = await requireDb();
+  const rows = await db.select().from(ryzeApprovalRequests).where(and(
+    eq(ryzeApprovalRequests.userId, userId),
+    inArray(ryzeApprovalRequests.status, ["pending", "approved"]),
+    or(isNotNull(ryzeApprovalRequests.plannerContractId), isNotNull(ryzeApprovalRequests.plannerTaskId), isNotNull(ryzeApprovalRequests.plannerContractDigest)),
+  ));
+  for (const row of rows) {
+    if (await isCurrentPlannerApprovalIdentity(row)) continue;
+    await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(
+      eq(ryzeApprovalRequests.id, row.id),
+      eq(ryzeApprovalRequests.userId, userId),
+      inArray(ryzeApprovalRequests.status, ["pending", "approved"]),
+    ));
+  }
+}
+
 export async function createApprovalRequest(input: {
   userId: number;
   sessionId: string;
@@ -283,12 +393,27 @@ export async function createApprovalRequest(input: {
   input: unknown;
 }) {
   const db = await requireDb();
+  const plannerBinding = await getPlannerOpenCodeSessionBinding(input.userId, input.sessionId);
+  if (plannerBinding && plannerBinding.status !== "DISPATCHED") throw new Error("Planner-bound approval requires the current server-bound contract to be dispatched.");
+  const plannerIdentity = approvalPlannerIdentityFilters(plannerBinding);
+  const now = new Date();
+  await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(
+    eq(ryzeApprovalRequests.userId, input.userId),
+    eq(ryzeApprovalRequests.sessionId, input.sessionId),
+    eq(ryzeApprovalRequests.toolName, input.toolName),
+    eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    ...plannerIdentity,
+    eq(ryzeApprovalRequests.status, "pending"),
+    lte(ryzeApprovalRequests.expiresAt, now),
+  ));
   const [existing] = await db.select().from(ryzeApprovalRequests).where(and(
     eq(ryzeApprovalRequests.userId, input.userId),
     eq(ryzeApprovalRequests.sessionId, input.sessionId),
     eq(ryzeApprovalRequests.toolName, input.toolName),
     eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    ...plannerIdentity,
     eq(ryzeApprovalRequests.status, "pending"),
+    gt(ryzeApprovalRequests.expiresAt, now),
   )).orderBy(desc(ryzeApprovalRequests.requestedAt)).limit(1);
   if (existing) return existing;
   const id = `approval_${nanoid(16)}`;
@@ -296,40 +421,82 @@ export async function createApprovalRequest(input: {
     id,
     userId: input.userId,
     sessionId: input.sessionId,
+    plannerContractId: plannerBinding?.contractId ?? null,
+    plannerTaskId: plannerBinding?.taskId ?? null,
+    plannerContractDigest: plannerBinding?.contractDigest ?? null,
     toolName: input.toolName,
     risk: input.risk,
     inputDigest: input.inputDigest,
     argumentKeys: JSON.stringify(approvalArgumentKeys(input.input)),
+    expiresAt: approvalExpiresAt(now),
   }).returning();
   return row!;
 }
 
 export async function listPendingApprovalRequests(userId: number) {
   const db = await requireDb();
+  const now = new Date();
+  await expireStalePlannerApprovalRequests(userId);
+  await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), lte(ryzeApprovalRequests.expiresAt, now)));
   const rows = await db.select().from(ryzeApprovalRequests)
-    .where(and(eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending")))
+    .where(and(eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), gt(ryzeApprovalRequests.expiresAt, now)))
     .orderBy(desc(ryzeApprovalRequests.requestedAt));
   return rows.map(row => ({ ...row, argumentKeys: JSON.parse(row.argumentKeys) as string[] }));
 }
 
 export async function resolveApprovalRequest(userId: number, id: string, status: "approved" | "denied", resolutionRef: string) {
   const db = await requireDb();
+  const now = new Date();
+  await expireStalePlannerApprovalRequests(userId);
+  await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), lte(ryzeApprovalRequests.expiresAt, now)));
+  const [request] = await db.select().from(ryzeApprovalRequests).where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId))).limit(1);
+  if (!request || !await isCurrentPlannerApprovalIdentity(request)) return false;
+  const plannerIdentityIsCurrent = hasPlannerApprovalIdentity(request) ? plannerApprovalStillDispatched() : undefined;
   const result = await db.update(ryzeApprovalRequests).set({ status, resolvedAt: new Date(), resolutionRef })
-    .where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending")));
+    .where(and(eq(ryzeApprovalRequests.id, id), eq(ryzeApprovalRequests.userId, userId), eq(ryzeApprovalRequests.status, "pending"), gt(ryzeApprovalRequests.expiresAt, now), ...(plannerIdentityIsCurrent ? [plannerIdentityIsCurrent] : [])));
+  if (result.changes === 0 && hasPlannerApprovalIdentity(request)) await expireStalePlannerApprovalRequests(userId);
   return result.changes > 0;
 }
 
 export async function consumeApprovedApprovalRequest(input: { userId: number; sessionId: string; toolName: string; inputDigest: string }) {
   const db = await requireDb();
+  const plannerBinding = await getPlannerOpenCodeSessionBinding(input.userId, input.sessionId);
+  const plannerIdentity = approvalPlannerIdentityFilters(plannerBinding);
+  const now = new Date();
+  await expireStalePlannerApprovalRequests(input.userId);
+  await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(
+    eq(ryzeApprovalRequests.userId, input.userId), eq(ryzeApprovalRequests.sessionId, input.sessionId),
+    eq(ryzeApprovalRequests.toolName, input.toolName), eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    ...plannerIdentity,
+    eq(ryzeApprovalRequests.status, "approved"), lte(ryzeApprovalRequests.expiresAt, now),
+  ));
   const [row] = await db.select().from(ryzeApprovalRequests).where(and(
     eq(ryzeApprovalRequests.userId, input.userId),
     eq(ryzeApprovalRequests.sessionId, input.sessionId),
     eq(ryzeApprovalRequests.toolName, input.toolName),
     eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    ...plannerIdentity,
     eq(ryzeApprovalRequests.status, "approved"),
+    gt(ryzeApprovalRequests.expiresAt, now),
   )).orderBy(desc(ryzeApprovalRequests.resolvedAt)).limit(1);
-  if (!row) return null;
-  const result = await db.update(ryzeApprovalRequests).set({ status: "consumed" }).where(and(eq(ryzeApprovalRequests.id, row.id), eq(ryzeApprovalRequests.status, "approved")));
+  if (!row || !isApprovalCurrent(row.expiresAt, now)) return null;
+  if (!await isCurrentPlannerApprovalIdentity(row)) {
+    await db.update(ryzeApprovalRequests).set({ status: "expired" }).where(and(eq(ryzeApprovalRequests.id, row.id), eq(ryzeApprovalRequests.status, "approved")));
+    return null;
+  }
+  const plannerIdentityIsCurrent = hasPlannerApprovalIdentity(row) ? plannerApprovalStillDispatched() : undefined;
+  const result = await db.update(ryzeApprovalRequests).set({ status: "consumed" }).where(and(
+    eq(ryzeApprovalRequests.id, row.id),
+    eq(ryzeApprovalRequests.userId, input.userId),
+    eq(ryzeApprovalRequests.sessionId, input.sessionId),
+    eq(ryzeApprovalRequests.toolName, input.toolName),
+    eq(ryzeApprovalRequests.inputDigest, input.inputDigest),
+    ...plannerIdentity,
+    eq(ryzeApprovalRequests.status, "approved"),
+    gt(ryzeApprovalRequests.expiresAt, now),
+    ...(plannerIdentityIsCurrent ? [plannerIdentityIsCurrent] : []),
+  ));
+  if (result.changes === 0 && hasPlannerApprovalIdentity(row)) await expireStalePlannerApprovalRequests(input.userId);
   return result.changes > 0 ? row : null;
 }
 
@@ -696,7 +863,43 @@ export async function getRyzeSessionForOpenCodeSession(userId: number, openCodeS
     .innerJoin(ryzeSessions, eq(ryzeOpenCodeSessions.ryzeSessionId, ryzeSessions.id))
     .where(and(eq(ryzeOpenCodeSessions.userId, userId), eq(ryzeOpenCodeSessions.openCodeSessionId, openCodeSessionId), eq(ryzeSessions.userId, userId)))
     .limit(1);
-  return session ?? null;
+  const [plannerSession] = await db.select({
+    id: ryzeSessions.id,
+    telegramSubadminId: ryzeSessions.telegramSubadminId,
+    telegramSubadminVersion: ryzeSessions.telegramSubadminVersion,
+    status: ryzeSessions.status,
+  }).from(ryzePlannerOpenCodeSessions)
+    .innerJoin(ryzePlannerContracts, eq(ryzePlannerOpenCodeSessions.contractId, ryzePlannerContracts.contractId))
+    .innerJoin(ryzeSessions, eq(ryzePlannerOpenCodeSessions.ryzeSessionId, ryzeSessions.id))
+    .where(and(
+      eq(ryzePlannerOpenCodeSessions.ownerId, userId),
+      eq(ryzePlannerOpenCodeSessions.openCodeSessionId, openCodeSessionId),
+      eq(ryzePlannerContracts.ownerId, userId),
+      eq(ryzePlannerContracts.sessionId, ryzePlannerOpenCodeSessions.ryzeSessionId),
+      eq(ryzeSessions.userId, userId),
+    )).limit(1);
+  if (plannerSession && !await getPlannerOpenCodeSessionBinding(userId, openCodeSessionId)) return null;
+  if (session && plannerSession) return null;
+  return plannerSession ?? session ?? null;
+}
+
+export async function getPlannerOpenCodeSessionBinding(userId: number, openCodeSessionId: string) {
+  await requireDb();
+  const mapping = getSqlite().prepare(`SELECT contractId, ownerId, ryzeSessionId
+    FROM ryze_planner_opencode_sessions WHERE ownerId = ? AND openCodeSessionId = ?`).get(userId, openCodeSessionId) as {
+      contractId: string; ownerId: number; ryzeSessionId: string;
+    } | undefined;
+  if (!mapping || Number(mapping.ownerId) !== userId) return null;
+  const contract = new SQLiteRyzePlannerContractStore(getSqlite()).get(userId, mapping.contractId);
+  if (!contract || contract.sessionId !== mapping.ryzeSessionId) return null;
+  return {
+    contractId: contract.contractId,
+    ownerId: contract.ownerId,
+    taskId: contract.taskId,
+    sessionId: contract.sessionId,
+    contractDigest: contract.contractDigest,
+    status: contract.status,
+  };
 }
 
 export async function isTelegramSenderAllowed(userId: number, telegramUserId: string, telegramUsername?: string) {
@@ -852,6 +1055,9 @@ export async function getOpenCodeSessionId(userId: number, ryzeSessionId: string
 
 export async function saveOpenCodeSessionId(userId: number, ryzeSessionId: string, openCodeSessionId: string) {
   const db = await requireDb();
+  const [plannerMapping] = await db.select({ contractId: ryzePlannerOpenCodeSessions.contractId })
+    .from(ryzePlannerOpenCodeSessions).where(eq(ryzePlannerOpenCodeSessions.openCodeSessionId, openCodeSessionId)).limit(1);
+  if (plannerMapping) throw new Error("Cannot reuse a planner-contract OpenCode session for an ordinary Ryze session.");
   const ownedSession = await db.select({ id: ryzeSessions.id }).from(ryzeSessions)
     .where(and(eq(ryzeSessions.id, ryzeSessionId), eq(ryzeSessions.userId, userId))).limit(1);
   if (!ownedSession[0]) throw new Error("Cannot link an OpenCode session to a Ryze session owned by another user.");
@@ -862,9 +1068,33 @@ export async function saveOpenCodeSessionId(userId: number, ryzeSessionId: strin
     });
 }
 
+export async function savePlannerOpenCodeSessionId(userId: number, contractId: string, openCodeSessionId: string) {
+  await requireDb();
+  if (!Number.isSafeInteger(userId) || userId < 1 || !/^[A-Za-z0-9_-]{8,100}$/.test(openCodeSessionId)) {
+    throw new Error("Planner OpenCode session identity is invalid.");
+  }
+  const sqlite = getSqlite();
+  return sqlite.transaction(() => {
+    const contract = new SQLiteRyzePlannerContractStore(sqlite).get(userId, contractId);
+    if (!contract) throw new Error("Planner OpenCode session owner/task/session binding is invalid.");
+    if (contract.status !== "PREPARED") throw new Error("Planner OpenCode session can only be bound to a prepared contract.");
+    const existing = sqlite.prepare("SELECT openCodeSessionId FROM ryze_planner_opencode_sessions WHERE contractId = ?").get(contractId) as { openCodeSessionId: string } | undefined;
+    if (existing) {
+      if (existing.openCodeSessionId === openCodeSessionId) return;
+      throw new Error("Planner contract already has a different OpenCode session; refusing remap.");
+    }
+    const collision = sqlite.prepare(`SELECT 1 AS found FROM ryze_opencode_sessions WHERE openCodeSessionId = ?
+      UNION ALL SELECT 1 AS found FROM ryze_planner_opencode_sessions WHERE openCodeSessionId = ? LIMIT 1`).get(openCodeSessionId, openCodeSessionId);
+    if (collision) throw new Error("OpenCode session is already bound to another Ryze session or planner contract.");
+    sqlite.prepare(`INSERT INTO ryze_planner_opencode_sessions (contractId, ownerId, ryzeSessionId, openCodeSessionId)
+      VALUES (?, ?, ?, ?)`).run(contractId, userId, contract.sessionId, openCodeSessionId);
+  })();
+}
+
 export async function clearOpenCodeSessionMappings(userId: number) {
   const db = await requireDb();
   await db.delete(ryzeOpenCodeSessions).where(eq(ryzeOpenCodeSessions.userId, userId));
+  await db.delete(ryzePlannerOpenCodeSessions).where(eq(ryzePlannerOpenCodeSessions.ownerId, userId));
 }
 
 export async function createTask(userId: number, sessionId: string, prompt: string, action: string) {

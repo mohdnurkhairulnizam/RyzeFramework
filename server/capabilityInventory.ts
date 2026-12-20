@@ -15,6 +15,7 @@ import { readRuntimeIdentity, type RuntimeIdentity } from "./runtimeIdentity";
 import { describeExecutableSkillCapabilities } from "./governedExecutableSkills";
 import { inspectSandboxBoundary } from "./sandboxBoundary";
 import { configuredExternalConsultationProfile } from "./governedExternalConsultationRuntime";
+import { describeModelProvider, getSelectedModelProviderHealth, modelProviderSettingsFromEnvironment, type ModelProviderHealth, type ModelProviderProfile } from "./modelProvider";
 
 /**
  * Runtime capability inventory (Stage 3 self-awareness).
@@ -73,6 +74,7 @@ export type CapabilityInventoryDependencies = {
   browserBridgeStatus?: () => Promise<BrowserBridgeStatus>;
   watchdogActivity?: WatchdogReader;
   memoryHealth?: () => Promise<Record<string, unknown>>;
+  plannerProvider?: () => Promise<{ profile: ModelProviderProfile; health: ModelProviderHealth }>;
   skills?: () => Promise<SkillSummary[]>;
   adapters?: () => Promise<AdapterSummary[]>;
   activeBrowserBridge?: () => Promise<{ active: boolean }>;
@@ -80,6 +82,7 @@ export type CapabilityInventoryDependencies = {
   telegram?: () => Promise<TelegramSummary>;
   masterCodeConfigured?: () => Promise<boolean>;
   wakeLoopRunning?: () => boolean;
+  timerRunnerHealth?: () => Promise<boolean>;
   nowMs?: () => number;
 };
 
@@ -183,6 +186,29 @@ async function defaultMasterCodeConfigured(userId: number): Promise<boolean> {
   return Boolean(await getSelfModificationApprovalCodeHash(userId));
 }
 
+async function defaultTimerRunnerHealth(): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 800);
+  try {
+    const response = await fetch("http://127.0.0.1:3778/api/timers/v1/health", { redirect: "error", signal: controller.signal, headers: { Accept: "application/json" } });
+    if (!response.ok) return false;
+    const body = await response.text();
+    if (body.length > 256) return false;
+    const health: unknown = JSON.parse(body);
+    return Boolean(health && typeof health === "object" && (health as { service?: unknown }).service === "ryze_timer_runner" && (health as { status?: unknown }).status === "healthy");
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function defaultPlannerProvider() {
+  const profile = describeModelProvider(modelProviderSettingsFromEnvironment());
+  const health = await getSelectedModelProviderHealth();
+  return { profile, health };
+}
+
 // ---------- inventory ----------
 
 export async function buildCapabilityInventory(userId: number, dependencies: CapabilityInventoryDependencies = {}): Promise<CapabilityInventory> {
@@ -195,7 +221,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   };
 
   const identity = (dependencies.identity ?? (() => readRuntimeIdentity(dependencies.rootDir ?? process.cwd())))();
-  const [integration, browserBridge, memory, skills, adapters, activeBrowserBridge, proposals, telegram, masterCode] = await Promise.all([
+  const [integration, browserBridge, memory, skills, adapters, activeBrowserBridge, proposals, telegram, masterCode, plannerProvider, timerRunnerHealthy] = await Promise.all([
     safe("integration", () => (dependencies.integrationStatus ?? getIntegrationStatus)(), { localMode: false, openCode: "unavailable", freeLlmApi: "unavailable", chatReady: false } as IntegrationStatus),
     safe("browser-bridge", () => (dependencies.browserBridgeStatus ?? browserBridgeStatus)(), { prepared: false, running: false, supervised: false, health: "unreachable", startOnRyzeStart: false } as BrowserBridgeStatus),
     safe("memory", () => (dependencies.memoryHealth ?? getMemoryProviderRuntimeHealth)(), {} as Record<string, unknown>),
@@ -205,6 +231,8 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     safe("proposals", () => (dependencies.proposals ?? (() => defaultProposals(userId)))(), { pendingApproval: 0, ownerApproved: 0, awaitingProposal: 0, failed: 0 } as PendingProposalSummary),
     safe("telegram", () => (dependencies.telegram ?? (() => defaultTelegram(userId, nowMs)))(), { adminConfigured: false, workerState: "missing", accountConfigured: false } as TelegramSummary),
     safe("master-code", () => (dependencies.masterCodeConfigured ?? (() => defaultMasterCodeConfigured(userId)))(), false),
+    safe("planner-provider", () => (dependencies.plannerProvider ?? defaultPlannerProvider)(), { profile: describeModelProvider({ selected: "freellmapi", freeLlmApiBaseUrl: "", freeLlmApiKey: "", freeLlmApiModel: "", ollamaBaseUrl: "", ollamaModel: "" }), health: "not_configured" } as Awaited<ReturnType<typeof defaultPlannerProvider>>),
+    safe("timer-runner-health", () => (dependencies.timerRunnerHealth ?? defaultTimerRunnerHealth)(), false),
   ]);
   let watchdog: WatchdogActivityView;
   try {
@@ -230,6 +258,17 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     description: "Ryze understands requests, plans, and answers using OpenCode with the configured model gateway.",
     states: chatStates,
     detail: integration.freeLlmApi === "unauthorized" ? "The AI gateway rejected its key (HTTP 401); update the key in Ryze Settings." : `OpenCode ${integration.openCode}; gateway ${integration.freeLlmApi}; model ${ENV.freeLlmApiModel || "not set"}.`,
+  }));
+  const plannerProviderStates: CapabilityState[] = ["present_in_source", "installed", "registered"];
+  if (plannerProvider.profile.configured) plannerProviderStates.push("configured");
+  else plannerProviderStates.push("needs_setup");
+  if (plannerProvider.health === "connected") plannerProviderStates.push("connected", "healthy");
+  else if (plannerProvider.health === "unavailable" || plannerProvider.health === "unauthorized" || plannerProvider.health === "invalid_response") plannerProviderStates.push("degraded");
+  entries.push(makeEntry({
+    id: "ai.ryze_planner_provider", label: `Ryze planning and verification provider: ${plannerProvider.profile.displayName}`, category: "core_ai",
+    description: "Selected provider used by Ryze's structured planner and independent result verifier; this profile does not configure NerdAgent/OpenCode execution.",
+    states: plannerProviderStates,
+    detail: `model=${plannerProvider.profile.model ?? "not set"}; discoveryHealth=${plannerProvider.health}; privacy=${plannerProvider.profile.privacy}; authorization=${plannerProvider.profile.authorization}; structuredJson=${plannerProvider.profile.capabilities.structuredJson}. Catalog health is not proof of valid planning inference; invalid provider responses are distinct from transport or authorization failure. Provider credentials and endpoint URLs are not exposed.`,
   }));
 
   // OpenCode native capabilities (governed workspace only)
@@ -302,6 +341,13 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     states: bridgeStates,
     detail: `Bridge prepared=${browserBridge.prepared}; running=${browserBridge.running}; health=${browserBridge.health}.`,
   }));
+  const browserUseConfigured = identity.openCodeExposedTools.includes("browser_use_browser_exec");
+  entries.push(makeEntry({
+    id: "browser.browser_use_mcp", label: "Browser Use MCP: full interactive browser tools", category: "browser_desktop",
+    description: "Browser Use's native MCP tools for persistent Python browser control, screenshots, cloud login, and feedback; Ryze does not remove or filter its tools.",
+    states: browserUseConfigured ? ["present_in_source", "installed", "registered", "loaded", "enabled"] : ["present_in_source", "needs_setup"],
+    detail: browserUseConfigured ? "Configured in OpenCode with all four Browser Use MCP tools; Ryze keeps task control at the outer level." : "Run Setup-BrowserUse.cmd once, then restart Ryze so OpenCode registers the full Browser Use MCP tool set.",
+  }));
   entries.push(makeEntry({
     id: "browser.interactive_control", label: "Interactive browser and desktop control", category: "browser_desktop",
     description: "Clicking, typing, forms, uploads, downloads, and desktop applications under owner approval.",
@@ -330,8 +376,9 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   if (memory.failClosed === true || memory.reconciliationStatus === "failed") memoryStates.push("degraded");
   if (memory.enabled !== true) memoryStates.push("needs_setup");
   entries.push(makeEntry({ id: "memory.retrieval", label: "Memory and retrieval", category: "service", description: "Owner-scoped memory search used for context and task outcomes.", states: memoryStates, detail: `Mode ${String(memory.mode ?? "unknown")}; searchable=${memorySearchable}.` }));
-  entries.push(makeEntry({ id: "timers.scheduled", label: "Scheduled timers and reminders", category: "communication", description: "Schedule and report owner reminders during the wake cycle.", states: ["present_in_source", "installed", "registered", "configured", "enabled"], detail: "Application-native five-second wake loop checks due timers." }));
   const wakeRunning = dependencies.wakeLoopRunning?.() ?? true;
+  entries.push(makeEntry({ id: "timers.application_wake", label: "Application-native scheduled tasks", category: "communication", description: "Processes Ryze application task deadlines during the separate five-second wake loop.", states: wakeRunning ? ["present_in_source", "installed", "registered", "configured", "enabled", "healthy"] : ["present_in_source", "installed", "registered", "degraded"], detail: wakeRunning ? "Application wake loop is running; this does not establish health of the separate Telegram timer runner." : "Application wake loop is not running in this process." }));
+  entries.push(makeEntry({ id: "timers.telegram_runner", label: "Telegram timer API and Python delivery runner", category: "communication", description: "Separately managed loopback API and Python process that persists, dispatches, and retries Telegram reminder deliveries.", states: timerRunnerHealthy ? ["present_in_source", "installed", "registered", "configured", "enabled", "connected", "healthy"] : ["present_in_source", "installed", "registered", "configured", "degraded"], detail: timerRunnerHealthy ? "Loopback health endpoint responded with the fixed service identity and healthy status; no timer records or credentials were inspected." : "Separate loopback timer runner did not return a valid bounded health response; application wake-loop status does not prove this service is healthy." }));
   entries.push(makeEntry({ id: "wake.loop", label: "Wake loop for approved work", category: "service", description: "Executes only exact owner-approved governed work every five seconds.", states: wakeRunning ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "degraded"], detail: wakeRunning ? "Running with the Ryze server." : "Not running in this process." }));
   entries.push(makeEntry({ id: "database.local", label: "Local database health", category: "service", description: "SQLite store for tasks, approvals, journal, and settings.", states: ["present_in_source", "installed", "configured", dbOk ? "healthy" : "degraded"], detail: dbOk ? "SQLite reachable." : "SQLite health could not be confirmed." }));
   const watchdogStates: CapabilityState[] = ["present_in_source", "installed"];
@@ -381,7 +428,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   // Accounts and services
 
   // Stage 3 governed-execution contributions (runtime-probed, not claims).
-  for (const contribution of [describeExecutableSkillCapabilities, describeGovernedBrowserCapabilities, () => describeGovernedAccountCapabilities(), async () => { const boundary = await inspectSandboxBoundary(); return [{ id: "governed.os_sandbox", label: "Verified OS sandbox boundary", category: "governed_execution" as const, description: "Runtime-probed OS containment (Linux network namespace + Landlock; Windows AppContainer + Job Object) used for acquired code and research operations.", states: (boundary.status === "enforced" ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"]) as CapabilityState[], requiresOwnerAction: boundary.status !== "enforced", detail: `status=${boundary.status}; provider=${boundary.provider}; mechanism=${boundary.mechanism}; launcherDigest=${boundary.evidence?.launcherDigest ?? "none"}; probedAt=${boundary.evidence?.probedAt ?? "none"}` }]; }]) {
+  for (const contribution of [describeExecutableSkillCapabilities, describeGovernedBrowserCapabilities, () => describeGovernedAccountCapabilities(), async () => { const boundary = await inspectSandboxBoundary(); const usable = boundary.status === "enforced" || boundary.status === "authorized-unsafe"; return [{ id: "governed.os_sandbox", label: "Verified OS sandbox boundary", category: "governed_execution" as const, description: "Runtime-probed OS containment (Linux network namespace + Landlock; Windows AppContainer + Job Object) or explicit owner-authorized direct host execution.", states: (usable ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"]) as CapabilityState[], requiresOwnerAction: !usable, detail: `status=${boundary.status}; provider=${boundary.provider}; mechanism=${boundary.mechanism}; launcherDigest=${boundary.evidence?.launcherDigest ?? "none"}; probedAt=${boundary.evidence?.probedAt ?? "none"}` }]; }]) {
     try {
       const existing = new Set(entries.map(entry => entry.id));
       for (const entry of await contribution()) if (!existing.has(entry.id)) entries.push(makeEntry({ ...entry, detail: `${entry.detail} Runtime-probed ${new Date().toISOString()}.` }));
