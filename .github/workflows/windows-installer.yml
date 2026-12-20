@@ -27,6 +27,17 @@ jobs:
           git config core.autocrlf false
           git reset --hard $env:GITHUB_SHA
 
+      - name: Parse-check Browser Use Windows setup script
+        shell: pwsh
+        run: |
+          $scriptPath = Join-Path $env:GITHUB_WORKSPACE 'scripts/windows/Install-BrowserUse.ps1'
+          $tokens = $null; $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+
       - name: Build and audit the Windows source package
         shell: pwsh
         run: |

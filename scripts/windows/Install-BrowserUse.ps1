@@ -1,5 +1,6 @@
 $ErrorActionPreference = "Stop"
 $Version = "1.0.12"
+$PlaywrightVersion = "1.65.3"
 $DataRoot = Join-Path $env:LOCALAPPDATA "RyzeFramework"
 $RuntimeRoot = Join-Path $DataRoot "browser-use-runtime"
 $Python = Join-Path $RuntimeRoot "Scripts\python.exe"
@@ -24,9 +25,17 @@ if ($LASTEXITCODE -ne 0 -or $InstalledVersion.Trim() -ne $Version) {
   throw "Browser Use version check failed. Expected $Version, received '$InstalledVersion'."
 }
 
-Write-Host "Installing the local Chromium browser through the pinned Browser Use CLI."
-& $BrowserUse install
-if ($LASTEXITCODE -ne 0) { throw "Could not install the local Chromium browser for the Browser Use environment." }
+if (Get-Command uvx -ErrorAction SilentlyContinue) {
+  Write-Host "Installing the local Chromium browser through the pinned Browser Use CLI."
+  & $BrowserUse install
+  if ($LASTEXITCODE -ne 0) { throw "Could not install the local Chromium browser for the Browser Use environment." }
+} else {
+  Write-Host "uvx is not installed; installing pinned Playwright and Chromium in the isolated Browser Use runtime."
+  & $Python -m pip install --disable-pip-version-check --no-input "playwright==$PlaywrightVersion"
+  if ($LASTEXITCODE -ne 0) { throw "Could not install Playwright==$PlaywrightVersion in the Browser Use environment." }
+  & $Python -m playwright install chromium
+  if ($LASTEXITCODE -ne 0) { throw "Could not install Chromium in the Browser Use environment." }
+}
 
 Write-Host "Installed browser-use==$InstalledVersion in $RuntimeRoot"
 Write-Host "Installed Browser Use's local Chromium browser."
