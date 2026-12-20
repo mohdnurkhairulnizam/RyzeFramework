@@ -427,40 +427,12 @@ export default function Home() {
       toast.error(mutationError.message);
     },
   });
-  const stage1SelfTest = trpc.ryze.stage1SelfTest.useMutation({
-    onSuccess: result => {
-      setStage1Console(result.consoleText);
-      toast.success("Stage 1 self-test completed. Review PASS, WARN, and NOT_RUN results.");
-    },
-    onError: mutationError => {
-      setStage1Console(`RYZE STAGE 1 SELF-TEST FAILED\n\n${mutationError.message}`);
-      toast.error(mutationError.message);
-    },
-  });
-  const stage2SelfTest = trpc.ryze.stage2SelfTest.useMutation({
-    onSuccess: result => {
-      setStage2Console(result.consoleText);
-      toast.success(
-        result.ok
-          ? "Stage 2 preflight completed. Windows acceptance remains a separate step."
-          : "Stage 2 preflight found an issue. Review the report."
-      );
-    },
-    onError: mutationError => {
-      setStage2Console(`RYZE STAGE 2 PREFLIGHT FAILED\n\n${mutationError.message}`);
-      toast.error(mutationError.message);
-    },
-  });
-  const providerFaultSelfTest = trpc.ryze.providerFaultSelfTest.useMutation({
-    onSuccess: result => { setProviderFaultConsole(result.consoleText); toast.success("Provider fault self-test completed. Review the report."); },
-    onError: mutationError => { setProviderFaultConsole(`RYZE PROVIDER FAULT SELF-TEST FAILED\n\n${mutationError.message}`); toast.error(mutationError.message); },
-  });
+  const [selectedPrivateBackup, setSelectedPrivateBackup] = useState("");
   const privateBackup = trpc.ryze.privateBackup.useMutation({
     onSuccess: async result => { await utils.ryze.privateBackups.invalidate(); toast.success(`Private backup created: ${result.backupDirectory}`); },
     onError: mutationError => toast.error(mutationError.message),
   });
   const privateBackups = trpc.ryze.privateBackups.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
-  const [selectedPrivateBackup, setSelectedPrivateBackup] = useState("");
   const privateRestore = trpc.ryze.requestPrivateRestore.useMutation({
     onSuccess: result => toast.success(`${result.name} is queued. Stop and restart Ryze to apply it.`),
     onError: mutationError => toast.error(mutationError.message),
@@ -469,9 +441,6 @@ export default function Home() {
     if (!selectedPrivateBackup && privateBackups.data?.[0]) setSelectedPrivateBackup(privateBackups.data[0].backupPath);
   }, [privateBackups.data, selectedPrivateBackup]);
   const [baselineConsole, setBaselineConsole] = useState("");
-  const [stage1Console, setStage1Console] = useState("");
-  const [stage2Console, setStage2Console] = useState("");
-  const [providerFaultConsole, setProviderFaultConsole] = useState("");
   const updateSettings = trpc.ryze.updateSettings.useMutation({
     onSuccess: async () => {
       await refresh();
@@ -829,15 +798,6 @@ export default function Home() {
           runBaseline={() => operationalBaseline.mutate()}
           baselineRunning={operationalBaseline.isPending}
           baselineConsole={baselineConsole}
-          runStage1SelfTest={() => stage1SelfTest.mutate()}
-          stage1SelfTestRunning={stage1SelfTest.isPending}
-          stage1Console={stage1Console}
-          runStage2SelfTest={() => stage2SelfTest.mutate()}
-          stage2SelfTestRunning={stage2SelfTest.isPending}
-          stage2Console={stage2Console}
-          runProviderFaultSelfTest={() => providerFaultSelfTest.mutate()}
-          providerFaultSelfTestRunning={providerFaultSelfTest.isPending}
-          providerFaultConsole={providerFaultConsole}
           runPrivateBackup={() => privateBackup.mutate()}
           privateBackupRunning={privateBackup.isPending}
           privateBackups={privateBackups.data ?? []}
@@ -1914,15 +1874,6 @@ function SettingsView({
   runBaseline,
   baselineRunning,
   baselineConsole,
-  runStage1SelfTest,
-  stage1SelfTestRunning,
-  stage1Console,
-  runStage2SelfTest,
-  stage2SelfTestRunning,
-  stage2Console,
-  runProviderFaultSelfTest,
-  providerFaultSelfTestRunning,
-  providerFaultConsole,
   runPrivateBackup,
   privateBackupRunning,
   privateBackups,
@@ -2012,15 +1963,6 @@ function SettingsView({
   runBaseline: () => void;
   baselineRunning: boolean;
   baselineConsole: string;
-  runStage1SelfTest: () => void;
-  stage1SelfTestRunning: boolean;
-  stage1Console: string;
-  runStage2SelfTest: () => void;
-  stage2SelfTestRunning: boolean;
-  stage2Console: string;
-  runProviderFaultSelfTest: () => void;
-  providerFaultSelfTestRunning: boolean;
-  providerFaultConsole: string;
   runPrivateBackup: () => void;
   privateBackupRunning: boolean;
   privateBackups: { name: string; backupPath: string; modifiedAt: string; kind: string }[];
@@ -2317,86 +2259,6 @@ function SettingsView({
                 {!privateBackups.length ? <p className="mt-2 text-[11px] text-slate-500">No protected Ryze backups were found under Documents\RyzeFramework-backups.</p> : null}
               </div>
             </div>
-          </section>
-          <section className="rounded-[1.5rem] border border-violet-300/15 bg-violet-300/[0.04] p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-violet-100">
-              <ShieldCheck className="size-4 text-violet-300" /> Stage 1 acceptance self-test
-            </div>
-            <p className="mt-3 text-xs leading-5 text-slate-400">
-              Runs safe local checks for runtime configuration, the server-side action boundary, worker prerequisites, file limits, and integration status. It never sends a Telegram message, enters a login code, or exposes secrets. Results marked NOT_RUN require the real target-Windows test.
-            </p>
-            <Button
-              onClick={runStage1SelfTest}
-              disabled={!localBuild || stage1SelfTestRunning}
-              className="mt-4 w-full rounded-xl bg-violet-400/15 text-violet-100 hover:bg-violet-400/25"
-            >
-              {stage1SelfTestRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldCheck className="mr-2 size-4" />}
-              {stage1SelfTestRunning ? "Running self-test…" : "Run Stage 1 self-test"}
-            </Button>
-            {stage1Console ? (
-              <div className="mt-5 border-t border-white/[0.08] pt-4">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs font-semibold text-slate-200">Acceptance report</p>
-                  <Button
-                    variant="outline"
-                    onClick={() => { void navigator.clipboard.writeText(stage1Console); toast.success("Stage 1 report copied to clipboard."); }}
-                    className="h-8 rounded-lg border-white/10 px-2 text-xs text-slate-200"
-                  >
-                    <Copy className="mr-1.5 size-3.5" /> Copy
-                  </Button>
-                </div>
-                <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-white/[0.06] bg-[#05070d] p-3 text-[11px] leading-5 text-slate-400">{stage1Console}</pre>
-                <p className="mt-2 text-[11px] text-slate-500">Copy this report here for review. It intentionally excludes secrets and Telegram message contents.</p>
-              </div>
-            ) : null}
-          </section>
-          <section className="rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.04] p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100">
-              <ClipboardCheck className="size-4 text-cyan-300" /> Stage 2 acceptance preflight
-            </div>
-            <p className="mt-3 text-xs leading-5 text-slate-400">
-              Runs focused memory, identity, governance, owner-scope, and export tests using synthetic fixtures in a temporary folder. It does not read or change your Ryze database, files, credentials, Telegram session, or backups. Windows restart, ACL, and real backup/restore checks remain separate.
-            </p>
-            <Button
-              onClick={runStage2SelfTest}
-              disabled={!localBuild || stage2SelfTestRunning}
-              className="mt-4 w-full rounded-xl bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25"
-            >
-              {stage2SelfTestRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ClipboardCheck className="mr-2 size-4" />}
-              {stage2SelfTestRunning ? "Running isolated tests…" : "Run Stage 2 preflight"}
-            </Button>
-            {stage2Console ? (
-              <div className="mt-5 border-t border-white/[0.08] pt-4">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs font-semibold text-slate-200">Stage 2 test log</p>
-                  <Button
-                    variant="outline"
-                    onClick={() => { void navigator.clipboard.writeText(stage2Console); toast.success("Stage 2 test log copied to clipboard."); }}
-                    className="h-8 rounded-lg border-white/10 px-2 text-xs text-slate-200"
-                  >
-                    <Copy className="mr-1.5 size-3.5" /> Copy
-                  </Button>
-                </div>
-                <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-white/[0.06] bg-[#05070d] p-3 text-[11px] leading-5 text-slate-400">{stage2Console}</pre>
-                <p className="mt-2 text-[11px] text-slate-500">Copy the full log and paste it into your review conversation. It is designed to omit secrets and private user content.</p>
-              </div>
-            ) : null}
-          </section>
-          <section className="rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.04] p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100">
-              <Network className="size-4 text-cyan-300" /> Provider fault self-test
-            </div>
-            <p className="mt-3 text-xs leading-5 text-slate-400">
-              Simulates timeout, rate limit, refusal, and malformed responses locally. It never contacts FreeLLMAPI, reads secrets, changes configuration, or sends Telegram messages.
-            </p>
-            <Button onClick={runProviderFaultSelfTest} disabled={!localBuild || providerFaultSelfTestRunning} className="mt-4 w-full rounded-xl bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25">
-              {providerFaultSelfTestRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Network className="mr-2 size-4" />}
-              {providerFaultSelfTestRunning ? "Running simulation…" : "Run provider fault self-test"}
-            </Button>
-            {providerFaultConsole ? <div className="mt-5 border-t border-white/[0.08] pt-4">
-              <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold text-slate-200">Provider fault report</p><Button variant="outline" onClick={() => { void navigator.clipboard.writeText(providerFaultConsole); toast.success("Provider fault report copied to clipboard."); }} className="h-8 rounded-lg border-white/10 px-2 text-xs text-slate-200"><Copy className="mr-1.5 size-3.5" /> Copy</Button></div>
-              <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-white/[0.06] bg-[#05070d] p-3 text-[11px] leading-5 text-slate-400">{providerFaultConsole}</pre>
-            </div> : null}
           </section>
           {baselineConsole ? (
             <section className="rounded-[1.5rem] border border-white/[0.08] bg-black/30 p-5">
