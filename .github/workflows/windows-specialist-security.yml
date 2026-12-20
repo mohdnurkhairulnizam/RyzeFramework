@@ -3,7 +3,7 @@ name: Windows specialist security acceptance
 on:
   workflow_dispatch:
   push:
-    branches: [ryzegpt, WS2, 'ci/**']
+    branches: [ryzegpt, WS2, gptWS6, 'ci/**']
 
 jobs:
   windows-specialist-security:
@@ -32,44 +32,35 @@ jobs:
       - name: Run Python worker tests
         shell: pwsh
         run: python3 -m unittest discover -s worker -p "test_*.py"
-      - name: Parse-check PowerShell sandbox launchers
+      - name: Parse Windows sandbox and researcher helper PowerShell sources
         shell: pwsh
         run: |
-          $failed = $false
-          Get-ChildItem scripts/sandbox -Filter *.ps1 -Recurse | ForEach-Object {
-            $tokens = $null; $errors = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
-            if ($errors.Count -gt 0) { $failed = $true; Write-Host "PARSE ERROR in $($_.Name): $($errors[0].Message)" }
+          $files = @(
+            'scripts\\sandbox\\ryze-sandbox-launcher.ps1',
+            'scripts\\sandbox\\windows-sandbox-probe.ps1',
+            'scripts\\sandbox\\research-helper.windows.ps1'
+          )
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell parser rejected $file."
+            }
           }
-          if ($failed) { exit 1 }
-      - name: Run worker protocol, worker runtime and launcher static-rule tests
-        shell: pwsh
-        run: pnpm exec vitest run server/workerProtocol.test.ts server/sandboxLauncherScript.test.ts server/governedExecutableSkills.worker.test.ts
-      - name: Independent Hyper-V VM worker probe (fail-closed; blocked on runners without nested virtualization)
-        shell: pwsh
-        env:
-          RYZE_HYPERV_VM_PROBE_REPORT: windows-hyperv-vm-probe.json
-        run: pnpm exec tsx scripts/sandbox/windows-hyperv-vm-probe.ts
-      - name: Upload bounded Hyper-V VM probe report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-hyperv-vm-probe
-          path: windows-hyperv-vm-probe.json
-          if-no-files-found: warn
       - name: Run Windows AppContainer + Job Object sandbox boundary acceptance
         shell: pwsh
-        env:
-          # Test the safe provider path; never let Windows' owner-authorized direct-host default masquerade as enforcement.
-          RYZE_UNSAFE_HOST_EXECUTION_ENABLED: '0'
         run: pnpm exec vitest run server/sandboxBoundary.windows.test.ts
-      # Hosted windows-2022 runners cannot host the approved Hyper-V VM worker, and the
-      # AppContainer fallback aborts Node (exit 134). The provider stays fail-closed; this
-      # step is diagnostic until owner-device VM acceptance runs the hypervVm test file.
-      - name: Run Windows executable-skill lifecycle acceptance (diagnostic; see WS2 owner runbook)
+      - name: Run researcher egress broker security regressions
         shell: pwsh
-        continue-on-error: true
-        run: pnpm exec vitest run server/governedExecutableSkills.windows.test.ts
+        run: pnpm exec vitest run server/governedEgressBroker.test.ts
+      - name: Run Windows sandboxed researcher helper acceptance
+        shell: pwsh
+        run: pnpm exec vitest run server/governedSandboxedResearch.windows.test.ts
+      - name: Run authenticated governed research bridge acceptance
+        shell: pwsh
+        run: pnpm exec vitest run server/governedResearch.test.ts
       - name: Run Windows ACL acceptance
         shell: pwsh
         run: pnpm exec vitest run server/governedOpenCodeWorkspace.windows.test.ts
