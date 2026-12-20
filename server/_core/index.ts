@@ -77,9 +77,6 @@ async function startServer() {
     assertLocalAuthConfiguration();
     await getDb();
     const owner = await ensureLocalOwner();
-    const { initializeGovernedBrowserRuntime, reconcileGovernedBrowserStartup } = await import("../governedBrowserRuntime");
-    await initializeGovernedBrowserRuntime().catch(error => console.error("[browser] runtime initialization failed", error instanceof Error ? error.message : error));
-    await reconcileGovernedBrowserStartup(owner.id).catch(error => console.error("[browser] startup reconciliation failed", error instanceof Error ? error.message : error));
     await reconcileResearchRuns(owner.id).catch(error => console.error("[research-runs] startup reconciliation failed", error instanceof Error ? error.message : error));
     const recovery = await recoverGovernedOpenCodeStartup(owner.id);
     if (recovery.interrupted > 0 || recovery.decisions.length > 0) {

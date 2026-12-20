@@ -68,7 +68,6 @@ class TestWatchdog(unittest.TestCase):
         self.assertGreater(activity["pid"], 0)
         self.assertEqual(activity["activity"], "monitoring")
         self.assertEqual(activity["serviceStatuses"]["ryze"], "healthy")
-        self.assertEqual(activity["serviceStatuses"]["browser_bridge"], "not_owner_enabled")
         self.assertEqual(set(activity), {
             "schemaVersion", "pid", "activity", "currentService", "updatedAt", "lastCheckAt",
             "serviceStatuses", "failureCounts", "restartCounts", "rollbackRequired", "lastRecovery",
@@ -83,20 +82,6 @@ class TestWatchdog(unittest.TestCase):
         auth = next(call[3] for call in self.prober.calls if call[1] == 4096)
         self.assertTrue(auth.startswith("Basic "))
         self.assertNotIn("a" * 64, auth)
-
-    def test_browser_bridge_uses_persisted_owner_enabled_preference(self):
-        self.wd._probe_set()
-        self.assertFalse(any(port == 8000 for _, port, _, _ in self.prober.calls))
-        (self.local / "service-start-preferences.json").write_text(json.dumps({
-            "schemaVersion": 1, "telegramWorker": True, "browserBridge": True,
-            "updatedAt": "2026-12-06T00:00:00Z",
-        }), encoding="utf-8")
-        self.wd._probe_set()
-        self.assertTrue(any(port == 8000 for _, port, _, _ in self.prober.calls))
-        (self.local / "service-start-preferences.json").write_text('{"schemaVersion": 1, "browserBridge": false}', encoding="utf-8")
-        self.prober.calls.clear()
-        self.wd._probe_set()
-        self.assertFalse(any(port == 8000 for _, port, _, _ in self.prober.calls))
 
     def test_free_llm_api_auth_required_is_healthy(self):
         import urllib.error
@@ -146,22 +131,6 @@ class TestWatchdog(unittest.TestCase):
         self.assertEqual(record["diagnostic_ref"], records[0].name)
         self.assertNotIn("logs", record)
         self.assertEqual(self.posted, [record])
-
-    def test_browser_bridge_restart_waits_for_health_confirmation(self):
-        (self.local / "service-start-preferences.json").write_text(json.dumps({
-            "schemaVersion": 1, "telegramWorker": False, "browserBridge": True,
-        }), encoding="utf-8")
-        pid_path = self.local / "browser-bridge" / "browser_bridge.pid"
-        pid_path.parent.mkdir()
-        pid_path.write_text("303")
-        self.info[303] = ("python.exe", "python -m uvicorn browser_bridge:app --port 8000")
-        self.prober.statuses[(8000, "/health")] = [ProbeResult("unreachable")] * 4 + [ProbeResult("healthy")]
-        self.wd.wait = lambda _seconds: None
-        for _ in range(3): self.wd.run_once()
-        self.assertEqual(self.invoked, ["browser_bridge"])
-        record = json.loads(next(self.incidents.glob("incident-*.json")).read_text())
-        self.assertEqual(record["service"], "browser_bridge")
-        self.assertEqual(record["state"], "recovered")
 
     def test_restart_requires_verified_recorded_pid(self):
         self.info[101] = ("python.exe", "python unrelated.py")

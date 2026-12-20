@@ -25,7 +25,6 @@ const selfCapabilityMocks = vi.hoisted(() => ({
   requestSelfCapabilityInspection: vi.fn(),
 }));
 const catalogAdapterPersistenceMocks = vi.hoisted(() => ({
-  activateBrowserBridgeCatalogAdapterProposal: vi.fn(),
   approveCatalogAdapterProposal: vi.fn(),
   blockCatalogAdapterProposal: vi.fn(),
   editCatalogAdapterProposal: vi.fn(),
@@ -151,7 +150,7 @@ describe("authenticated PROJECT RYZE procedures", () => {
     expect(catalogAdapterPersistenceMocks.getCatalogAdapterProposal).toHaveBeenNthCalledWith(2, 2, ownerProposal.id);
   });
 
-  it("requires the inspected hash and explicit dashboard confirmation for approval and activation", async () => {
+  it("requires the inspected hash and explicit dashboard confirmation for adapter approval", async () => {
     const owner = callerFor(1);
     const command = {
       proposalId: "catalog_adapter_1234567890abcdef",
@@ -160,15 +159,10 @@ describe("authenticated PROJECT RYZE procedures", () => {
       requestedFrom: "dashboard" as const,
     };
     catalogAdapterPersistenceMocks.approveCatalogAdapterProposal.mockResolvedValue({ status: "approved" });
-    catalogAdapterPersistenceMocks.activateBrowserBridgeCatalogAdapterProposal.mockResolvedValue({ status: "active" });
 
     await expect(owner.ryze.approveCatalogAdapterProposal(command)).resolves.toEqual({ status: "approved" });
-    await expect(owner.ryze.activateBrowserBridgeCatalogAdapterProposal(command)).resolves.toEqual({ status: "active" });
     expect(catalogAdapterPersistenceMocks.approveCatalogAdapterProposal).toHaveBeenCalledWith(1, command.proposalId, command.expectedProposalHash);
-    expect(catalogAdapterPersistenceMocks.activateBrowserBridgeCatalogAdapterProposal).toHaveBeenCalledWith(1, command.proposalId, command.expectedProposalHash);
-
     await expect(owner.ryze.approveCatalogAdapterProposal({ ...command, ownerConfirmed: false })).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    await expect(owner.ryze.activateBrowserBridgeCatalogAdapterProposal({ ...command, requestedFrom: "api" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(owner.ryze.approveCatalogAdapterProposal({ ...command, expectedProposalHash: "stale" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 

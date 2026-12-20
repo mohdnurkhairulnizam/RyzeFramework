@@ -73,15 +73,15 @@ function bulletLines(entries: CapabilityEntry[], budget: number, includeDetail =
 function browserCapabilityNote(inventory: CapabilityInventory) {
   const browserUse = inventory.entries.find(entry => entry.id === "browser.browser_use_mcp");
   return browserUse?.disposition === "available_now"
-    ? "Browser Bridge only retrieves public HTTPS pages. Full interactive browser work is provided separately by Browser Use MCP; Ryze leaves its four native tools intact and controls the task at the outer level."
-    : "Browser Bridge only retrieves public HTTPS pages. Full interactive browser work is available after running Setup-BrowserUse.cmd and restarting Ryze; Ryze will expose Browser Use's complete native MCP tool set.";
+    ? "Browser Use's native MCP tools are Ryze's sole browser route. Its browser_exec tool runs Python in the Browser Use process and can access that process's environment and files; this is not isolated by Ryze."
+    : "Browser Use's native MCP tools are Ryze's sole browser route. Run Setup-BrowserUse.cmd and restart Ryze to expose them. Its browser_exec tool runs Python in the Browser Use process and can access that process's environment and files; this is not isolated by Ryze.";
 }
 
 function relevantEntries(inventory: CapabilityInventory, intent: CapabilityIntent): { entries: CapabilityEntry[]; note: string | null } {
   const all = inventory.entries;
   switch (intent.topic) {
     case "browser":
-      return { entries: all.filter(entry => entry.id.startsWith("browser.") || entry.id === "tool.ryze_browser_bridge_browse"), note: browserCapabilityNote(inventory) };
+      return { entries: all.filter(entry => entry.id.startsWith("browser.")), note: browserCapabilityNote(inventory) };
     case "files":
       return { entries: all.filter(entry => entry.id.startsWith("files.") || entry.id === "tool.ryze_list_files" || entry.id === "tool.ryze_generate_note" || entry.id === "opencode.native_workspace_tools"), note: "Ryze can list files you sent, save bounded generated files, and edit files only inside owner-approved governed workspaces. It has no general access to your disk." };
     case "accounts":

@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { catalogAdapterProposalHash, createCatalogAdapterProposal, validateCatalogAdapterInIsolation } from "./catalogAdapterEvolution";
-import { browserBridgeRecipeRegistry, createBrowserBridgeAdapterProposal } from "./browserBridgeAdapter";
 import type { PublicApiCatalogEntry } from "./publicApiCatalog";
 import { eq } from "drizzle-orm";
 import { ryzeCatalogAdapterProposals } from "../drizzle/schema";
@@ -127,7 +126,6 @@ describe("durable governed catalog-adapter proposals", () => {
       ownerApprovalId: approved!.ownerApprovalId,
       rollbackCheckpointId: "rollback_catalog_001",
     })).rejects.toThrow(/dedicated owner-reviewed adapter lifecycle/);
-    await expect(persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id)).rejects.toThrow(/Only the fixed Browser Bridge proposal/);
   });
 
   it("requires static validation before owner approval and keeps activation separate", async () => {
@@ -149,43 +147,11 @@ describe("durable governed catalog-adapter proposals", () => {
     await expect(persistence.transitionCatalogAdapterProposal(owner!.id, saved.id, { status: "active" })).rejects.toThrow(/dedicated owner-reviewed adapter lifecycle/);
   });
 
-  it("activates an approved Browser Bridge proposal with a rollback checkpoint", async () => {
-    const owner = await db.getUserByOpenId("catalog-persistence-owner");
-    const saved = await persistence.saveCatalogAdapterProposal(owner!.id, createBrowserBridgeAdapterProposal(owner!.id));
-    const validated = await persistence.validateStoredCatalogAdapterProposal(owner!.id, saved.id);
-    expect(validated?.status).toBe("validated");
-    const approved = await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
-    expect(approved?.status).toBe("approved");
-    await expect(persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id, "b".repeat(64))).rejects.toThrow(/hash is stale/);
-    const active = await persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id);
-    expect(active).toMatchObject({
-      status: "active",
-      ownerApprovalId: expect.stringMatching(/^adapter_approval_/),
-      rollbackCheckpointId: expect.stringMatching(/^adapter_rollback_/),
-    });
-    expect((await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge"))?.id).toBe(saved.id);
-
-    // Mirrors the packaged sidecar: a successful crawl reports a null error.
-    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ success: true, url: "https://example.com/", markdown: "Example Domain", error: null }) }));
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      const { createOpenCodeLiveToolRegistry } = await import("./openCodeLiveTools");
-      const tool = createOpenCodeLiveToolRegistry().get("ryze_browser_bridge_browse");
-      expect(tool).toBeDefined();
-      const result = await tool!.execute({ url: "https://example.com" }, {
-        ownerId: owner!.id,
-        origin: { kind: "dashboard", ownerId: owner!.id, senderId: "test" },
-        requestedBy: "model",
-        ownerConfirmed: false,
-        runtime: "enabled",
-        maximumRisk: "L0_READ",
-      });
-      expect(result).toMatchObject({ success: true, url: "https://example.com/" });
-      expect(result).toMatchObject({ error: "" });
-      expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:8000/browse", expect.objectContaining({ method: "POST" }));
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it("does not expose the retired Browser Bridge or Ryze CDP tools", async () => {
+    const { createOpenCodeLiveToolRegistry } = await import("./openCodeLiveTools");
+    const names = createOpenCodeLiveToolRegistry().list().map(tool => tool.name);
+    expect(names).not.toContain("ryze_browser_bridge_browse");
+    expect(names.some(name => name.startsWith("ryze_browser_"))).toBe(false);
   });
 
   it("edits by creating a new proposal and blocks the old row instead of deleting history", async () => {
@@ -228,48 +194,7 @@ describe("durable governed catalog-adapter proposals", () => {
     expect(await persistence.getCatalogAdapterProposal(intruder!.id, saved.id)).toBeNull();
     expect(await persistence.validateStoredCatalogAdapterProposal(intruder!.id, saved.id)).toBeNull();
     expect(await persistence.approveCatalogAdapterProposal(intruder!.id, saved.id)).toBeNull();
-    expect(await persistence.activateBrowserBridgeCatalogAdapterProposal(intruder!.id, saved.id)).toBeNull();
     expect((await persistence.getCatalogAdapterProposal(owner!.id, saved.id))?.status).toBe("validated");
-  });
-
-  it("archives an active adapter without deleting it and restores it only as blocked", async () => {
-    await db.upsertUser({ openId: "catalog-persistence-archive-owner", name: "Archive owner", role: "user" });
-    const owner = await db.getUserByOpenId("catalog-persistence-archive-owner");
-    const proposal = createBrowserBridgeAdapterProposal(owner!.id);
-    proposal.proposal.revision = "2.0.1";
-    proposal.proposalHash = catalogAdapterProposalHash({ proposal: proposal.proposal, catalog: proposal.catalog, boundary: proposal.boundary });
-    const saved = await persistence.saveCatalogAdapterProposal(owner!.id, proposal);
-    await persistence.validateStoredCatalogAdapterProposal(owner!.id, saved.id);
-    await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
-    await persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id);
-    expect((await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge"))?.id).toBe(saved.id);
-    expect(browserBridgeRecipeRegistry.getActive("ryze-browser-bridge")).toBeDefined();
-
-    const archived = await persistence.removeCatalogAdapterProposal(owner!.id, saved.id);
-    expect(archived).toMatchObject({ status: "blocked", archivedAt: expect.any(Date) });
-    expect(browserBridgeRecipeRegistry.getActive("ryze-browser-bridge")).toBeUndefined();
-    expect(await persistence.getCatalogAdapterProposal(owner!.id, saved.id)).toMatchObject({ id: saved.id, status: "blocked" });
-    expect(await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge")).toBeNull();
-
-    const restored = await persistence.restoreCatalogAdapterProposal(owner!.id, saved.id);
-    expect(restored).toMatchObject({ status: "blocked", archivedAt: null });
-    expect(await persistence.getActiveCatalogAdapterProposal(owner!.id, "ryze-browser-bridge")).toBeNull();
-    await expect(persistence.restoreCatalogAdapterProposal(owner!.id, saved.id)).rejects.toThrow(/Only archived/);
-  });
-
-  it("revokes runtime access when an active adapter transitions to blocked", async () => {
-    const owner = await db.getUserByOpenId("catalog-persistence-owner");
-    const proposal = createBrowserBridgeAdapterProposal(owner!.id);
-    proposal.proposal.revision = "2.0.2";
-    proposal.proposalHash = catalogAdapterProposalHash({ proposal: proposal.proposal, catalog: proposal.catalog, boundary: proposal.boundary });
-    const saved = await persistence.saveCatalogAdapterProposal(owner!.id, proposal);
-    await persistence.validateStoredCatalogAdapterProposal(owner!.id, saved.id);
-    await persistence.approveCatalogAdapterProposal(owner!.id, saved.id);
-    await persistence.activateBrowserBridgeCatalogAdapterProposal(owner!.id, saved.id);
-    expect(browserBridgeRecipeRegistry.getActive("ryze-browser-bridge")).toBeDefined();
-    const blocked = await persistence.blockCatalogAdapterProposal(owner!.id, saved.id);
-    expect(blocked?.status).toBe("blocked");
-    expect(browserBridgeRecipeRegistry.getActive("ryze-browser-bridge")).toBeUndefined();
   });
 
   it("retries a blocked proposal as a new hash and preserves the blocked row", async () => {

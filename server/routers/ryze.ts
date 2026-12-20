@@ -102,9 +102,7 @@ import { browseSkillCatalog, getSkillCatalogEntry } from "../skillCatalog";
 import { activateSkillCatalogProposal, approveSkillCatalogProposal, createSkillCatalogProposal, disableSkillTreeEntry, reviewSkillCatalogProposal, rollbackSkillTreeEntry, validateSkillCatalogProposal } from "../skillCatalogGovernance";
 import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
 import { createCatalogAdapterProposal } from "../catalogAdapterEvolution";
-import { activateBrowserBridgeCatalogAdapterProposal, approveCatalogAdapterProposal, blockCatalogAdapterProposal, editCatalogAdapterProposal, getCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, restoreCatalogAdapterProposal, retryBlockedCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
-import { browserBridgeAdapterReference, createBrowserBridgeAdapterProposal } from "../browserBridgeAdapter";
-import { browserBridgeStatus, prepareBrowserBridge, startBrowserBridge, stopBrowserBridge } from "../browserBridgeService";
+import { approveCatalogAdapterProposal, blockCatalogAdapterProposal, editCatalogAdapterProposal, getCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, restoreCatalogAdapterProposal, retryBlockedCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
 import {
   configureTelegramBridge,
   getTelegramBridgeStatus,
@@ -871,20 +869,6 @@ export const ryzeRouter = router({
       const owner = ownerAuthorization(ctx.user.id, "dashboard");
       return { authorization: owner, plan: planGitHubBrowserOperation(input) };
     }),
-  catalogAdapterReference: protectedProcedure.query(() => ({
-    boundary: { metadataOnly: true, executable: false, ownerApprovalRequired: true, sqliteAuthoritative: true },
-    browserBridge: browserBridgeAdapterReference(),
-  })),
-  browserBridgeStatus: protectedProcedure.query(() => browserBridgeStatus()),
-  prepareBrowserBridge: protectedProcedure.mutation(async () => {
-    try { return await prepareBrowserBridge(); }
-    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Browser Bridge setup failed." }); }
-  }),
-  startBrowserBridge: protectedProcedure.mutation(async () => {
-    try { return await startBrowserBridge(); }
-    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Browser Bridge could not be started." }); }
-  }),
-  stopBrowserBridge: protectedProcedure.mutation(() => stopBrowserBridge()),
   catalogAdapterProposals: protectedProcedure
     .input(z.object({ providerKey: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).optional() }).optional())
     .query(({ ctx, input }) => listCatalogAdapterProposals(ctx.user.id, input?.providerKey)),
@@ -909,10 +893,6 @@ export const ryzeRouter = router({
         return await saveCatalogAdapterProposal(ctx.user.id, candidate);
       } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal could not be added." }); }
     }),
-  addBrowserBridgeAdapter: protectedProcedure.mutation(async ({ ctx }) => {
-    try { return await saveCatalogAdapterProposal(ctx.user.id, createBrowserBridgeAdapterProposal(ctx.user.id)); }
-    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Browser Bridge proposal could not be added." }); }
-  }),
   validateCatalogAdapterProposal: protectedProcedure
     .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))
     .mutation(async ({ ctx, input }) => {
@@ -927,15 +907,6 @@ export const ryzeRouter = router({
         return await approveCatalogAdapterProposal(ctx.user.id, command.proposalId, command.expectedProposalHash);
       }
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Adapter proposal approval failed." }); }
-    }),
-  activateBrowserBridgeCatalogAdapterProposal: protectedProcedure
-    .input(catalogAdapterPromotionCommandSchema)
-    .mutation(async ({ ctx, input }) => {
-      try {
-        const command = parseCatalogAdapterPromotionCommand(input);
-        return await activateBrowserBridgeCatalogAdapterProposal(ctx.user.id, command.proposalId, command.expectedProposalHash);
-      }
-      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Browser Bridge activation failed." }); }
     }),
   retryBlockedCatalogAdapterProposal: protectedProcedure
     .input(z.object({ id: z.string().regex(/^catalog_adapter_[A-Za-z0-9_-]{16}$/) }))

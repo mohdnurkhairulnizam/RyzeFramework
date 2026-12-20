@@ -1,26 +1,16 @@
 import { getRuntimeServicePreferences } from "./runtimeServicePreferences";
-import { startBrowserBridge } from "./browserBridgeService";
 import { getTelegramBridgeStatus, startTelegramWorker } from "./telegramBridge";
 
 export type RuntimeRestorerDeps = {
   readPreferences: typeof getRuntimeServicePreferences;
-  browserBridgeStart: typeof startBrowserBridge;
   telegramStatus: typeof getTelegramBridgeStatus;
   telegramStart: typeof startTelegramWorker;
-  report: (service: "browserBridge" | "telegramWorker", result: "restored" | "not-configured" | "failed") => void;
+  report: (service: "telegramWorker", result: "restored" | "not-configured" | "failed") => void;
 };
 
 export function createRuntimeServiceRestorer(deps: RuntimeRestorerDeps) {
   return async function restorePreviouslyEnabledServices(): Promise<void> {
     const preferences = await deps.readPreferences();
-    if (preferences.browserBridge) {
-      try {
-        const result = await deps.browserBridgeStart({ preserveIntentOnFailure: true });
-        deps.report("browserBridge", result.running ? "restored" : "failed");
-      } catch {
-        deps.report("browserBridge", "failed");
-      }
-    }
     if (preferences.telegramWorker) {
       try {
         if (!(await deps.telegramStatus()).configured) {
@@ -38,7 +28,6 @@ export function createRuntimeServiceRestorer(deps: RuntimeRestorerDeps) {
 
 export const restorePreviouslyEnabledServices = createRuntimeServiceRestorer({
   readPreferences: getRuntimeServicePreferences,
-  browserBridgeStart: startBrowserBridge,
   telegramStatus: getTelegramBridgeStatus,
   telegramStart: startTelegramWorker,
   report: (service, result) => {

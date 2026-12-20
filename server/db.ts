@@ -7,7 +7,6 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { ensureResearchRunSchema } from "./governedResearchRuns";
 import { ensureExecutableSkillsSchema } from "./governedExecutableSkillStore";
-import { ensureGovernedBrowserSchema } from "./governedBrowserTools";
 import { nanoid } from "nanoid";
 import {
   ryzeFiles,
@@ -80,7 +79,6 @@ export async function getDb() {
     ensureExternalConsultationSchema(_sqlite);
     ensureResearchRunSchema(_sqlite);
     ensureExecutableSkillsSchema(_sqlite);
-    ensureGovernedBrowserSchema(_sqlite);
     ensureGroupListeningSchema(_sqlite);
   }
   return _db;
@@ -2031,7 +2029,7 @@ export async function addWorkerEvent(userId: number, input: { workerId: string; 
 
 export async function recordRecoveryIncident(userId: number, input: {
   incidentId: string;
-  serviceKey: "ryze" | "opencode" | "freellmapi" | "browser_bridge";
+  serviceKey: "ryze" | "opencode" | "freellmapi";
   state: "recovered" | "restart_failed" | "restart_denied_unverified_pid" | "rollback_required";
   attempt: number;
   startedAt: string;

@@ -10,14 +10,11 @@ See [`docs/windows-installation.md`](docs/windows-installation.md). For a new se
 
 Application data is kept outside the program folder under `%LOCALAPPDATA%\RyzeFramework`. Run `Stop-Ryze.cmd` before backing up. A backup includes local data and configuration, which may include your FreeLLMAPI key; keep it private.
 
-## Optional governed Browser Bridge
-
-For the packaged owner-reviewed local Crawl4AI bridge, open **Settings → Governed adapter registry** and click **Prepare local Browser Bridge**, then **Start Browser Bridge**. No manual file copy or PowerShell command is required. Ryze uses only `http://127.0.0.1:8000/browse` with `POST` and no credentials. The dashboard supports add, versioned edit, block/remove, prepare, start, and stop; approval and rollback gates still apply, and this does not enable generic browsing or unrestricted network access.
-
 ## Current capability boundary
 
 - **Safe local demo:** allowlisted memory, recall, metadata-inspection, generated-Markdown, and retry-demo workflows are available using local storage.
 - **OpenCode + FreeLLMAPI text chat:** configure the OpenAI-compatible gateway URL, optional model, and unified key in **Ryze Settings → OpenCode + FreeLLMAPI**. Use the FreeLLMAPI Dashboard button to configure upstream provider keys. Save the selected profile and restart Ryze so OpenCode reloads it. The dashboard's gateway status checks `/models`; send a prompt to verify inference. Chat prompts leave the computer for the configured gateway.
+- **Browser interaction:** use Browser Use's native MCP tools through OpenCode. The separate desktop-window tool only lists read-only window metadata; it does not control windows.
 - **Telegram user-account bridge:** configure the API ID, API hash, and phone in **Ryze Settings → Telegram account bridge**, complete the interactive login, then choose **Start receiving**. The saved startup preference restores receiving after later Ryze restarts. In groups where the account is already a member, the configured admin or sub-admin can address Ryze by mentioning or replying to it; no per-group approval list is required.
 
 The FreeLLMAPI key is stored in the protected local `.env`; it is not encrypted by Ryze and may be included in a user-created backup. Keep backups private. Telegram credentials and session data are stored in the protected local worker folder; do not include them in Git or send them in support messages.

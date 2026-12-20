@@ -220,32 +220,11 @@ export default function Home() {
     },
     onError: error => toast.error(error.message),
   });
-  const catalogAdapterReference = trpc.ryze.catalogAdapterReference.useQuery(undefined, { enabled: localBuild && isAuthenticated });
   const catalogAdapterProposals = trpc.ryze.catalogAdapterProposals.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
-  const browserBridgeStatus = trpc.ryze.browserBridgeStatus.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 5000 });
   const watchdogIncidents = trpc.ryze.watchdogIncidents.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
   const watchdogActivity = trpc.ryze.watchdogActivity.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 5000 });
-  const prepareBrowserBridge = trpc.ryze.prepareBrowserBridge.useMutation({ onSuccess: async () => { await browserBridgeStatus.refetch(); toast.success("Browser Bridge is prepared. You can start it from this dashboard."); }, onError: error => toast.error(error.message) });
-  const startBrowserBridge = trpc.ryze.startBrowserBridge.useMutation({
-    onSuccess: async result => {
-      await browserBridgeStatus.refetch();
-      if (result?.running) toast.success(result.started ? "Browser Bridge is running on the fixed loopback endpoint." : "Browser Bridge is already running; Ryze confirmed its health endpoint.");
-      else toast.error("Browser Bridge did not report healthy within 30 seconds. Check that Python 3.12 and Playwright Chromium are installed, then start it again.");
-    },
-    onError: error => toast.error(error.message),
-  });
-  const stopBrowserBridge = trpc.ryze.stopBrowserBridge.useMutation({
-    onSuccess: async result => {
-      await browserBridgeStatus.refetch();
-      if (result?.running) toast.error("Browser Bridge is still answering on 127.0.0.1:8000. Stop that process manually before retesting.");
-      else toast.success("Browser Bridge stopped.");
-    },
-    onError: error => toast.error(error.message),
-  });
-  const addBrowserBridgeAdapter = trpc.ryze.addBrowserBridgeAdapter.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Browser Bridge adapter proposal added. Validate and approve it before activation."); }, onError: error => toast.error(error.message) });
   const validateCatalogAdapterProposal = trpc.ryze.validateCatalogAdapterProposal.useMutation({ onSuccess: async result => { await catalogAdapterProposals.refetch(); toast.success(result?.status === "validated" ? "Static validation passed. Owner approval is now available." : "Static validation blocked this adapter proposal."); }, onError: error => toast.error(error.message) });
   const approveCatalogAdapterProposal = trpc.ryze.approveCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal approved. Activation remains a separate rollback-gated step."); }, onError: error => toast.error(error.message) });
-  const activateBrowserBridgeCatalogAdapterProposal = trpc.ryze.activateBrowserBridgeCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Browser Bridge activated and registered as a callable bounded tool."); }, onError: error => toast.error(error.message) });
   const retryBlockedCatalogAdapterProposal = trpc.ryze.retryBlockedCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("A fresh proposal was created. The blocked proposal remains in audit history."); }, onError: error => toast.error(error.message) });
   const blockCatalogAdapterProposal = trpc.ryze.blockCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal blocked and retained in the registry audit history."); }, onError: error => toast.error(error.message) });
   const removeCatalogAdapterProposal = trpc.ryze.removeCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal archived from the registry view; its audit history was retained."); }, onError: error => toast.error(error.message) });
@@ -750,23 +729,11 @@ export default function Home() {
                 const anchor = document.createElement("a"); anchor.href = url; anchor.download = "ryze-freellmapi-profiles.json"; anchor.click(); URL.revokeObjectURL(url);
               }}
               importProfiles={input => importFreeLlmApiProfiles.mutate(input)}
-              adapterReference={catalogAdapterReference.data}
               adapterProposals={catalogAdapterProposals.data ?? []}
-              browserBridgeStatus={browserBridgeStatus.data}
-              prepareBrowserBridge={() => prepareBrowserBridge.mutate()}
-              preparingBrowserBridge={prepareBrowserBridge.isPending}
-              startBrowserBridge={() => startBrowserBridge.mutate()}
-              startingBrowserBridge={startBrowserBridge.isPending}
-              stopBrowserBridge={() => stopBrowserBridge.mutate()}
-              stoppingBrowserBridge={stopBrowserBridge.isPending}
-              addBrowserBridgeAdapter={() => addBrowserBridgeAdapter.mutate()}
-              addingBrowserBridgeAdapter={addBrowserBridgeAdapter.isPending}
               validateCatalogAdapterProposal={id => validateCatalogAdapterProposal.mutate({ id })}
               validatingCatalogAdapterProposal={validateCatalogAdapterProposal.isPending}
               approveCatalogAdapterProposal={proposal => approveCatalogAdapterProposal.mutate({ proposalId: proposal.id, expectedProposalHash: proposal.proposalHash, ownerConfirmed: true, requestedFrom: "dashboard" })}
               approvingCatalogAdapterProposal={approveCatalogAdapterProposal.isPending}
-              activateBrowserBridgeCatalogAdapterProposal={proposal => activateBrowserBridgeCatalogAdapterProposal.mutate({ proposalId: proposal.id, expectedProposalHash: proposal.proposalHash, ownerConfirmed: true, requestedFrom: "dashboard" })}
-              activatingBrowserBridgeCatalogAdapterProposal={activateBrowserBridgeCatalogAdapterProposal.isPending}
               retryBlockedCatalogAdapterProposal={id => retryBlockedCatalogAdapterProposal.mutate({ id })}
               retryingBlockedCatalogAdapterProposal={retryBlockedCatalogAdapterProposal.isPending}
               blockCatalogAdapterProposal={id => blockCatalogAdapterProposal.mutate({ id })}
@@ -829,7 +796,7 @@ function notificationStatusLabel(status: string) {
 function WatchdogActivityPanel({ activity }: { activity?: { state: string; pid: number | null; activity: string | null; currentService: string | null; updatedAt: string | null; lastCheckAt: string | null; serviceStatuses: Partial<Record<string, string>>; failureCounts: Partial<Record<string, number>>; restartCounts: Partial<Record<string, number>>; rollbackRequired: boolean } }) {
   const labels: Record<string, string> = { running: "Running", stopped: "Stopped — review needed", stale: "Heartbeat is old", not_detected: "Not detected", unavailable: "Status unavailable" };
   const tone = activity?.state === "running" ? "text-emerald-200" : activity?.state === "stopped" || activity?.state === "unavailable" ? "text-rose-200" : "text-amber-200";
-  const services = ["ryze", "opencode", "freellmapi", "browser_bridge"];
+  const services = ["ryze", "opencode", "freellmapi"];
   return (
     <section className="mt-4 rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.035] p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1645,24 +1612,12 @@ function TelegramSettingsCard({
   );
 }
 
-function BrowserBridgeAdapterCard({
-  reference,
+function CatalogAdapterRegistryCard({
   proposals,
-  browserBridgeStatus,
-  prepareBrowserBridge,
-  preparingBrowserBridge,
-  startBrowserBridge,
-  startingBrowserBridge,
-  stopBrowserBridge,
-  stoppingBrowserBridge,
-  add,
-  adding,
   validate,
   validating,
   approve,
   approving,
-  activate,
-  activating,
   retry,
   retrying,
   block,
@@ -1674,23 +1629,11 @@ function BrowserBridgeAdapterCard({
   edit,
   editing,
 }: {
-  reference?: { browserBridge?: { providerKey: string; origin: string; path: string; method: "POST"; authMode: "none"; setup: string; status: string } };
   proposals: any[];
-  browserBridgeStatus?: { prepared: boolean; running: boolean; supervised?: boolean; health?: string; directory: string; origin: string; path: string; startOnRyzeStart: boolean };
-  prepareBrowserBridge: () => void;
-  preparingBrowserBridge: boolean;
-  startBrowserBridge: () => void;
-  startingBrowserBridge: boolean;
-  stopBrowserBridge: () => void;
-  stoppingBrowserBridge: boolean;
-  add: () => void;
-  adding: boolean;
   validate: (id: string) => void;
   validating: boolean;
   approve: (id: string) => void;
   approving: boolean;
-  activate: (id: string) => void;
-  activating: boolean;
   retry: (id: string) => void;
   retrying: boolean;
   block: (id: string) => void;
@@ -1711,32 +1654,14 @@ function BrowserBridgeAdapterCard({
   useEffect(() => {
     setDraft(selected ? JSON.stringify(selected, null, 2) : "");
   }, [selectedId, selected]);
-  const bridge = reference?.browserBridge;
   return (
     <CatalogAdapterReviewPanel>
     <section className="rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.035] p-5 xl:col-span-2">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100"><Network className="size-4 text-cyan-300" /> Governed adapter registry</div>
+        <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100"><Network className="size-4 text-cyan-300" /> Catalog adapter registry</div>
         <Badge className={proposals.some(proposal => proposal.status === "active") ? "border border-cyan-300/20 bg-cyan-300/10 text-cyan-200" : "border border-amber-300/20 bg-amber-300/10 text-amber-200"}>{proposals.some(proposal => proposal.status === "active") ? "callable active" : "proposal-only"}</Badge>
       </div>
       <p className="mt-3 text-xs leading-5 text-slate-400">Block disables a proposal but keeps it visible. Remove archives it from this view without deleting its SQLite audit history; archived proposals remain blocked and can be restored.</p>
-      <div className="mt-4 rounded-xl border border-white/[0.07] bg-black/10 p-4">
-        <div className="flex items-center justify-between gap-3"><span className="text-xs font-semibold text-slate-200">Ryze Browser Bridge</span><Badge className="border border-cyan-300/20 bg-cyan-300/10 text-cyan-200">fixed contract</Badge></div>
-        <div className="mt-3 grid gap-2 text-[11px] text-slate-400 sm:grid-cols-2">
-          <div>Origin: <code className="text-cyan-200">{bridge?.origin ?? "http://127.0.0.1:8000"}</code></div>
-          <div>Path: <code className="text-cyan-200">{bridge?.path ?? "/browse"}</code></div>
-          <div>Method: <code className="text-cyan-200">{bridge?.method ?? "POST"}</code></div>
-          <div>Auth mode: <code className="text-cyan-200">{bridge?.authMode ?? "none"}</code></div>
-        </div>
-        <p className="mt-3 text-[11px] leading-5 text-slate-500">Use these dashboard controls to prepare and run the packaged, owner-reviewed bridge. No PowerShell command or manual file copy is required. Ryze sends no credentials to it and does not accept arbitrary URLs or generic HTTP destinations.</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {!browserBridgeStatus?.prepared ? <Button onClick={prepareBrowserBridge} disabled={preparingBrowserBridge} className="bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25">{preparingBrowserBridge ? "Preparing Python dependencies…" : "Prepare local Browser Bridge"}</Button> : null}
-          {browserBridgeStatus?.prepared && !browserBridgeStatus.running ? <Button onClick={startBrowserBridge} disabled={startingBrowserBridge} className="bg-emerald-400/15 text-emerald-100 hover:bg-emerald-400/25">{startingBrowserBridge ? "Starting…" : "Start Browser Bridge"}</Button> : null}
-          {browserBridgeStatus?.running ? <Button onClick={stopBrowserBridge} disabled={stoppingBrowserBridge} variant="outline" className="border-rose-300/20 text-rose-200 hover:bg-rose-300/10">{stoppingBrowserBridge ? "Stopping…" : "Stop Browser Bridge"}</Button> : null}
-          <Button onClick={add} disabled={adding} variant="outline" className="border-cyan-300/20 text-cyan-100 hover:bg-cyan-300/10">{adding ? "Adding…" : "Add adapter proposal"}</Button>
-        </div>
-        <p className="mt-2 text-[10px] text-slate-500">Status: {browserBridgeStatus?.running ? "running (health confirmed)" : browserBridgeStatus?.prepared ? `prepared, not running (${browserBridgeStatus?.health ?? "unchecked"})` : "not prepared"}{browserBridgeStatus?.running && browserBridgeStatus?.supervised === false ? " — started outside this Ryze session; use Stop to end it" : ""}. After Ryze restarts, Browser Bridge is {browserBridgeStatus?.startOnRyzeStart ? "set to start automatically" : "set to stay off"} based on the last Start/Stop choice.</p>
-      </div>
       <div className="mt-4 flex items-center justify-between gap-3">
         <p className="text-xs font-semibold text-slate-300">{showArchived ? "Archived proposals" : "Adapter proposals"}</p>
         <Button variant="outline" onClick={() => setShowArchived(value => !value)} className="border-white/10 text-xs text-slate-300 hover:bg-white/5">
@@ -1751,14 +1676,13 @@ function BrowserBridgeAdapterCard({
               {!proposal.archivedAt ? <>
                 {["proposed", "isolated"].includes(proposal.status) ? <Button variant="outline" disabled={validating} onClick={() => validate(proposal.id)} className="border-cyan-300/20 text-xs text-cyan-100 hover:bg-cyan-300/10">{validating ? "Validating…" : "Static validate"}</Button> : null}
                 {proposal.status === "validated" ? <Button disabled={approving} onClick={() => approve(proposal)} className="bg-emerald-400/15 text-xs text-emerald-100 hover:bg-emerald-400/25">{approving ? "Approving…" : "Approve owner action"}</Button> : null}
-                {proposal.status === "approved" ? <Button disabled={activating} onClick={() => activate(proposal)} className="bg-cyan-400/15 text-xs text-cyan-100 hover:bg-cyan-400/25">{activating ? "Activating…" : "Activate live adapter"}</Button> : null}
-                {proposal.status === "blocked" ? <Button variant="outline" disabled={retrying} onClick={() => retry(proposal.id)} className="border-amber-300/20 text-xs text-amber-100 hover:bg-amber-300/10">{retrying ? "Retrying…" : "Retry proposal"}</Button> : null}
+                                {proposal.status === "blocked" ? <Button variant="outline" disabled={retrying} onClick={() => retry(proposal.id)} className="border-amber-300/20 text-xs text-amber-100 hover:bg-amber-300/10">{retrying ? "Retrying…" : "Retry proposal"}</Button> : null}
                 {proposal.status !== "blocked" ? <Button variant="outline" disabled={blocking} onClick={() => block(proposal.id)} className="border-amber-300/20 text-xs text-amber-100 hover:bg-amber-300/10">{blocking ? "Blocking…" : "Block"}</Button> : null}
                 <Button variant="outline" disabled={removing} onClick={() => remove(proposal.id)} className="border-rose-300/20 text-xs text-rose-200 hover:bg-rose-300/10">{removing ? "Removing…" : "Remove"}</Button>
               </> : <Button variant="outline" disabled={restoring} onClick={() => restore(proposal.id)} className="border-cyan-300/20 text-xs text-cyan-100 hover:bg-cyan-300/10">{restoring ? "Restoring…" : "Restore"}</Button>}
             </div>
           </div>
-          {proposal.archivedAt ? <p className="mt-2 text-[10px] text-slate-400">Archived from the registry view; this blocked SQLite audit record is retained.</p> : proposal.status === "approved" ? <p className="mt-2 text-[10px] text-emerald-200">Owner-approved. Activate to create the rollback checkpoint and expose the fixed Browser Bridge tool.</p> : proposal.status === "active" ? <p className="mt-2 text-[10px] text-cyan-200">Active callable tool: ryze_browser_bridge_browse. It sends only bounded HTTPS page requests through the fixed local bridge.</p> : proposal.status === "blocked" ? <p className="mt-2 text-[10px] text-amber-200">Blocked audit record retained. Retry creates a fresh proposal without deleting this history.</p> : null}
+          {proposal.archivedAt ? <p className="mt-2 text-[10px] text-slate-400">Archived from the registry view; this blocked SQLite audit record is retained.</p> : proposal.status === "blocked" ? <p className="mt-2 text-[10px] text-amber-200">Blocked audit record retained. Retry creates a fresh proposal without deleting this history.</p> : null}
         </div>)}
         {!visibleProposals.length ? <p className="text-xs text-slate-500">{showArchived ? "No adapter proposals are archived." : "No adapter proposals have been added."}</p> : null}
       </div>
@@ -1808,7 +1732,7 @@ function SelfModificationApprovalCard() {
         <div className="flex items-center gap-2 text-sm font-semibold text-violet-100"><ShieldCheck className="size-4 text-violet-300" /> Governed self-modification approvals</div>
         <Badge className="border border-violet-300/20 bg-violet-300/10 text-violet-200">owner approval required</Badge>
       </div>
-      <p className="mt-3 text-xs leading-5 text-slate-400">General approval workspace for bounded capabilities such as image generation. Use the single master code configured in Settings; every approval is still bound to one proposal, its exact hash, its goal, and its delivery target. This is separate from the Browser Bridge adapter registry.</p>
+      <p className="mt-3 text-xs leading-5 text-slate-400">General approval workspace for bounded capabilities such as image generation. Use the single master code configured in Settings; every approval is still bound to one proposal, its exact hash, its goal, and its delivery target.</p>
       <div className="mt-4 space-y-3">
         {visible.map((proposal: any) => {
           const tested = proposal.status === "tested";
@@ -1890,17 +1814,7 @@ function SettingsView({
   deleteProfile,
   exportProfiles,
   importProfiles,
-  adapterReference,
   adapterProposals,
-  browserBridgeStatus,
-  prepareBrowserBridge,
-  preparingBrowserBridge,
-  startBrowserBridge,
-  startingBrowserBridge,
-  stopBrowserBridge,
-  stoppingBrowserBridge,
-  addBrowserBridgeAdapter,
-  addingBrowserBridgeAdapter,
   blockCatalogAdapterProposal,
   blockingCatalogAdapterProposal,
   removeCatalogAdapterProposal,
@@ -1911,8 +1825,6 @@ function SettingsView({
   validatingCatalogAdapterProposal,
   approveCatalogAdapterProposal,
   approvingCatalogAdapterProposal,
-  activateBrowserBridgeCatalogAdapterProposal,
-  activatingBrowserBridgeCatalogAdapterProposal,
   retryBlockedCatalogAdapterProposal,
   retryingBlockedCatalogAdapterProposal,
   editCatalogAdapterProposal,
@@ -1979,17 +1891,7 @@ function SettingsView({
   deleteProfile: (id: string) => void;
   exportProfiles: (passphrase: string) => Promise<void>;
   importProfiles: (input: { serialized: string; passphrase: string }) => void;
-  adapterReference?: any;
   adapterProposals: any[];
-  browserBridgeStatus?: { prepared: boolean; running: boolean; supervised?: boolean; health?: string; directory: string; origin: string; path: string; startOnRyzeStart: boolean };
-  prepareBrowserBridge: () => void;
-  preparingBrowserBridge: boolean;
-  startBrowserBridge: () => void;
-  startingBrowserBridge: boolean;
-  stopBrowserBridge: () => void;
-  stoppingBrowserBridge: boolean;
-  addBrowserBridgeAdapter: () => void;
-  addingBrowserBridgeAdapter: boolean;
   blockCatalogAdapterProposal: (id: string) => void;
   blockingCatalogAdapterProposal: boolean;
   removeCatalogAdapterProposal: (id: string) => void;
@@ -2000,8 +1902,6 @@ function SettingsView({
   validatingCatalogAdapterProposal: boolean;
   approveCatalogAdapterProposal: (proposal: any) => void;
   approvingCatalogAdapterProposal: boolean;
-  activateBrowserBridgeCatalogAdapterProposal: (proposal: any) => void;
-  activatingBrowserBridgeCatalogAdapterProposal: boolean;
   retryBlockedCatalogAdapterProposal: (id: string) => void;
   retryingBlockedCatalogAdapterProposal: boolean;
   editCatalogAdapterProposal: (input: { id: string; proposal: any }) => void;
@@ -2128,24 +2028,12 @@ function SettingsView({
             <SelfModificationApprovalCard />
           ) : null}
           {localBuild ? (
-            <BrowserBridgeAdapterCard
-              reference={adapterReference}
+            <CatalogAdapterRegistryCard
               proposals={adapterProposals}
-              browserBridgeStatus={browserBridgeStatus}
-              prepareBrowserBridge={prepareBrowserBridge}
-              preparingBrowserBridge={preparingBrowserBridge}
-              startBrowserBridge={startBrowserBridge}
-              startingBrowserBridge={startingBrowserBridge}
-              stopBrowserBridge={stopBrowserBridge}
-              stoppingBrowserBridge={stoppingBrowserBridge}
-              add={addBrowserBridgeAdapter}
-              adding={addingBrowserBridgeAdapter}
               validate={validateCatalogAdapterProposal}
               validating={validatingCatalogAdapterProposal}
               approve={approveCatalogAdapterProposal}
               approving={approvingCatalogAdapterProposal}
-              activate={activateBrowserBridgeCatalogAdapterProposal}
-              activating={activatingBrowserBridgeCatalogAdapterProposal}
               retry={retryBlockedCatalogAdapterProposal}
               retrying={retryingBlockedCatalogAdapterProposal}
               block={blockCatalogAdapterProposal}

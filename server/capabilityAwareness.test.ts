@@ -58,12 +58,10 @@ function dependencies(overrides: Partial<CapabilityInventoryDependencies> = {}):
     listTools: () => createOpenCodeLiveToolRegistry().list().map(tool => ({ name: tool.name, description: tool.description, risk: tool.risk })),
     integrationStatus: async () => ({ localMode: true, openCode: "connected", freeLlmApi: "connected", chatReady: true }),
     plannerProvider: async () => ({ profile: { id: "ollama", displayName: "Ollama (local loopback)", apiCompatibility: "ollama-native-chat", model: "qwen2.5", privacy: "local_loopback", configured: true, authorization: "none_required", capabilities: { chat: true, structuredJson: true, toolCalling: false } }, health: "connected" }),
-    browserBridgeStatus: async () => ({ prepared: true, running: false, supervised: false, health: "unreachable", startOnRyzeStart: false }) as never,
     watchdogActivity: () => ({ state: "running", serviceStatuses: {}, failureCounts: {}, restartCounts: {}, rollbackRequired: false }) as never,
     memoryHealth: async () => ({ mode: "sqlite", enabled: true, searchable: true, failClosed: false, reconciliationStatus: "ok", canonicalSqliteAvailable: true }),
     skills: async () => [{ skillId: "brief-writer", status: "active", tier: "evolving", validationStatus: "passed", activeDeclarative: true, permissions: ["L0_READ"] }],
     adapters: async () => [],
-    activeBrowserBridge: async () => ({ active: false }),
     proposals: async () => ({ pendingApproval: 1, ownerApproved: 0, awaitingProposal: 0, failed: 0 }),
     telegram: async () => ({ adminConfigured: true, workerState: "online", accountConfigured: true }),
     masterCodeConfigured: async () => true,
@@ -167,7 +165,10 @@ describe("capability inventory", () => {
     expect(byId.get("tool.ryze_inspect_capabilities")!.disposition).toBe("available_now");
     expect(byId.get("tool.ryze_list_files")!.states).toContain("unavailable");
     expect(byId.get("tool.ryze_list_files")!.disposition).toBe("unavailable");
-    expect(byId.get("tool.ryze_browser_bridge_browse")!.disposition).toBe("available_after_setup");
+    expect(byId.has("tool.ryze_browser_bridge_browse")).toBe(false);
+    expect(byId.has("browser.bridge_public_pages")).toBe(false);
+    expect(byId.has("browser.interactive_cdp_control")).toBe(false);
+    expect(byId.has("browser.interactive_approval_gating")).toBe(false);
     expect(byId.get("browser.browser_use_mcp")!.disposition).toBe("available_after_setup");
     expect(byId.get("browser.interactive_control")!.disposition).toBe("available_after_setup");
     expect(byId.get("accounts.github")!.disposition).toBe("available_after_setup");
@@ -281,7 +282,6 @@ describe("snapshot comparison", () => {
     expect(answer).toMatch(/Capability check — Ryze 1\.0\.2/);
     expect(answer).toMatch(/Version changed: 1\.0\.0 → 1\.0\.2/);
     expect(answer).toMatch(/Source revision changed/);
-    expect(answer).toMatch(/Browser Bridge only retrieves public HTTPS pages/);
     expect(answer.length).toBeLessThanOrEqual(3800);
     const composed = composeCapabilityAnswer(await buildCapabilityReport(owner.id, dependencies()), { isCapabilityQuestion: true, topic: "browser" });
     expect(composed).toMatch(/Available after setup/);

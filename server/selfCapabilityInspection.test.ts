@@ -9,17 +9,6 @@ function healthFixtures() {
       freeLlmApi: "unauthorized" as const,
       chatReady: false,
     })),
-    browserBridgeStatus: vi.fn(async () => ({
-      prepared: true,
-      running: true,
-      supervised: false,
-      health: "healthy" as const,
-      directory: "C:/private/browser-bridge",
-      origin: "http://127.0.0.1:8000",
-      path: "/health",
-      checkedAt: "2026-12-12T00:00:00.000Z",
-      startOnRyzeStart: true,
-    })),
     watchdogActivity: vi.fn(() => ({
       state: "running" as const,
       pid: 1234,
@@ -66,13 +55,11 @@ describe("WP-6 owner-scoped self-capability inspection", () => {
       state: "degraded",
       checkedAt: "2026-12-12T00:00:00.000Z",
       integration: { localMode: true, openCode: "connected", freeLlmApi: "unauthorized", chatReady: false },
-      browserBridge: { prepared: true, running: true, supervised: false, health: "healthy", startOnRyzeStart: true },
       watchdog: { state: "running", pid: 1234, rollbackRequired: false, restartCounts: { ryze: 1 } },
       memory: { mode: "projection-only", enabled: true, searchable: false, failClosed: false, reconciliationStatus: "healthy", canonicalSqliteAvailable: true },
     });
     expect(JSON.stringify(report)).not.toContain("PRIVATE_CONFIGURATION_ERROR");
     expect(JSON.stringify(report)).not.toContain("PRIVATE_MANIFEST_HASH");
-    expect(JSON.stringify(report)).not.toContain("C:/private/browser-bridge");
   });
 
   it("keeps unavailable checks bounded and reports the limitation instead of throwing", async () => {
@@ -80,7 +67,6 @@ describe("WP-6 owner-scoped self-capability inspection", () => {
       listTools: () => [],
       now: () => "fixed",
       integrationStatus: vi.fn(async () => { throw new Error("provider secret and filesystem path"); }),
-      browserBridgeStatus: vi.fn(async () => { throw new Error("private bridge diagnostics"); }),
       memoryHealth: vi.fn(async () => { throw new Error("private memory diagnostics"); }),
       watchdogActivity: vi.fn(() => ({
         state: "unavailable" as const,
@@ -99,9 +85,8 @@ describe("WP-6 owner-scoped self-capability inspection", () => {
 
     expect(report.health.state).toBe("degraded");
     expect(report.health.integration).toEqual({ localMode: false, openCode: "unavailable", freeLlmApi: "unavailable", chatReady: false });
-    expect(report.health.browserBridge).toMatchObject({ running: false, health: "unreachable" });
     expect(report.health.memory).toMatchObject({ failClosed: true, reconciliationStatus: "unavailable" });
-    expect(JSON.stringify(report)).not.toMatch(/provider secret|private bridge|private memory/);
+    expect(JSON.stringify(report)).not.toMatch(/provider secret|private memory/);
   });
 
   it("requires a valid authenticated owner before building a request report", async () => {

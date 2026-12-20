@@ -72,7 +72,7 @@ class ProbeResult:
 
 class HttpProber:
     """HTTP is restricted to the four exact loopback GET targets."""
-    ALLOWED = {(3777, "/health"), (4096, "/api/info"), (31415, "/v1/models"), (8000, "/health")}
+    ALLOWED = {(3777, "/health"), (4096, "/api/info"), (31415, "/v1/models")}
 
     def __init__(self, timeout: float = PROBE_TIMEOUT_SECONDS, opener=urllib.request.urlopen):
         self.timeout, self.opener = timeout, opener
@@ -141,7 +141,7 @@ class Watchdog:
                  post_incident: Callable[[dict], bool] | None = None,
                  clock: Callable[[], float] = time.time,
                  iso_clock: Callable[[], str] = utc_now,
-                 wait: Callable[[float], None] = time.sleep):
+                 ):
         self.install_dir, self.data_dir = install_dir, data_dir
         self.incident_dir = data_dir / "incidents"
         self.activity_file = data_dir / "activity.json"
@@ -150,8 +150,7 @@ class Watchdog:
         self.invoke = invoke or self.invoke_fixed_script
         self.post_incident = post_incident or self.post_incident_to_ryze
         self.clock, self.iso_clock = clock, iso_clock
-        self.wait = wait
-        self.failure_counts = {key: 0 for key in ("ryze", "opencode", "freellmapi", "browser_bridge")}
+        self.failure_counts = {key: 0 for key in ("ryze", "opencode", "freellmapi")}
         self.restart_times: dict[str, list[float]] = {key: [] for key in self.failure_counts}
         self.last_restart: dict[str, float] = {}
         self.rollback_required = False
@@ -161,17 +160,6 @@ class Watchdog:
         self.last_check_at: str | None = None
         self.last_recovery: dict | None = None
         self.manifest_target = load_freellmapi_target(install_dir / MANIFEST_RELATIVE)
-
-    def _preference_enabled(self, service: str) -> bool:
-        if service != "browser_bridge":
-            return False
-        try:
-            value = json.loads((self.data_dir.parent / "service-start-preferences.json").read_text(encoding="utf-8"))
-            if value.get("schemaVersion") != 1:
-                return False
-            return value.get("browserBridge") is True
-        except (OSError, ValueError, AttributeError):
-            return False
 
     def _run_fixed_command(self, command: list[str], timeout: int) -> int:
         try:
@@ -195,7 +183,6 @@ class Watchdog:
     def invoke_fixed_script(self, service: str) -> bool:
         start = self.install_dir / "scripts/windows/Start-Ryze.ps1"
         stop = self.install_dir / "scripts/windows/Stop-Ryze.ps1"
-        bridge = self.install_dir / "scripts/windows/Start-BrowserBridge.ps1"
         try:
             if service == "ryze":
                 restart = self.install_dir / "scripts/windows/Restart-Ryze-ForWatchdog.ps1"
@@ -204,15 +191,6 @@ class Watchdog:
                 return self._run_fixed_command(
                     ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(restart)], 300
                 ) == 0
-            if service == "browser_bridge":
-                if not bridge.is_file():
-                    return False
-                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(bridge)],
-                                 cwd=str(self.install_dir), stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 shell=False, creationflags=flags)
-                return True
             if service not in {"ryze", "opencode", "freellmapi"} or not start.is_file() or not stop.is_file():
                 return False
             stop_result = self._run_fixed_command(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(stop), "-WatchdogRestart"], 60)
@@ -250,17 +228,11 @@ class Watchdog:
                     continue
             results[service] = self.prober.get(host, port, path, auth)
         results["freellmapi"] = self.prober.get(*self.manifest_target)
-        if self._preference_enabled("browser_bridge"):
-            results["browser_bridge"] = self.prober.get("127.0.0.1", 8000, "/health")
-        else:
-            results["browser_bridge"] = ProbeResult("not_owner_enabled")
         return results
 
     def _pid_path(self, service: str) -> Path:
         if service in PID_FILES:
             return self.data_dir.parent / PID_FILES[service]
-        if service == "browser_bridge":
-            return self.data_dir.parent / "browser-bridge" / "browser_bridge.pid"
         return self.data_dir.parent / "freellmapi-sidecar" / "freellmapi.pid"
 
     def _authorized_pid(self, service: str) -> int | None:
@@ -280,7 +252,7 @@ class Watchdog:
             elif service in {"freellmapi", "opencode"}:
                 ok = name in {"node", "node.exe"} and re.search(r"server[\\/]dist[\\/]index\.js", command) if service == "freellmapi" else name in {"opencode", "opencode.exe"} and re.search(r"\bserve\b", command)
             else:
-                ok = name in {"python", "python.exe", "pythonw", "pythonw.exe"} and "uvicorn" in command and "browser_bridge:app" in command and "--port 8000" in command
+                return None
             return pid if ok else None
         except (OSError, ValueError):
             return None
@@ -357,8 +329,6 @@ class Watchdog:
             return "unknown"
 
     def _attempt_restart(self, service: str, result: ProbeResult) -> None:
-        if service == "browser_bridge" and result.status == "not_owner_enabled":
-            return
         now = self.clock()
         if self.rollback_required:
             return
@@ -390,16 +360,6 @@ class Watchdog:
             recovery = self._probe_set().get(service, ProbeResult("unreachable"))
             self.last_probe_results[service] = recovery
             self.last_check_at = self.iso_clock()
-            if service == "browser_bridge":
-                for _ in range(35):
-                    if recovery.status == "healthy":
-                        break
-                    self.wait(1)
-                    recovery = self._probe_set().get(service, ProbeResult("unreachable"))
-                    self.last_probe_results[service] = recovery
-                    self.last_check_at = self.iso_clock()
-        if recovery.status == "not_owner_enabled":
-            recovery = ProbeResult("restart_failed")
         state = "recovered" if recovery.status == "healthy" else "restart_failed"
         if attempt == MAX_RESTARTS and state == "restart_failed":
             state = "rollback_required"
@@ -414,9 +374,6 @@ class Watchdog:
         self.last_probe_results = results
         self.last_check_at = self.iso_clock()
         for service, result in results.items():
-            if result.status == "not_owner_enabled":
-                self.failure_counts[service] = 0
-                continue
             if result.status == "healthy":
                 self.failure_counts[service] = 0
             else:

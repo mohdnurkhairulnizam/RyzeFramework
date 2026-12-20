@@ -90,7 +90,7 @@ describe("Telegram-originated capability questions", () => {
     expect(reply).toMatch(/Changes since the previous session/);
     expect(reply).toMatch(/No verified comparison baseline exists yet/);
     expect(reply).toMatch(/OpenCode agent profile exposes \d+ Ryze and configured MCP tool\(s\)/);
-    expect(reply).toMatch(/Browser Bridge only retrieves public HTTPS pages/);
+    expect(reply).toMatch(/Browser Use's native MCP tools are Ryze's sole browser route/);
     expect(reply).toMatch(/Setup-BrowserUse\.cmd/);
     expect(reply).not.toMatch(/same toolset as before/);
     expect(reply).not.toMatch(/synthetic-only-key|Bearer /);
@@ -101,9 +101,10 @@ describe("Telegram-originated capability questions", () => {
     await inbound("Can you access my browser?", "30000002");
     await new Promise(resolve => setTimeout(resolve, 500));
     const texts = await queuedTexts();
-    const reply = texts.find(text => text.includes("Browser Bridge: public HTTPS page retrieval"));
+    const reply = texts.find(text => text.includes("Browser Use MCP: full interactive browser tools"));
     expect(reply, texts.join("\n---\n")).toBeDefined();
     expect(reply).toMatch(/Interactive browser and desktop control/);
+    expect(reply).toMatch(/browser_exec tool runs Python/);
     expect(existsSync(opencodeMarker)).toBe(false);
   });
 

@@ -1,5 +1,4 @@
 import { getIntegrationStatus, type IntegrationStatus } from "./openCode";
-import { browserBridgeStatus, type BrowserBridgeStatus } from "./browserBridgeService";
 import { getMemoryProviderRuntimeHealth } from "./memoryProviderRuntime";
 import { readWatchdogActivity, type WatchdogActivityView } from "./watchdogActivity";
 import { ownerAuthorization } from "./ownerAuthorization";
@@ -12,7 +11,6 @@ import {
 export type SelfCapabilityHealthState = "healthy" | "degraded" | "not_configured" | "unavailable";
 
 type SafeIntegrationStatus = Pick<IntegrationStatus, "localMode" | "openCode" | "freeLlmApi" | "chatReady">;
-type SafeBrowserBridgeStatus = Pick<BrowserBridgeStatus, "prepared" | "running" | "supervised" | "health" | "startOnRyzeStart">;
 type SafeWatchdogStatus = Pick<WatchdogActivityView, "state" | "pid" | "activity" | "currentService" | "updatedAt" | "lastCheckAt" | "serviceStatuses" | "failureCounts" | "restartCounts" | "rollbackRequired" | "lastRecovery">;
 
 type SafeMemoryStatus = {
@@ -28,7 +26,6 @@ export type SelfCapabilityHealthReport = {
   state: SelfCapabilityHealthState;
   checkedAt: string;
   integration: SafeIntegrationStatus;
-  browserBridge: SafeBrowserBridgeStatus;
   watchdog: SafeWatchdogStatus;
   memory: SafeMemoryStatus;
 };
@@ -40,7 +37,6 @@ export type SelfCapabilityInspectionReport = Omit<SelfCapabilityScanReport, "hea
 
 export type SelfCapabilityInspectionDependencies = SelfCapabilityScanDependencies & {
   integrationStatus?: () => Promise<IntegrationStatus>;
-  browserBridgeStatus?: () => Promise<BrowserBridgeStatus>;
   watchdogActivity?: () => WatchdogActivityView;
   memoryHealth?: () => Promise<Record<string, unknown>>;
 };
@@ -50,14 +46,6 @@ const unavailableIntegration: SafeIntegrationStatus = {
   openCode: "unavailable",
   freeLlmApi: "unavailable",
   chatReady: false,
-};
-
-const unavailableBrowserBridge: SafeBrowserBridgeStatus = {
-  prepared: false,
-  running: false,
-  supervised: false,
-  health: "unreachable",
-  startOnRyzeStart: false,
 };
 
 const unavailableWatchdog: SafeWatchdogStatus = {
@@ -92,16 +80,6 @@ function safeIntegrationStatus(status: IntegrationStatus): SafeIntegrationStatus
   };
 }
 
-function safeBrowserBridgeStatus(status: BrowserBridgeStatus): SafeBrowserBridgeStatus {
-  return {
-    prepared: status.prepared,
-    running: status.running,
-    supervised: status.supervised,
-    health: status.health,
-    startOnRyzeStart: status.startOnRyzeStart,
-  };
-}
-
 function safeWatchdogStatus(status: WatchdogActivityView): SafeWatchdogStatus {
   return {
     state: status.state,
@@ -131,18 +109,15 @@ function safeMemoryStatus(status: Record<string, unknown>): SafeMemoryStatus {
 
 function overallHealth(
   integration: SafeIntegrationStatus,
-  browserBridge: SafeBrowserBridgeStatus,
   watchdog: SafeWatchdogStatus,
   memory: SafeMemoryStatus,
 ): SelfCapabilityHealthState {
-  const noServicesConfigured = !integration.localMode && watchdog.state === "not_detected" && browserBridge.health === "unreachable";
+  const noServicesConfigured = !integration.localMode && watchdog.state === "not_detected";
   if (noServicesConfigured) return "not_configured";
   if (
     integration.openCode === "unavailable" ||
     integration.freeLlmApi === "unavailable" ||
     integration.freeLlmApi === "unauthorized" ||
-    !browserBridge.running ||
-    browserBridge.health !== "healthy" ||
     watchdog.state === "stale" ||
     watchdog.state === "unavailable" ||
     watchdog.rollbackRequired ||
@@ -154,17 +129,15 @@ function overallHealth(
 }
 
 async function resolveHealth(dependencies: SelfCapabilityInspectionDependencies, checkedAt: string): Promise<SelfCapabilityHealthReport> {
-  const [integration, browserBridge, memory] = await Promise.all([
+  const [integration, memory] = await Promise.all([
     (dependencies.integrationStatus ?? getIntegrationStatus)().then(safeIntegrationStatus).catch(() => unavailableIntegration),
-    (dependencies.browserBridgeStatus ?? browserBridgeStatus)().then(safeBrowserBridgeStatus).catch(() => unavailableBrowserBridge),
     (dependencies.memoryHealth ?? getMemoryProviderRuntimeHealth)().then(safeMemoryStatus).catch(() => unavailableMemory),
   ]);
   const watchdog = safeWatchdogStatus(dependencies.watchdogActivity?.() ?? readWatchdogActivity());
   return {
-    state: overallHealth(integration, browserBridge, watchdog, memory),
+    state: overallHealth(integration, watchdog, memory),
     checkedAt,
     integration,
-    browserBridge,
     watchdog,
     memory,
   };

@@ -8,7 +8,7 @@ import { listActionJournal, recordWatchdogIncidentReference } from "./governedAc
 
 const incidentSchema = z.object({
   incidentId: z.string().regex(/^[a-f0-9-]{16,64}$/i),
-  service: z.enum(["ryze", "opencode", "freellmapi", "browser_bridge"]),
+  service: z.enum(["ryze", "opencode", "freellmapi"]),
   state: z.enum(["recovered", "restart_failed", "restart_denied_unverified_pid", "rollback_required"]),
   attempt: z.number().int().min(0).max(3),
   started_at: z.string().max(40),

@@ -17,7 +17,6 @@ const KNOWN_SERVICE_SURFACES = [
   { id: "dashboard", label: "Ryze dashboard", sourcePath: "server/_core/index.ts", mode: "local-web" as const },
   { id: "watchdog", label: "Independent service watchdog", sourcePath: "watchdog/ryze_watchdog.py", mode: "local-supervisor" as const },
   { id: "freellmapi", label: "FreeLLMAPI sidecar manager", sourcePath: "scripts/windows/Manage-FreeLLMAPI.ps1", mode: "managed-loopback" as const },
-  { id: "browser-bridge", label: "Fixed Browser Bridge adapter", sourcePath: "server/browserBridgeAdapter.ts", mode: "fixed-adapter" as const },
 ] as const;
 
 const KNOWN_CAPABILITY_LIMITATIONS = [

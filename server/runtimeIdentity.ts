@@ -88,7 +88,6 @@ function safeFlags(): { summary: string[]; values: Record<string, string | boole
     openCodeLoopback: /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(ENV.openCodeBaseUrl || ""),
     governedSourceConfigured: Boolean(ENV.governedSourceRepositoryRoot && ENV.governedSourceCommit),
     ownerIdentityConfigured: Boolean(ENV.localOwnerOpenId),
-    browserBridgeStartOnStart: process.env.RYZE_BROWSER_BRIDGE_START !== "false",
   };
   const summary = [
     `mode=${ENV.localMode ? "local" : "remote"}`,

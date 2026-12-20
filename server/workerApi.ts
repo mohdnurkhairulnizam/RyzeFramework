@@ -1,7 +1,5 @@
 import { handleExecutableSkillTelegramCommand } from "./governedExecutableSkillsTelegram";
 import { verifyAndConsumeExecutableSkillApproval } from "./executableSkillApproval";
-import { handleGovernedBrowserTelegramCommand, isGovernedBrowserTelegramCommand } from "./governedBrowserTools";
-import { getGovernedBrowserRuntime, interruptGovernedBrowserSession } from "./governedBrowserRuntime";
 import crypto from "node:crypto";
 import { readFile } from "node:fs/promises";
 import express, { type Express, type Request, type Response } from "express";
@@ -958,17 +956,6 @@ export function registerWorkerRoutes(app: Express) {
           .slice(0, 500);
         const queued = await queueTextReply(userId, replyInput, `Ryze: ${safeFailureReason}`, replyTaskId, disposition === "blocked" ? "specialist-workflow-blocked" : "specialist-workflow-rejected");
         return void res.status(202).json({ ...(replyTaskId ? { taskId: replyTaskId } : {}), accepted: true, replyQueued: queued, specialistWorkflow: disposition, failureReason: safeFailureReason });
-      }
-    }
-    if (authorization.kind === "owner" && input.data.source !== "timer" && isGovernedBrowserTelegramCommand(input.data.text)) {
-      try {
-        const result = await handleGovernedBrowserTelegramCommand({ userId, ownerScope: `owner:${userId}`, text: input.data.text, store: await getGovernedBrowserRuntime().getStore(), isPrivate: !isGroup, ownerGroupAuthorized: authorization.kind === "owner" && (!isGroup || input.data.isAddressed === true), chatId: input.data.chatId, senderId: input.data.senderId, onCancel: sessionId => interruptGovernedBrowserSession(userId, sessionId) });
-        const queued = await queueTextReply(userId, replyInput, `Ryze: ${result.reply}`, undefined, `browser-${result.status}`);
-        return void res.status(202).json({ accepted: true, replyQueued: queued, browser: result.status });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "The browser command was rejected.";
-        const queued = await queueTextReply(userId, replyInput, `Ryze: ${message}`, undefined, "browser-rejected");
-        return void res.status(202).json({ accepted: true, replyQueued: queued, browser: "rejected" });
       }
     }
     if (authorization.kind === "owner" && !isGroup && input.data.source !== "timer" && /^\/account(?:@\w+)?(?:\s|$)/i.test(input.data.text)) {

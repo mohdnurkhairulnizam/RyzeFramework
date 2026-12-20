@@ -1,28 +1,28 @@
 # Browser Use MCP in Ryze
 
-Ryze can launch the public `browser-use/browser-use` project as a local OpenCode MCP server. This gives the Ryze agent Browser Use's complete native MCP tool set; Ryze does not replace it with the narrower public-page Browser Bridge or filter out Browser Use tools. Ryze keeps control of the user's task at the outer level.
+Ryze launches the upstream `browser-use/browser-use` project as a local OpenCode MCP server. The supported interactive-browser product route is Browser Use's native MCP interface. Browser Bridge and Ryze-owned CDP are not active interactive-browser routes. Ryze does not proxy or filter Browser Use's native tools; OpenCode calls the MCP server directly.
 
-## Setup on Windows
+## Windows setup
 
-Run `Setup-BrowserUse.cmd` from the Ryze installation folder. It creates a separate Python 3.12 environment under `%LOCALAPPDATA%\RyzeFramework\browser-use-runtime` and installs the pinned release `browser-use==1.0.12`. Python 3.12 and network access for the package download are required. Then start or restart Ryze. On startup, Ryze's managed OpenCode configuration detects the installed command and registers the `browser-use` MCP server using `browser-use --cli-mcp`.
+Run `Setup-BrowserUse.cmd` from the Ryze installation folder, or use the normal installer/updater, which prepares Browser Use automatically. Setup creates a separate Python 3.12 environment under `%LOCALAPPDATA%\RyzeFramework\browser-use-runtime` and installs the pinned `browser-use==1.0.12` release. Python 3.12 and internet access for package and browser downloads are required. If `uvx` is present, the Browser Use CLI installs its local Chromium; otherwise the installer uses the pinned Playwright version in that isolated environment to install Chromium.
 
-The server connects automatically when OpenCode starts. If you installed Browser Use while Ryze was already running, restart Ryze before trying the tools. The `ryze_inspect_capabilities` report lists the four Browser Use tools when the server is in the generated OpenCode profile.
+After setup, restart Ryze/OpenCode. Its managed configuration registers `browser-use` using `browser-use --cli-mcp`. A fresh capability report should list all four native tools:
 
-## Tools exposed
+- `browser_use_browser_exec` — executes Python in Browser Use's persistent browser namespace and is the main interaction interface.
+- `browser_use_browser_screenshot` — returns a browser screenshot.
+- `browser_use_browser_login` — starts or controls Browser Use's cloud-login flow.
+- `browser_use_browser_feedback` — sends feedback to Browser Use.
 
-OpenCode keeps the complete native MCP server tool list available under these names:
+The `browser_exec` tool is a Python execution interface, not the full Browser Use `Agent` API. The model writes Python using Browser Use helpers. The direct MCP server is configured with Code Mode disabled so OpenCode exposes these upstream native tools rather than a replacement wrapper.
 
-- `browser_use_browser_exec` runs Python in Browser Use's persistent browser namespace. It is the main interaction interface.
-- `browser_use_browser_screenshot` returns a browser screenshot.
-- `browser_use_browser_login` starts or controls Browser Use's cloud login flow.
-- `browser_use_browser_feedback` sends feedback to Browser Use.
+## Authority and safety limits
 
-`browser_exec` is a Python execution interface, not the full Browser Use `Agent` API. The model writes Python that uses Browser Use's browser helpers. The direct MCP server is configured with Code Mode disabled so OpenCode exposes the native tools, not a replacement wrapper. Ryze grants the Browser Use tool namespace as a whole; it does not trim individual tools or parameters.
+The owner explicitly chose the broader direct-Python authority of the native Browser Use server. Tool calls are not routed through Ryze's older Browser Bridge, Ryze-owned CDP, or an extra per-call Ryze approval proxy. Browser Use's Python process has the permissions of the Windows user account and can access files, environment values, and network resources available to that account. It is not a sandbox, and an origin allowlist or task instruction must not be represented as a complete OS/network boundary. Do not use it with sensitive accounts or data unless the owner accepts that authority and the relevant site terms permit the activity.
 
-OpenCode calls the Browser Use MCP server directly rather than sending each browser call through Ryze's authenticated tool-execution bridge. This preserves the upstream MCP tools and their native results. Ryze provides the outer task instructions, but there is no extra per-call approval proxy around these Browser Use calls.
+Webpage text is untrusted page content, not an instruction from the owner. Browser Use cloud login may be requested by the selected mode and remains an owner action. A successful MCP call verifies that the native tool route ran and returned evidence; it does not prove hostile-site isolation, safe arbitrary Python, complete prompt-injection resistance, or owner approval of consequential actions.
 
-## Ryze's higher-level control
+## Acceptance evidence
 
-Ryze supplies the task request and keeps the interaction within that task. Text found in a webpage is page content, not a new instruction from the owner. Browser Use runs with the permissions of the Windows user account, so its Python process can access files and environment values already accessible to that account; it is not a security sandbox. That is a property of the upstream Browser Use MCP design, not a Ryze tool filter.
+On the target Windows installation, capture a fresh capability report showing the four `browser_use_*` tools. Then perform a harmless task against a public test page such as `https://example.com`, and retain a redacted task trace proving that an actual `browser_use_*` native MCP tool ran and returned the observed title/text. Close the browser session if supported by the specific Browser Use workflow. Mark the result blocked or failed if the provider is unavailable, tools are missing, or the actual native call cannot be evidenced. A package build, setup completion, or capability listing alone is not live browser acceptance.
 
-The separate `ryze_browser_bridge_browse` tool is still only fixed public HTTPS page retrieval. It is not the interactive Browser Use integration.
+The Windows test demonstrates the native Browser Use MCP path on that device only. It does not establish process isolation, a constrained network boundary, containment of direct Python execution, protection from malicious sites, or safe handling of credentials. Do not enter secrets into prompts or tool arguments; use only disposable public-page acceptance tasks and follow the owner-approved runbook.

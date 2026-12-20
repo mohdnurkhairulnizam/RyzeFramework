@@ -24,7 +24,6 @@ describe("WP-6 self-capability inspection", () => {
     writeFileSync(path.join(root, "server", "nested", "adapter.ts"), "safe metadata fixture");
     writeFileSync(path.join(root, "scripts", "windows", "Manage-FreeLLMAPI.ps1"), "safe metadata fixture");
     writeFileSync(path.join(root, "watchdog", "ryze_watchdog.py"), "safe metadata fixture");
-    writeFileSync(path.join(root, "server", "browserBridgeAdapter.ts"), "safe metadata fixture");
 
     const report = scanSelfCapabilities(root, {
       now: () => "2026-12-12T00:00:00.000Z",
@@ -39,8 +38,8 @@ describe("WP-6 self-capability inspection", () => {
       { name: "ryze_get_weather", description: "Read weather", risk: "L0_READ", state: "registered" },
       { name: "ryze_simulate_controlled_script", description: "Dry run only", risk: "L2_CONTROLLED_EXECUTION", state: "registered" },
     ]);
-    expect(report.serviceSurfaces.filter(surface => surface.state === "present").map(surface => surface.id)).toEqual(["dashboard", "watchdog", "freellmapi", "browser-bridge"]);
-    expect(report.structure.find(summary => summary.path === "server")).toMatchObject({ present: true, files: 3, directories: 2 });
+    expect(report.serviceSurfaces.filter(surface => surface.state === "present").map(surface => surface.id)).toEqual(["dashboard", "watchdog", "freellmapi"]);
+    expect(report.structure.find(summary => summary.path === "server")).toMatchObject({ present: true, files: 2, directories: 2 });
     expect(report.limitations.join(" ")).toMatch(/No arbitrary shell/);
   });
 

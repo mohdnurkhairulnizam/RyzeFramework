@@ -94,6 +94,8 @@ describe("generated OpenCode profile parity", () => {
         codemode: false,
       });
       expect(config.permissions).toContainEqual({ action: "browser_use_*", resource: "*", effect: "allow" });
+      expect(config.permissions.some(permission => permission.action === "ryze_browser_bridge_browse" || permission.action.startsWith("ryze_browser_"))).toBe(false);
+      expect(profile.pluginSource).not.toMatch(/ryze_browser_bridge_browse|ryze_browser_[a-z_]+/);
       expect(config.agents["ryze-agent"].permissions).toContainEqual({ action: "browser_use_*", resource: "*", effect: "allow" });
       expect(config.agents["ryze-agent"].system).toContain("complete native tool set");
       expect(config.agents["ryze-agent"].system).not.toContain("unrestricted shell, browser");

@@ -1,7 +1,7 @@
 import { assertNonSecretContent } from "./nonSecretContent";
 import { configureExecutableSkillApprovalVerifier, registerExecutableSkillTools } from "./governedExecutableSkills";
 import { verifyAndConsumeExecutableSkillApproval } from "./executableSkillApproval";
-import { registerGovernedBrowserTools } from "./governedBrowserTools";
+import { registerGovernedDesktopTool } from "./governedDesktopTools";
 import { registerGovernedAccountTools } from "./governedAccountServices";
 import { z } from "zod";
 import { listFiles, saveFileMetadata, searchMemory } from "./db";
@@ -13,8 +13,6 @@ import { validateGeneratedArtifact } from "./resultValidators";
 import { OpenCodeToolRegistry } from "./openCodeToolPolicy";
 import { loadVendedPublicApiCatalog, searchPublicApiCatalog } from "./publicApiCatalog";
 import { createCatalogAdapterProposal, validateCatalogAdapterProposal } from "./catalogAdapterEvolution";
-import { getActiveCatalogAdapterProposal } from "./catalogAdapterPersistence";
-import { BROWSER_BRIDGE_MAX_ERROR_CHARS, BROWSER_BRIDGE_MAX_MARKDOWN_CHARS, BROWSER_BRIDGE_PROVIDER_KEY, browserBridgeRecipeRegistry, isFixedBrowserBridgeProposal, validateBrowserBridgeInput } from "./browserBridgeAdapter";
 import { createOpenMeteoWeatherAdapter, validateWeatherInput } from "./weatherAdapter";
 import { requestSelfCapabilityInspection } from "./selfCapabilityInspection";
 import { buildCapabilityReport, inspectCapabilityReportWithoutPersistence } from "./capabilityAnswer";
@@ -30,7 +28,6 @@ const selfCapabilityResult = z.object({
     state: z.enum(["healthy", "degraded", "not_configured", "unavailable"]),
     checkedAt: z.string().max(40),
     integration: z.object({ localMode: z.boolean(), openCode: z.enum(["connected", "unavailable", "not_configured"]), freeLlmApi: z.enum(["connected", "unavailable", "unauthorized", "not_configured"]), chatReady: z.boolean() }).strict(),
-    browserBridge: z.object({ prepared: z.boolean(), running: z.boolean(), supervised: z.boolean(), health: z.enum(["healthy", "unreachable", "unexpected-response"]), startOnRyzeStart: z.boolean() }).strict(),
     watchdog: z.object({ state: z.enum(["running", "stopped", "stale", "not_detected", "unavailable"]), rollbackRequired: z.boolean(), serviceStatuses: z.record(z.string(), z.string()), restartCounts: z.record(z.string(), z.number().int().nonnegative()) }).strict(),
     memory: z.object({ mode: z.string().max(64), enabled: z.boolean(), searchable: z.boolean(), failClosed: z.boolean(), reconciliationStatus: z.string().max(64), canonicalSqliteAvailable: z.boolean() }).strict(),
   }).strict(),
@@ -118,14 +115,6 @@ const controlledScriptResult = z.object({
   stderr: z.literal(""),
   note: z.string().max(300),
 }).strict();
-const browserBridgeInput = z.object({ url: z.string().trim().min(1).max(2_048) }).strict();
-const browserBridgeResult = z.object({
-  success: z.boolean(),
-  url: z.string().url().max(2_048),
-  markdown: z.string().max(BROWSER_BRIDGE_MAX_MARKDOWN_CHARS),
-  error: z.string().max(BROWSER_BRIDGE_MAX_ERROR_CHARS),
-}).strict();
-
 let publicApiCatalogPromise: ReturnType<typeof loadVendedPublicApiCatalog> | undefined;
 function getPublicApiCatalog() {
   publicApiCatalogPromise ??= loadVendedPublicApiCatalog(path.resolve(process.cwd(), "docs/vendor/public-apis/README.md"));
@@ -290,35 +279,6 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     maxResultBytes: 12_000,
   });
   registry.register({
-    name: "ryze_browser_bridge_browse",
-    description: "Read one public HTTPS page through the owner-approved Ryze Browser Bridge. The persisted adapter must be active; the request is sent only to the fixed local POST /browse endpoint and never accepts credentials, private destinations, or arbitrary HTTP.",
-    risk: "L0_READ",
-    inputSchema: { type: "object", properties: { url: { type: "string", minLength: 1, maxLength: 2_048 } }, required: ["url"], additionalProperties: false },
-    validateInput: value => validateBrowserBridgeInput(browserBridgeInput.parse(value)),
-    execute: async (rawInput, context) => {
-      if (!context) throw new Error("Owner context is required.");
-      const input = validateBrowserBridgeInput(browserBridgeInput.parse(rawInput));
-      const active = await getActiveCatalogAdapterProposal(context.ownerId, BROWSER_BRIDGE_PROVIDER_KEY);
-      if (!active || !isFixedBrowserBridgeProposal(active) || !active.ownerApprovalId || !active.rollbackCheckpointId || !active.validationEvidence) {
-        throw new Error("The owner-approved Browser Bridge adapter is not active.");
-      }
-      if (!active.recipeKey || !browserBridgeRecipeRegistry.hasRecipe(active.recipeKey, BROWSER_BRIDGE_PROVIDER_KEY)) {
-        throw new Error("The active Browser Bridge recipe is unavailable.");
-      }
-      browserBridgeRecipeRegistry.promote({
-        candidate: { ...active, status: "validated" },
-        validationPassed: true,
-        ownerApprovalId: active.ownerApprovalId,
-        rollbackCheckpointId: active.rollbackCheckpointId,
-        rollbackCheckpointAvailable: true,
-      });
-      return browserBridgeRecipeRegistry.execute(BROWSER_BRIDGE_PROVIDER_KEY, input, { ownerId: context.ownerId, ownerScope: `owner:${context.ownerId}` });
-    },
-    validateResult: value => browserBridgeResult.parse(value),
-    timeoutMs: 20_000,
-    maxResultBytes: 300_000,
-  });
-  registry.register({
     name: "ryze_prepare_catalog_adapter_proposal",
     description: "Prepare a bounded provider-adapter proposal from one catalog match. This only validates a fixed boundary and returns an owner-review proposal; it never executes code, calls a provider, reads credentials, or promotes an adapter.",
     risk: "L0_READ",
@@ -352,6 +312,6 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     timeoutMs: 5_000,
     maxResultBytes: 5_000,
   });
-  configureExecutableSkillApprovalVerifier(verifyAndConsumeExecutableSkillApproval); registerExecutableSkillTools(registry); registerGovernedBrowserTools(registry); registerGovernedAccountTools(registry);
+  configureExecutableSkillApprovalVerifier(verifyAndConsumeExecutableSkillApproval); registerExecutableSkillTools(registry); registerGovernedDesktopTool(registry); registerGovernedAccountTools(registry);
   return registry;
 }

@@ -23,9 +23,9 @@ describe("readWatchdogActivity", () => {
     currentService: null,
     updatedAt: "2026-12-06T23:59:55.000Z",
     lastCheckAt: "2026-12-06T23:59:30.000Z",
-    serviceStatuses: { ryze: "healthy", browser_bridge: "not_owner_enabled", unexpected: "secret" },
-    failureCounts: { ryze: 0, browser_bridge: 0, unexpected: 3 },
-    restartCounts: { ryze: 1, browser_bridge: 0 },
+    serviceStatuses: { ryze: "healthy", unexpected: "secret" },
+    failureCounts: { ryze: 0, unexpected: 3 },
+    restartCounts: { ryze: 1 },
     rollbackRequired: false,
     lastRecovery: { service: "ryze", state: "recovered", attempt: 1, finishedAt: "2026-12-06T23:55:00Z" },
     ...overrides,
@@ -36,9 +36,9 @@ describe("readWatchdogActivity", () => {
     const result = readWatchdogActivity(activityPath, now);
     expect(result.state).toBe("running");
     expect(result.pid).toBe(4321);
-    expect(result.serviceStatuses).toEqual({ ryze: "healthy", browser_bridge: "not_owner_enabled" });
-    expect(result.failureCounts).toEqual({ ryze: 0, browser_bridge: 0 });
-    expect(result.restartCounts).toEqual({ ryze: 1, browser_bridge: 0 });
+    expect(result.serviceStatuses).toEqual({ ryze: "healthy" });
+    expect(result.failureCounts).toEqual({ ryze: 0 });
+    expect(result.restartCounts).toEqual({ ryze: 1 });
     expect(JSON.stringify(result)).not.toContain("secret");
   });
 

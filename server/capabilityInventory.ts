@@ -1,16 +1,14 @@
 import { describeGovernedAccountCapabilities } from "./governedAccountServices";
-import { describeGovernedBrowserCapabilities } from "./governedBrowserTools";
+import { describeGovernedDesktopCapabilities } from "./governedDesktopTools";
 import { desc, eq } from "drizzle-orm";
 import { getDb, getSelfModificationApprovalCodeHash, getTelegramControl, getWorkerForUser, listActiveSkillGuidance, listSkillRegistryRevisions } from "./db";
 import { ryzeSelfModificationProposals } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 import { getIntegrationStatus, type IntegrationStatus } from "./openCode";
-import { browserBridgeStatus, type BrowserBridgeStatus } from "./browserBridgeService";
 import { getMemoryProviderRuntimeHealth } from "./memoryProviderRuntime";
 import { readWatchdogActivity, type WatchdogActivityView } from "./watchdogActivity";
 import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
-import { BROWSER_BRIDGE_PROVIDER_KEY, isFixedBrowserBridgeProposal } from "./browserBridgeAdapter";
-import { getActiveCatalogAdapterProposal, listCatalogAdapterProposals } from "./catalogAdapterPersistence";
+import { listCatalogAdapterProposals } from "./catalogAdapterPersistence";
 import { readRuntimeIdentity, type RuntimeIdentity } from "./runtimeIdentity";
 import { describeExecutableSkillCapabilities } from "./governedExecutableSkills";
 import { inspectSandboxBoundary } from "./sandboxBoundary";
@@ -60,7 +58,7 @@ export type CapabilityInventory = {
 };
 
 export type SkillSummary = { skillId: string; status: string; tier: string; validationStatus: string; activeDeclarative: boolean; permissions: string[] };
-export type AdapterSummary = { providerKey: string; status: string; fixedBrowserBridge: boolean; active: boolean };
+export type AdapterSummary = { providerKey: string; status: string; active: boolean };
 export type PendingProposalSummary = { pendingApproval: number; ownerApproved: number; awaitingProposal: number; failed: number };
 export type TelegramSummary = { adminConfigured: boolean; workerState: "online" | "stale" | "paused" | "offline" | "missing"; accountConfigured: boolean };
 export type WatchdogReader = () => WatchdogActivityView;
@@ -71,13 +69,11 @@ export type CapabilityInventoryDependencies = {
   identity?: () => RuntimeIdentity;
   listTools?: () => Array<{ name: string; description: string; risk: string }>;
   integrationStatus?: () => Promise<IntegrationStatus>;
-  browserBridgeStatus?: () => Promise<BrowserBridgeStatus>;
   watchdogActivity?: WatchdogReader;
   memoryHealth?: () => Promise<Record<string, unknown>>;
   plannerProvider?: () => Promise<{ profile: ModelProviderProfile; health: ModelProviderHealth }>;
   skills?: () => Promise<SkillSummary[]>;
   adapters?: () => Promise<AdapterSummary[]>;
-  activeBrowserBridge?: () => Promise<{ active: boolean }>;
   proposals?: () => Promise<PendingProposalSummary>;
   telegram?: () => Promise<TelegramSummary>;
   masterCodeConfigured?: () => Promise<boolean>;
@@ -144,12 +140,7 @@ function safeJsonArray(value: string): string[] {
 
 async function defaultAdapters(userId: number): Promise<AdapterSummary[]> {
   const rows = await listCatalogAdapterProposals(userId);
-  return rows.slice(0, 30).map(row => ({ providerKey: row.boundary.providerKey, status: row.status, fixedBrowserBridge: isFixedBrowserBridgeProposal(row), active: row.status === "active" }));
-}
-
-async function defaultActiveBrowserBridge(userId: number): Promise<{ active: boolean }> {
-  const row = await getActiveCatalogAdapterProposal(userId, BROWSER_BRIDGE_PROVIDER_KEY);
-  return { active: Boolean(row && isFixedBrowserBridgeProposal(row) && row.ownerApprovalId && row.rollbackCheckpointId && row.validationEvidence) };
+  return rows.slice(0, 30).map(row => ({ providerKey: row.boundary.providerKey, status: row.status, active: row.status === "active" }));
 }
 
 async function defaultProposals(userId: number): Promise<PendingProposalSummary> {
@@ -221,13 +212,11 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   };
 
   const identity = (dependencies.identity ?? (() => readRuntimeIdentity(dependencies.rootDir ?? process.cwd())))();
-  const [integration, browserBridge, memory, skills, adapters, activeBrowserBridge, proposals, telegram, masterCode, plannerProvider, timerRunnerHealthy] = await Promise.all([
+  const [integration, memory, skills, adapters, proposals, telegram, masterCode, plannerProvider, timerRunnerHealthy] = await Promise.all([
     safe("integration", () => (dependencies.integrationStatus ?? getIntegrationStatus)(), { localMode: false, openCode: "unavailable", freeLlmApi: "unavailable", chatReady: false } as IntegrationStatus),
-    safe("browser-bridge", () => (dependencies.browserBridgeStatus ?? browserBridgeStatus)(), { prepared: false, running: false, supervised: false, health: "unreachable", startOnRyzeStart: false } as BrowserBridgeStatus),
     safe("memory", () => (dependencies.memoryHealth ?? getMemoryProviderRuntimeHealth)(), {} as Record<string, unknown>),
     safe("skills", () => (dependencies.skills ?? (() => defaultSkills(userId)))(), [] as SkillSummary[]),
     safe("adapters", () => (dependencies.adapters ?? (() => defaultAdapters(userId)))(), [] as AdapterSummary[]),
-    safe("browser-bridge-adapter", () => (dependencies.activeBrowserBridge ?? (() => defaultActiveBrowserBridge(userId)))(), { active: false }),
     safe("proposals", () => (dependencies.proposals ?? (() => defaultProposals(userId)))(), { pendingApproval: 0, ownerApproved: 0, awaitingProposal: 0, failed: 0 } as PendingProposalSummary),
     safe("telegram", () => (dependencies.telegram ?? (() => defaultTelegram(userId, nowMs)))(), { adminConfigured: false, workerState: "missing", accountConfigured: false } as TelegramSummary),
     safe("master-code", () => (dependencies.masterCodeConfigured ?? (() => defaultMasterCodeConfigured(userId)))(), false),
@@ -295,10 +284,6 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     if (exposed.has(tool.name)) states.push("loaded", "enabled");
     else states.push("unavailable");
     let detail = exposed.has(tool.name) ? "Registered by Ryze and exposed to the active OpenCode agent. Invocation success must be verified from an actual tool result; registration is not a test." : "Registered in Ryze but not exposed to the active OpenCode agent profile; restart Ryze to regenerate the OpenCode configuration.";
-    if (tool.name === "ryze_browser_bridge_browse") {
-      if (activeBrowserBridge.active) states.push("configured");
-      else { states.push("needs_setup"); detail = "Requires the owner-approved Browser Bridge adapter to be active."; }
-    }
     if (tool.name === "ryze_simulate_controlled_script") {
       states.push("pending_approval");
       detail = "Simulation only; requires owner confirmation in the Ryze dashboard.";
@@ -324,23 +309,12 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   const activeAdapters = adapters.filter(adapter => adapter.active);
   if (!adapters.length) entries.push(makeEntry({ id: "adapters.registry", label: "Provider adapter registry", category: "adapter", description: "Reviewed provider adapters prepared through owner-approved proposals.", states: ["present_in_source", "installed", "registered", "unknown"], detail: "No adapter proposals have been prepared for this owner." }));
   for (const adapter of activeAdapters.slice(0, 10)) {
-    entries.push(makeEntry({ id: `adapter.${adapter.providerKey}`, label: adapter.providerKey, category: "adapter", description: "Active owner-approved adapter.", states: ["present_in_source", "installed", "registered", "tested", "enabled", "authorized"], detail: adapter.fixedBrowserBridge ? "Fixed Browser Bridge recipe (public HTTPS page retrieval only)." : "Bounded provider adapter." }));
+    entries.push(makeEntry({ id: `adapter.${adapter.providerKey}`, label: adapter.providerKey, category: "adapter", description: "Active owner-approved adapter.", states: ["present_in_source", "installed", "registered", "tested", "enabled", "authorized"], detail: "Bounded provider adapter." }));
   }
   const pendingAdapters = adapters.filter(adapter => !adapter.active && ["proposed", "validated", "approved", "blocked"].includes(adapter.status));
   if (pendingAdapters.length) entries.push(makeEntry({ id: "adapters.pending", label: "Adapter proposals awaiting owner action", category: "adapter", description: "Adapter proposals that are proposed, validated, approved, or blocked.", states: ["registered", "pending_approval"], detail: `${pendingAdapters.length} proposal(s).` }));
 
-  // Browser and desktop
-  const bridgeStates: CapabilityState[] = ["present_in_source", "installed", "registered"];
-  if (activeBrowserBridge.active) bridgeStates.push("authorized", "enabled");
-  if (browserBridge.running) bridgeStates.push("connected");
-  if (browserBridge.health === "healthy") bridgeStates.push("healthy");
-  if (!activeBrowserBridge.active || !browserBridge.running || browserBridge.health !== "healthy") bridgeStates.push("needs_setup");
-  entries.push(makeEntry({
-    id: "browser.bridge_public_pages", label: "Browser Bridge: public HTTPS page retrieval", category: "browser_desktop",
-    description: "Reads one public HTTPS page at a time through the approved fixed adapter. It is not full browser or computer control.",
-    states: bridgeStates,
-    detail: `Bridge prepared=${browserBridge.prepared}; running=${browserBridge.running}; health=${browserBridge.health}.`,
-  }));
+  // Browser Use MCP is the sole browser route; desktop metadata is separate.
   const browserUseConfigured = identity.openCodeExposedTools.includes("browser_use_browser_exec");
   entries.push(makeEntry({
     id: "browser.browser_use_mcp", label: "Browser Use MCP: full interactive browser tools", category: "browser_desktop",
@@ -350,8 +324,9 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   }));
   entries.push(makeEntry({
     id: "browser.interactive_control", label: "Interactive browser and desktop control", category: "browser_desktop",
-    description: "Clicking, typing, forms, uploads, downloads, and desktop applications under owner approval.",
-    states: ["present_in_source", "needs_setup"], detail: "Interactive browser control is governed Chromium CDP control and needs RYZE_BROWSER_ALLOWED_ORIGINS plus a verified local Chromium; its live state is runtime-probed below as browser.interactive_cdp_control. Desktop OS automation is not implemented.",
+    description: "Interactive browser actions through Browser Use's native MCP tools; desktop OS input and screen capture are separate and unavailable.",
+    states: browserUseConfigured ? ["present_in_source", "installed", "registered", "loaded", "enabled"] : ["present_in_source", "needs_setup"],
+    detail: browserUseConfigured ? "Browser Use is the sole browser route. Its browser_exec tool runs Python in the MCP process and can access that process's environment and files; Ryze does not isolate it." : "Run Setup-BrowserUse.cmd and restart Ryze. Desktop input injection and screen capture are not provided.",
   }));
 
   // Communication
@@ -428,7 +403,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   // Accounts and services
 
   // Stage 3 governed-execution contributions (runtime-probed, not claims).
-  for (const contribution of [describeExecutableSkillCapabilities, describeGovernedBrowserCapabilities, () => describeGovernedAccountCapabilities(), async () => { const boundary = await inspectSandboxBoundary(); const usable = boundary.status === "enforced" || boundary.status === "authorized-unsafe"; return [{ id: "governed.os_sandbox", label: "Verified OS sandbox boundary", category: "governed_execution" as const, description: "Runtime-probed OS containment (Linux network namespace + Landlock; Windows AppContainer + Job Object) or explicit owner-authorized direct host execution.", states: (usable ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"]) as CapabilityState[], requiresOwnerAction: !usable, detail: `status=${boundary.status}; provider=${boundary.provider}; mechanism=${boundary.mechanism}; launcherDigest=${boundary.evidence?.launcherDigest ?? "none"}; probedAt=${boundary.evidence?.probedAt ?? "none"}` }]; }]) {
+  for (const contribution of [describeExecutableSkillCapabilities, describeGovernedDesktopCapabilities, () => describeGovernedAccountCapabilities(), async () => { const boundary = await inspectSandboxBoundary(); const usable = boundary.status === "enforced" || boundary.status === "authorized-unsafe"; return [{ id: "governed.os_sandbox", label: "Verified OS sandbox boundary", category: "governed_execution" as const, description: "Runtime-probed OS containment (Linux network namespace + Landlock; Windows AppContainer + Job Object) or explicit owner-authorized direct host execution.", states: (usable ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"]) as CapabilityState[], requiresOwnerAction: !usable, detail: `status=${boundary.status}; provider=${boundary.provider}; mechanism=${boundary.mechanism}; launcherDigest=${boundary.evidence?.launcherDigest ?? "none"}; probedAt=${boundary.evidence?.probedAt ?? "none"}` }]; }]) {
     try {
       const existing = new Set(entries.map(entry => entry.id));
       for (const entry of await contribution()) if (!existing.has(entry.id)) entries.push(makeEntry({ ...entry, detail: `${entry.detail} Runtime-probed ${new Date().toISOString()}.` }));
@@ -442,7 +417,6 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     limitations: [
       "Ordinary chat has no shell, arbitrary-file, or generic network access; those tools exist only inside governed workspaces.",
       "Researcher operations execute inside a runtime-probed OS sandbox (Linux network namespace + Landlock; Windows AppContainer + Job Object); network fetch is only via the allowlisted HTTPS egress broker. Residual risk: the OpenCode model process itself runs unsandboxed on loopback with the local gateway; verify on the owner's Windows device via the live-test guide.",
-      "Browser Bridge retrieves public HTTPS pages only; it is not full browser or computer control.",
       "A registered capability is not proof that its provider or account is healthy.",
       "No credentials, secrets, or private file contents are read for this report.",
     ],

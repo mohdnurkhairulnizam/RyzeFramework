@@ -602,7 +602,7 @@ export const ryzeWorkerEvents = sqliteTable("ryze_worker_events", {
 export const ryzeRecoveryIncidents = sqliteTable("ryze_recovery_incidents", {
   incidentId: text("incidentId").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "restrict" }),
-  serviceKey: text("serviceKey", { enum: ["ryze", "opencode", "freellmapi", "browser_bridge"] }).notNull(),
+  serviceKey: text("serviceKey", { enum: ["ryze", "opencode", "freellmapi"] }).notNull(),
   state: text("state", { enum: ["recovered", "restart_failed", "restart_denied_unverified_pid", "rollback_required"] }).notNull(),
   attempt: integer("attempt").notNull(),
   startedAt: text("startedAt").notNull(),

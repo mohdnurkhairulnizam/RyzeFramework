@@ -65,23 +65,19 @@ if ($missing.Count -gt 0 -or $env:RYZE_HYPERV_WORKER_ENABLED -ne '1') {
 }
 }
 
-Step 'Check browser origin configuration'
-$origins = [Environment]::GetEnvironmentVariable('RYZE_BROWSER_ALLOWED_ORIGINS')
-if ([string]::IsNullOrWhiteSpace($origins)) {
-  Blocked 'WS4 interactive browser acceptance needs RYZE_BROWSER_ALLOWED_ORIGINS set to exact HTTPS origins. No browser session was opened.'
+Step 'Check Browser Use native MCP setup'
+$browserUseRuntime = Join-Path $env:LOCALAPPDATA 'RyzeFramework\browser-use-runtime'
+if (-not (Test-Path -LiteralPath $browserUseRuntime -PathType Container)) {
+  Blocked 'Browser Use runtime is not installed. Run Setup-BrowserUse.cmd or the Ryze installer, then restart Ryze.'
 } else {
-  Write-Host ("Configured origin entry count: {0}" -f (($origins -split ',').Where({ $_.Trim() }).Count))
-  Pass 'browser origin configuration is present; /browser doctor and live session checks remain required'
+  Pass 'Browser Use runtime directory is present; this does not prove the native MCP tools are registered or usable.'
 }
 
 if ($RunBrowserTests) {
-  Run 'Run browser policy, store, registry and doctor tests' 'pnpm' @('exec','vitest','run','server/governedBrowserPolicyStore.test.ts','server/governedBrowserTools.test.ts','server/governedBrowserDoctor.test.ts','server/governedBrowserIntegration.test.ts')
+  Run 'Run Browser Use profile and capability registry tests' 'pnpm' @('exec','vitest','run','server/openCodeGeneratedProfile.test.ts','server/openCodeLiveTools.test.ts','server/capabilityAwareness.test.ts')
   Write-Host ''
-  Write-Host 'NOT YET TESTED: perform the owner-visible WS4 session steps manually:' -ForegroundColor Yellow
-  Write-Host '  1. In the private owner chat send: /browser doctor'
-  Write-Host '  2. Open a session to the exact allowlisted HTTPS origin.'
-  Write-Host '  3. Read a page, prepare an action, approve the exact digest in the dashboard, and verify replay/wrong-digest rejection.'
-  Write-Host '  4. Send /browser sessions, then /browser close <sessionId>.'
+  Write-Host 'NOT YET TESTED: use docs/LIVE-TEST-GUIDE-WS2-Browser-Use-2026-12-19.md for the target-Windows test.' -ForegroundColor Yellow
+  Write-Host 'That test must evidence a real browser_use_* native MCP call; local registry tests or an installed runtime alone are not live acceptance.'
 }
 
 Write-Host ''

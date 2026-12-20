@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 describe("managed Windows OpenCode configuration", () => {
-  it("surfaces Browser Bridge and the complete Browser Use MCP server when installed", async () => {
+  it("exposes Browser Use MCP and desktop metadata without Ryze-owned browser tools", async () => {
     const tempRoot = mkdtempSync(
       path.join(os.tmpdir(), "ryze-opencode-config-")
     );
@@ -89,7 +89,6 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_generate_note",
         "ryze_search_public_api_catalog",
         "ryze_get_weather",
-        "ryze_browser_bridge_browse",
         "ryze_prepare_catalog_adapter_proposal",
         "ryze_simulate_controlled_script",
         "ryze_skill_executable_status",
@@ -97,22 +96,6 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_skill_activate_executable",
         "ryze_skill_rollback_executable",
         "ryze_skill_run_executable",
-        "ryze_browser_status",
-        "ryze_browser_open_session",
-        "ryze_browser_navigate",
-        "ryze_browser_tabs",
-        "ryze_browser_click",
-        "ryze_browser_type",
-        "ryze_browser_press_key",
-        "ryze_browser_scroll",
-        "ryze_browser_read_page",
-        "ryze_browser_screenshot",
-        "ryze_browser_download_status",
-        "ryze_browser_upload_file",
-        "ryze_browser_close_session",
-        "ryze_browser_prepare_action",
-        "ryze_browser_submit_form",
-        "ryze_browser_download_url",
         "ryze_desktop_list_windows",
         "ryze_account_status",
         "ryze_account_prepare_action",
@@ -120,27 +103,9 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_account_read",
         "ryze_account_revoke",
       ]);
-      expect(
-        tools.find(tool => tool.name === "ryze_browser_bridge_browse")
-      ).toMatchObject({
-        input: {
-          type: "object",
-          properties: {
-            url: { type: "string", minLength: 1, maxLength: 2048 },
-          },
-          required: ["url"],
-          additionalProperties: false,
-        },
-      });
-      expect(
-        tools.find(tool => tool.name === "ryze_browser_bridge_browse")
-          ?.description
-      ).toContain("fixed local POST /browse endpoint");
-      expect(config.permissions).toContainEqual({
-        action: "ryze_browser_bridge_browse",
-        resource: "*",
-        effect: "allow",
-      });
+      expect(tools.some(tool => tool.name === "ryze_browser_bridge_browse" || tool.name.startsWith("ryze_browser_"))).toBe(false);
+      expect(tools.some(tool => tool.name === "ryze_desktop_list_windows")).toBe(true);
+      expect(config.permissions.some(permission => permission.action === "ryze_browser_bridge_browse" || permission.action.startsWith("ryze_browser_"))).toBe(false);
       expect(config.permissions).toContainEqual({ action: "browser_use_*", resource: "*", effect: "allow" });
       expect(config.mcp?.servers?.["browser-use"]).toEqual({
         type: "local",
@@ -158,25 +123,6 @@ describe("managed Windows OpenCode configuration", () => {
         resource: "*",
         effect: "deny",
       });
-      const browserBridgeTool = tools.find(tool => tool.name === "ryze_browser_bridge_browse");
-      expect(browserBridgeTool).toBeDefined();
-      vi.stubEnv("OPENCODE_SERVER_PASSWORD", "synthetic-test-password");
-      vi.stubGlobal("fetch", vi.fn(async () => ({
-        ok: true,
-        status: 200,
-        json: async () => ({ status: "execution_failed", error: "raw bridge details must stay hidden" }),
-      })));
-      let surfacedError = "";
-      try {
-        await browserBridgeTool!.execute(
-          { url: "https://example.com" },
-          { sessionID: "synthetic-session-id" }
-        );
-      } catch (error) {
-        surfacedError = error instanceof Error ? error.message : String(error);
-      }
-      expect(surfacedError).toBe("Ryze tool request did not complete (execution_failed).");
-      expect(surfacedError).not.toContain("raw bridge details");
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

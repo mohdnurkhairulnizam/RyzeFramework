@@ -12,7 +12,6 @@ describe("live OpenCode Ryze tool registry", () => {
       "ryze_generate_note",
       "ryze_search_public_api_catalog",
       "ryze_get_weather",
-      "ryze_browser_bridge_browse",
       "ryze_prepare_catalog_adapter_proposal",
       "ryze_simulate_controlled_script",
       "ryze_skill_executable_status",
@@ -20,22 +19,6 @@ describe("live OpenCode Ryze tool registry", () => {
       "ryze_skill_activate_executable",
       "ryze_skill_rollback_executable",
       "ryze_skill_run_executable",
-      "ryze_browser_status",
-      "ryze_browser_open_session",
-      "ryze_browser_navigate",
-      "ryze_browser_tabs",
-      "ryze_browser_click",
-      "ryze_browser_type",
-      "ryze_browser_press_key",
-      "ryze_browser_scroll",
-      "ryze_browser_read_page",
-      "ryze_browser_screenshot",
-      "ryze_browser_download_status",
-      "ryze_browser_upload_file",
-      "ryze_browser_close_session",
-      "ryze_browser_prepare_action",
-      "ryze_browser_submit_form",
-      "ryze_browser_download_url",
       "ryze_desktop_list_windows",
       "ryze_account_status",
       "ryze_account_prepare_action",
@@ -43,44 +26,13 @@ describe("live OpenCode Ryze tool registry", () => {
       "ryze_account_read",
       "ryze_account_revoke",
     ]);
+    expect(definitions.map(definition => definition.name).filter(name => name === "ryze_browser_bridge_browse" || name.startsWith("ryze_browser_"))).toEqual([]);
     expect(definitions.map(definition => definition.risk)).toEqual([
-      "L0_READ",
-      "L0_READ",
-      "L1_LOCAL_WRITE",
-      "L0_READ",
-      "L1_LOCAL_WRITE",
-      "L0_READ",
-      "L0_READ",
-      "L0_READ",
-      "L0_READ",
-      "L2_CONTROLLED_EXECUTION",
-      "L0_READ",
-      "L2_CONTROLLED_EXECUTION",
-      "L2_CONTROLLED_EXECUTION",
-      "L2_CONTROLLED_EXECUTION",
-      "L2_CONTROLLED_EXECUTION",
-      "L0_READ",
-      "L1_LOCAL_WRITE",
-      "L1_LOCAL_WRITE",
-      "L0_READ",
-      "L2_CONTROLLED_EXECUTION",
-      "L1_LOCAL_WRITE",
-      "L2_CONTROLLED_EXECUTION",
-      "L1_LOCAL_WRITE",
-      "L0_READ",
-      "L1_LOCAL_WRITE",
-      "L0_READ",
-      "L2_CONTROLLED_EXECUTION",
-      "L1_LOCAL_WRITE",
-      "L0_READ",
-      "L2_CONTROLLED_EXECUTION",
-      "L2_CONTROLLED_EXECUTION",
-      "L0_READ",
-      "L0_READ",
-      "L1_LOCAL_WRITE",
-      "L2_CONTROLLED_EXECUTION",
-      "L0_READ",
-      "L1_LOCAL_WRITE",
+      "L0_READ", "L0_READ", "L1_LOCAL_WRITE", "L0_READ", "L1_LOCAL_WRITE",
+      "L0_READ", "L0_READ", "L0_READ", "L2_CONTROLLED_EXECUTION",
+      "L0_READ", "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION",
+      "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION", "L0_READ",
+      "L0_READ", "L1_LOCAL_WRITE", "L2_CONTROLLED_EXECUTION", "L0_READ", "L1_LOCAL_WRITE",
     ]);
   });
 
@@ -92,7 +44,6 @@ describe("live OpenCode Ryze tool registry", () => {
     const note = registry.get("ryze_generate_note");
     const catalog = registry.get("ryze_search_public_api_catalog");
     const weather = registry.get("ryze_get_weather");
-    const browserBridge = registry.get("ryze_browser_bridge_browse");
     const proposal = registry.get("ryze_prepare_catalog_adapter_proposal");
     const simulation = registry.get("ryze_simulate_controlled_script");
     expect(memory).toBeDefined();
@@ -101,7 +52,6 @@ describe("live OpenCode Ryze tool registry", () => {
     expect(note).toBeDefined();
     expect(catalog).toBeDefined();
     expect(weather).toBeDefined();
-    expect(browserBridge).toBeDefined();
     expect(proposal).toBeDefined();
     expect(simulation).toBeDefined();
     expect(memory!.validateResult({ entries: [] })).toEqual({ entries: [] });
@@ -119,8 +69,6 @@ describe("live OpenCode Ryze tool registry", () => {
     expect(() => catalog!.validateResult({ entries: [{ name: "Example" }], note: "Catalog metadata only." })).toThrow();
     expect(weather!.validateInput({ location: "London", countryCode: "GB" })).toEqual({ location: "London", countryCode: "GB" });
     expect(() => weather!.validateInput({ location: "https://internal.example" })).toThrow();
-    expect(browserBridge!.validateInput({ url: "https://example.com" })).toEqual({ url: "https://example.com/" });
-    expect(() => browserBridge!.validateInput({ url: "http://example.com" })).toThrow();
     expect(weather!.validateResult({
       provider: "open-meteo",
       location: { name: "London", latitude: 51.5, longitude: -0.1, timezone: "Europe/London" },
@@ -128,7 +76,6 @@ describe("live OpenCode Ryze tool registry", () => {
       source: "open-meteo",
       note: "Current conditions from the approved Open-Meteo adapter; no credentials were used or retained.",
     })).toMatchObject({ provider: "open-meteo" });
-    expect(browserBridge!.validateResult({ success: true, url: "https://example.com/", markdown: "Example Domain", error: "" })).toMatchObject({ success: true });
     expect(proposal!.validateResult({
       allowed: true,
       issues: [],

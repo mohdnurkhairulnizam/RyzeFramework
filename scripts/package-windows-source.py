@@ -31,20 +31,15 @@ REQUIRED_FILES = [
     "package.json",
     "pnpm-workspace.yaml",
     "ryze-source-revision.txt",
-    "browser_bridge.py",
     "Install-Ryze.cmd",
     "Install-FreeLLMAPI.cmd",
-    "Setup-BrowserBridge.cmd",
     "Setup-BrowserUse.cmd",
-    "Start-BrowserBridge.cmd",
     "Start-Ryze.cmd",
     "Stop-Ryze.cmd",
     "Update-Ryze.cmd",
     "scripts/windows/Install-Ryze.ps1",
     "scripts/windows/Install-MemPalaceRuntime.ps1",
     "scripts/windows/Install-BrowserUse.ps1",
-    "scripts/windows/Setup-BrowserBridge.ps1",
-    "scripts/windows/Start-BrowserBridge.ps1",
     "scripts/windows/Manage-FreeLLMAPI.ps1",
     "scripts/windows/Start-Ryze.ps1",
     "scripts/windows/Stop-Ryze.ps1",
@@ -168,9 +163,8 @@ def main() -> int:
         if missing:
             failures.append(f"missing required files: {missing}")
 
-        # Keep fresh-install setup inside Ryze Settings. The legacy helpers are
-        # retained for diagnosed recovery, but must not reappear in first-run
-        # dashboard, installer, startup, or active user-guide instructions.
+        # Keep fresh-install setup inside Ryze Settings. Legacy config commands
+        # must not reappear in first-run dashboard, installer, startup, or guides.
         for path in FIRST_RUN_SETUP_FILES:
             entry_name = f"{PREFIX}{path}"
             if entry_name not in names:

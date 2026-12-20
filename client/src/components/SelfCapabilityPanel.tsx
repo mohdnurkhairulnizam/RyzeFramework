@@ -16,7 +16,6 @@ type CapabilityReport = {
     state: string;
     checkedAt: string;
     integration: { localMode: boolean; openCode: string; freeLlmApi: string; chatReady: boolean };
-    browserBridge: { prepared: boolean; running: boolean; supervised: boolean; health: string; startOnRyzeStart: boolean };
     watchdog: { state: string; pid: number | null; rollbackRequired: boolean; serviceStatuses: Partial<Record<string, string>>; restartCounts: Partial<Record<string, number>> };
     memory: { mode: string; enabled: boolean; searchable: boolean; failClosed: boolean; reconciliationStatus: string; canonicalSqliteAvailable: boolean };
   };
@@ -85,7 +84,6 @@ export default function SelfCapabilityPanel({ report, loading, error, onRefresh,
             <StatusRow label="OpenCode" value={report.health.integration.openCode} />
             <StatusRow label="FreeLLMAPI" value={report.health.integration.freeLlmApi} />
             <StatusRow label="Chat ready" value={report.health.integration.chatReady ? "yes" : "no"} />
-            <StatusRow label="Browser Bridge" value={report.health.browserBridge.health} />
             <StatusRow label="Watchdog" value={report.health.watchdog.state} />
             <StatusRow label="Memory provider" value={report.health.memory.reconciliationStatus} />
           </div>

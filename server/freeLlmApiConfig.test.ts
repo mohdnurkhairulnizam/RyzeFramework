@@ -8,8 +8,8 @@ describe("FreeLLMAPI bridge selection", () => {
     expect(normalizeFreeLlmApiModel("openai/gpt-4o-mini")).toBe("auto");
   });
 
-  it("allowlists the fixed Browser Bridge tool without weakening deny-by-default", () => {
+  it("does not allowlist the retired Browser Bridge tool and keeps deny-by-default", () => {
     expect(managedOpenCodeToolPermissions[0]).toEqual({ action: "*", resource: "*", effect: "deny" });
-    expect(managedOpenCodeToolPermissions).toContainEqual({ action: "ryze_browser_bridge_browse", resource: "*", effect: "allow" });
+    expect(managedOpenCodeToolPermissions.some(permission => permission.action === "ryze_browser_bridge_browse" || permission.action.startsWith("ryze_browser_"))).toBe(false);
   });
 });

@@ -1,8 +1,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { z } from "zod";
 
-const services = ["ryze", "opencode", "freellmapi", "browser_bridge"] as const;
-const probeStatuses = ["healthy", "unreachable", "http_error", "credential_unavailable", "blocked", "not_owner_enabled", "restart_failed"] as const;
+const services = ["ryze", "opencode", "freellmapi"] as const;
+const probeStatuses = ["healthy", "unreachable", "http_error", "credential_unavailable", "blocked", "restart_failed"] as const;
 const activities = ["starting", "checking", "monitoring", "restarting", "rollback_required"] as const;
 const incidentStates = ["recovered", "restart_failed", "restart_denied_unverified_pid", "rollback_required"] as const;
 const serviceSchema = z.enum(services);
