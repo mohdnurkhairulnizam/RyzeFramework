@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
+import { promisify } from "node:util";
+import { execFile as execFileCallback } from "node:child_process";
 import type Database from "better-sqlite3";
 import { z } from "zod";
-import { getVerifiedSandboxProvider, inspectSandboxBoundary, type SandboxBoundary, type SandboxRunResult, type VerifiedSandboxProvider } from "./sandboxBoundary";
+import { getSandboxProviderForAuthorizedExecution, getVerifiedSandboxProvider, inspectSandboxBoundary, type SandboxBoundary, type SandboxRunResult, type VerifiedSandboxProvider } from "./sandboxBoundary";
 import { createExecutableSkillRunBundle, executableSkillProviderSupports, verifyExecutableSkillRunBundle } from "./sandboxRunBundle";
 import { buildSkillWorkerRequest, executeWorkerTransfer, stageWorkerTransfer, workerIdentityDigest, workerIdentityProblem, type HypervVmWorkerProvider } from "./sandboxWorkerHost";
 import { workerProbeDigest as stableWorkerProbeDigest } from "./sandboxWorkerBoundaryProbe";
@@ -20,6 +23,8 @@ import {
 } from "./governedExecutableSkillStore";
 import type { CapabilityEntry } from "./capabilityInventory";
 import type { OpenCodeToolCallContext, OpenCodeToolRegistry } from "./openCodeToolPolicy";
+
+const execFile = promisify(execFileCallback);
 
 export { ensureExecutableSkillsSchema, ensureExecutableSkillSchema, ExecutableSkillStore, EXECUTABLE_SKILL_STATUSES } from "./governedExecutableSkillStore";
 export type { ExecutableSkillOptions, ExecutableSkillRevision, ExecutableSkillStatus, ExecutableSkillRecord, ExecutableSkillEvent } from "./governedExecutableSkillStore";
@@ -53,6 +58,7 @@ export type ExecutableSkillStageResult = {
   approvalRequirement: (ExecutableSkillApprovalBinding & { evidenceDigest: string; note: string }) | null;
   reason: string;
 };
+export type GitHubExecutableAcquisition = { repository: string; ref: string; commit: string; tree?: string };
 export type ExecutableSkillRunOptions = ExecutableSkillOptions & {
   signal?: AbortSignal; timeoutMs?: number; maxOutputBytes?: number; idempotencyKey?: string;
   networkProbePort?: number;
@@ -142,8 +148,8 @@ async function verifiedProvider(): Promise<{ provider: VerifiedSandboxProvider; 
   }
   const boundary = await inspectSandboxBoundary();
   if (boundary.status === "authorized-unsafe") {
-    const provider = await getVerifiedSandboxProvider();
-    return provider ? { provider, boundary } : null;
+    const provider = await getSandboxProviderForAuthorizedExecution();
+    return provider?.id === "unsafe-host" ? { provider, boundary } : null;
   }
   if (boundary.status !== "enforced" || !boundary.evidence?.passed || boundary.childProcessCoverage !== "verified" || boundary.filesystemIsolation !== "verified") return null;
   const provider = await getVerifiedSandboxProvider();
@@ -462,7 +468,7 @@ export async function stageExecutableSkill(input: ExecutableSkillStageInput): Pr
   // discovery separately because no untrusted name can choose a mutex key.
   return result;
 }
-async function stageLocked(input: ExecutableSkillStageInput): Promise<ExecutableSkillStageResult> {
+async function stageLocked(input: ExecutableSkillStageInput & { github?: GitHubExecutableAcquisition; deferTests?: boolean }): Promise<ExecutableSkillStageResult> {
   const store = await ExecutableSkillStore.open(input.options);
   store.reconcileRunning(input.ownerId);
   let inspection: ExecutableSkillInspection;
@@ -478,7 +484,8 @@ async function stageLocked(input: ExecutableSkillStageInput): Promise<Executable
       if (!entry) throw new Error("The selected catalog item does not exist in the pinned local snapshot.");
       catalog = { id: entry.id, source: entry.source, sourceVersion: entry.sourceVersion, sourceHash: entry.sourceHash, sourceUrl: entry.sourceUrl, activationMode: entry.activationMode, requiresNetwork: entry.requiresNetwork, catalogMetadataDigest: digest({ id: entry.id, source: entry.source, sourceVersion: entry.sourceVersion, sourceHash: entry.sourceHash, sourceUrl: entry.sourceUrl }) };
     }
-    inspection.provenance.catalog = catalog;
+  inspection.provenance.catalog = catalog;
+  if (input.github) inspection.provenance = { ...inspection.provenance, kind: "github-exact-commit", github: { repository: input.github.repository, ref: input.github.ref, commit: input.github.commit, tree: input.github.tree, acquisition: "tracked-files-only; no submodules; no dependency installation" } };
     inspection.findingsDigest = skillFindingsDigest(inspection.contentDigest, inspection.manifestDigest, inspection.findings, inspection.provenance);
     const id = stageId(); const revId = revisionId(); const stagedDir = persistInspection(id, executableSkillsDataRoot(input.options), inspection);
     const baseline = baselinePermissions(store, input.ownerId, skillId);
@@ -508,8 +515,55 @@ async function stageLocked(input: ExecutableSkillStageInput): Promise<Executable
     store.updateRevision(input.ownerId, revId, { status: "EVALUATED" }, ["STAGED"]);
     store.event(input.ownerId, skillId, revId, "EVALUATED", { riskVerdict: inspection.riskVerdict, findingsDigest: inspection.findingsDigest, sandboxBoundaryDigest: digest(boundary) });
     if (escalation) { store.updateRevision(input.ownerId, revId, { status: "AWAITING_APPROVAL" }, ["EVALUATED"]); return { ...resultBase, revisionStatus: "AWAITING_APPROVAL", status: "blocked", reason: "Declared permissions exceed the approved scope for this owner/skill. No test ran. A new explicit owner permission-scope approval is required before retesting and activation; approved scope is never widened silently." }; }
+    if (input.deferTests) { store.event(input.ownerId, skillId, revId, "REVIEW_REQUIRED", { repository: input.github?.repository, ref: input.github?.ref, commit: input.github?.commit, tree: input.github?.tree, contentDigest: inspection.contentDigest, manifestDigest: inspection.manifestDigest, permissionsDigest: inspection.permissionsDigest, findingsDigest: inspection.findingsDigest, noExecution: true }); return { ...resultBase, revisionStatus: "EVALUATED", status: "blocked", reason: "Exact GitHub revision acquired and inspected. No tests, activation, dependency installation, or repository execution occurred. Review this immutable digest set, then separately authorize bounded tests." }; }
     return testRevision(store, input.ownerId, revId, input.options, input.signal, resultBase);
   });
+}
+
+/** Fetches only a full immutable Git commit into owner staging. Nothing from the repository is executed. */
+export async function acquireGitHubExecutableSkill(input: { ownerId: number; repository: string; ref: string; commit: string; options?: ExecutableSkillOptions }): Promise<ExecutableSkillStageResult> {
+  assertOwnerId(input.ownerId);
+  const match = input.repository.match(/^https:\/\/github\.com\/([A-Za-z0-9_.-]{1,100})\/([A-Za-z0-9_.-]{1,100})(?:\.git)?$/);
+  if (!match || !/^refs\/(?:heads|tags)\/[A-Za-z0-9._/-]{1,110}$/.test(input.ref) || input.ref.split("/").some(part => !part || part === "." || part === ".." || part.startsWith(".")) || !/^[a-f0-9]{40}$/.test(input.commit)) throw new Error("GitHub acquisition requires a canonical github.com repository, fully qualified exact branch/tag ref, and full 40-character commit SHA.");
+  const repository = `https://github.com/${match[1]}/${match[2].replace(/\.git$/, "")}.git`;
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-github-acquire-"));
+  const work = path.join(temp, "repo"); const sourcePath = path.join(temp, "source"); fs.mkdirSync(work); fs.mkdirSync(sourcePath);
+  try {
+    await execFile("git", ["init", "--quiet", work], { timeout: 15_000, maxBuffer: 1024 * 1024 });
+    await execFile("git", ["-C", work, "remote", "add", "origin", repository], { timeout: 15_000, maxBuffer: 1024 * 1024 });
+    await execFile("git", ["-C", work, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", input.ref], { timeout: 120_000, maxBuffer: 4 * 1024 * 1024 });
+    await execFile("git", ["-C", work, "checkout", "--quiet", "--detach", "FETCH_HEAD"], { timeout: 15_000, maxBuffer: 1024 * 1024 });
+    const { stdout: head } = await execFile("git", ["-C", work, "rev-parse", "HEAD"], { timeout: 15_000, maxBuffer: 1024 * 1024 });
+    if (head.trim() !== input.commit) throw new Error("Fetched commit did not exactly match the requested immutable commit.");
+    const { stdout: treeOutput } = await execFile("git", ["-C", work, "rev-parse", "HEAD^{tree}"], { timeout: 15_000, maxBuffer: 1024 * 1024 });
+    const tree = treeOutput.trim();
+    const { stdout: listing } = await execFile("git", ["-C", work, "ls-tree", "-r", "--full-tree", "-z", input.commit], { timeout: 15_000, maxBuffer: 4 * 1024 * 1024 });
+    const entries = listing.split("\0").filter(Boolean); if (entries.length > 256) throw new Error("GitHub revision has more than 256 tracked files; acquisition is blocked.");
+    let total = 0;
+    for (const entry of entries) {
+      const tab = entry.indexOf("\t"); const meta = entry.slice(0, tab).split(" "); const file = entry.slice(tab + 1);
+      if (meta[1] !== "blob" || !["100644", "100755"].includes(meta[0]) || !file || file.startsWith("/") || file.split("/").some(part => !part || part === "." || part === ".." || part.startsWith(".")) || /(^|\/)(?:node_modules|secrets|credentials|\.git)(?:\/|$)/i.test(file) || /^\.env/i.test(path.posix.basename(file))) throw new Error("GitHub revision contains an unsupported path or non-regular tracked object; acquisition is blocked.");
+      if (!/\.(?:js|cjs|mjs|json|md|txt)$/i.test(file)) continue;
+      const { stdout: bytes } = await execFile("git", ["-C", work, "show", `${input.commit}:${file}`], { encoding: "buffer", timeout: 15_000, maxBuffer: 256 * 1024 + 1 });
+      total += bytes.length; if (!bytes.length || bytes.length > 256 * 1024 || total > 8 * 1024 * 1024) throw new Error("GitHub revision exceeds the bounded supported-file size; acquisition is blocked.");
+      const destination = path.join(sourcePath, ...file.split("/")); fs.mkdirSync(path.dirname(destination), { recursive: true }); fs.writeFileSync(destination, bytes, { flag: "wx", mode: 0o400 });
+    }
+    return await withSkillLock(input.ownerId, "github-acquisition", () => stageLocked({ ownerId: input.ownerId, sourcePath, authorizeTestExecution: true, options: input.options, github: { repository, ref: input.ref, commit: input.commit, tree }, deferTests: true }));
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+}
+
+/** Tests a previously reviewed immutable GitHub revision only after an owner callback approves exact digest bindings. */
+export async function testAcquiredGitHubExecutableSkill(ownerId: number, revisionIdValue: string, approvalId: string, verifyApproval: VerifyExecutableSkillApproval, options: ExecutableSkillOptions & { signal?: AbortSignal } = {}) {
+  assertOwnerId(ownerId); assertApprovalId(approvalId);
+  const store = await ExecutableSkillStore.open(options); const revision = store.getRevision(ownerId, revisionIdValue);
+  if (!revision || revision.provenance.kind !== "github-exact-commit" || revision.status !== "EVALUATED") throw new Error("Only an exact GitHub revision awaiting review can enter the test phase.");
+  if (approvalUsed(store, ownerId, approvalId)) throw new Error("Approval id was already used; GitHub test approval replay is rejected.");
+  verifyStagedFiles(revision, executableSkillsDataRoot(options));
+  let accepted = false;
+  try { accepted = await verifyApproval(approvalBinding(revision, approvalId)); } catch { accepted = false; }
+  store.event(ownerId, revision.skillId, revision.revisionId, accepted ? "TEST_APPROVED" : "TEST_APPROVAL_REJECTED", { approvalId, github: revision.provenance.github, contentDigest: revision.contentDigest, manifestDigest: revision.manifestDigest, permissionsDigest: revision.permissionsDigest, findingsDigest: revision.findingsDigest, noExecution: !accepted });
+  if (!accepted) throw new Error("Owner approval for exact GitHub content/revision digests was rejected; no test ran.");
+  return testRevision(store, ownerId, revisionIdValue, options, options.signal);
 }
 async function testRevision(store: ExecutableSkillStore, ownerId: number, revId: string, options?: ExecutableSkillOptions, signal?: AbortSignal, base?: ExecutableSkillStageResult): Promise<ExecutableSkillStageResult> {
   const revision = store.getRevision(ownerId, revId);
@@ -558,8 +612,9 @@ export async function approveExecutableSkillPermissionSet(ownerId: number, revId
     if (!revision.permissionsEscalation || revision.status !== "AWAITING_APPROVAL") throw new Error("No pending wider permission scope exists for that revision.");
     if (approvalUsed(store, ownerId, approvalId)) throw new Error("Approval id was already used; replayed permission-scope approval is rejected.");
     verifyStagedFiles(revision, executableSkillsDataRoot(input.options));
-    const accepted = await verifyApproval(approvalBinding(revision, approvalId));
-    if (!accepted) throw new Error("Owner permission-scope approval callback rejected or could not verify the exact digest binding.");
+    let accepted = false;
+    try { accepted = await verifyApproval(approvalBinding(revision, approvalId)); } catch { accepted = false; }
+    if (!accepted) { store.event(ownerId, revision.skillId, revId, "PERMISSION_SCOPE_APPROVAL_REJECTED", { approvalId, contentDigest: revision.contentDigest, permissionsDigest: revision.permissionsDigest, findingsDigest: revision.findingsDigest, noPermissionChange: true, noExecution: true }); throw new Error("Owner permission-scope approval callback rejected or could not verify the exact digest binding."); }
     store.sqlite.transaction(() => {
       store.updateRevision(ownerId, revId, { status: "EVALUATED", permissionsEscalation: false, permissionScopeApprovalId: approvalId, permissionScopeApprovedAt: new Date().toISOString(), approvedPermissions: [...revision.declaredPermissions] }, ["AWAITING_APPROVAL"]);
       const skill = assertOwnerSkill(store, ownerId, revision.skillId);
@@ -585,8 +640,9 @@ export async function activateExecutableSkill(ownerId: number, revId: string, ap
     assertSignal(options.signal);
     verifyStagedFiles(revision, executableSkillsDataRoot(options)); verifyEvidence(revision);
     if (revision.manifestDigest !== manifestDigest(revision.manifest)) throw new Error("Executable skill manifest changed; activation blocked.");
-    const accepted = await verifyApproval(approvalBinding(revision, approvalId));
-    if (!accepted) throw new Error("Owner approval callback rejected or could not verify the exact owner/skill/revision/content/permission/findings digest binding.");
+    let accepted = false;
+    try { accepted = await verifyApproval(approvalBinding(revision, approvalId)); } catch { accepted = false; }
+    if (!accepted) { store.event(ownerId, revision.skillId, revId, "ACTIVATION_APPROVAL_REJECTED", { approvalId, contentDigest: revision.contentDigest, manifestDigest: revision.manifestDigest, permissionsDigest: revision.permissionsDigest, findingsDigest: revision.findingsDigest, noActivation: true }); throw new Error("Owner approval callback rejected or could not verify the exact owner/skill/revision/content/permission/findings digest binding."); }
     await requireVerifiedBoundary(revision);
     assertSignal(options.signal); verifyStagedFiles(revision, executableSkillsDataRoot(options)); verifyEvidence(revision);
     return store.sqlite.transaction(() => {
@@ -631,6 +687,22 @@ export async function rollbackExecutableSkill(ownerId: number, skillId: string, 
   });
 }
 
+export async function disableExecutableSkill(ownerId: number, skillId: string, options: ExecutableSkillOptions = {}) {
+  assertOwnerId(ownerId); assertSkillId(skillId);
+  return withSkillLock(ownerId, skillId, async () => {
+    const store = await ExecutableSkillStore.open(options); const skill = assertOwnerSkill(store, ownerId, skillId);
+    if (!skill.activeRevisionId) return { skillId, status: "DISABLED" as const, disabledRevisionId: null };
+    const active = store.getRevision(ownerId, skill.activeRevisionId);
+    if (!active || active.status !== "ACTIVE") throw new Error("Active executable skill pointer is inconsistent; disable was refused.");
+    return store.sqlite.transaction(() => {
+      store.updateRevision(ownerId, active.revisionId, { status: "APPROVED" }, ["ACTIVE"]);
+      skill.activeRevisionId = null; store.updateSkill(skill);
+      store.event(ownerId, skillId, active.revisionId, "DISABLED", { disabledRevisionId: active.revisionId, contentDigest: active.contentDigest, approvalId: active.approvalId, retained: true, noExecution: true });
+      return { skillId, status: "DISABLED" as const, disabledRevisionId: active.revisionId };
+    })();
+  });
+}
+
 export async function runActiveExecutableSkill(ownerId: number, skillId: string, input: Record<string, unknown>, options: ExecutableSkillRunOptions = {}): Promise<ExecutableSkillRunResult> {
   assertOwnerId(ownerId); assertSkillId(skillId); safeInput(input); assertSignal(options.signal);
   if (options.idempotencyKey !== undefined && (!/^[A-Za-z0-9_.:-]{8,160}$/.test(options.idempotencyKey))) throw new Error("Executable skill run idempotency key is invalid.");
@@ -653,7 +725,8 @@ export async function runActiveExecutableSkill(ownerId: number, skillId: string,
     const controller = new AbortController();
     const relay = () => controller.abort();
     if (options.signal?.aborted) controller.abort(); else options.signal?.addEventListener("abort", relay, { once: true });
-    const timer = setTimeout(() => controller.abort(), Math.min(30_000, boundedNumber(options.timeoutMs, 6000, 10_000) + 5000));
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, Math.min(30_000, boundedNumber(options.timeoutMs, 6000, 10_000) + 5000));
     const journal = store.event(ownerId, skillId, revision.revisionId, "RUN_STARTED", { contentDigest: revision.contentDigest, approvalId: revision.approvalId, permissionsDigest: revision.permissionsDigest, idempotencyKey: options.idempotencyKey ?? null, networkGranted: false });
     try {
       assertSignal(controller.signal); verifyStagedFiles(revision, root);
@@ -662,12 +735,12 @@ export async function runActiveExecutableSkill(ownerId: number, skillId: string,
       const cancelled = controller.signal.aborted || outcome.result?.status === "cancelled";
       const completed = outcome.output !== null && outcome.result?.status === "succeeded" && outcome.result.exitCode === 0;
       const status = cancelled ? "cancelled" : completed ? "completed" : outcome.result?.status === "launch_failed" ? "blocked" : "failed";
-      store.updateEvent(ownerId, journal.eventId, cancelled ? "RUN_CANCELLED" : completed ? "RUN_COMPLETED" : "RUN_BLOCKED", { contentDigest: revision.contentDigest, approvalId: revision.approvalId, evidenceDigest, idempotencyKey: options.idempotencyKey ?? null, permissions: revision.declaredPermissions, outputDigest: outcome.evidence?.outputDigest ?? null, fileChanges: outcome.fileChanges, noReplay: true });
-      return { skillId, revisionId: revision.revisionId, status, output: completed ? outcome.output : null, evidenceDigest, journalId: journal.eventId, reason: outcome.reason };
+      store.updateEvent(ownerId, journal.eventId, timedOut ? "RUN_TIMED_OUT" : cancelled ? "RUN_CANCELLED" : completed ? "RUN_COMPLETED" : "RUN_BLOCKED", { contentDigest: revision.contentDigest, approvalId: revision.approvalId, evidenceDigest, idempotencyKey: options.idempotencyKey ?? null, permissions: revision.declaredPermissions, outputDigest: outcome.evidence?.outputDigest ?? null, fileChanges: outcome.fileChanges, noReplay: true });
+      return { skillId, revisionId: revision.revisionId, status: cancelled && !timedOut ? "cancelled" : status, output: completed ? outcome.output : null, evidenceDigest, journalId: journal.eventId, reason: outcome.reason };
     } catch {
       const evidenceDigest = digest({ ownerId, skillId, revisionId: revision.revisionId, status: controller.signal.aborted ? "cancelled" : "failed", contentDigest: revision.contentDigest, reason: "execution-check-failed" });
-      store.updateEvent(ownerId, journal.eventId, controller.signal.aborted ? "RUN_CANCELLED" : "RUN_BLOCKED", { contentDigest: revision.contentDigest, evidenceDigest, idempotencyKey: options.idempotencyKey ?? null, reasonCode: "sandbox-or-tamper-check-failed", noReplay: true });
-      return { skillId, revisionId: revision.revisionId, status: controller.signal.aborted ? "cancelled" : "blocked", output: null, evidenceDigest, journalId: journal.eventId, reason: "Executable skill execution was blocked or cancelled by its verified sandbox, integrity, or lifecycle checks. Raw error/output was withheld; no replay occurred." };
+      store.updateEvent(ownerId, journal.eventId, timedOut ? "RUN_TIMED_OUT" : controller.signal.aborted ? "RUN_CANCELLED" : "RUN_BLOCKED", { contentDigest: revision.contentDigest, evidenceDigest, idempotencyKey: options.idempotencyKey ?? null, reasonCode: timedOut ? "bounded-timeout" : "sandbox-or-tamper-check-failed", noReplay: true });
+      return { skillId, revisionId: revision.revisionId, status: timedOut ? "failed" : controller.signal.aborted ? "cancelled" : "blocked", output: null, evidenceDigest, journalId: journal.eventId, reason: "Executable skill execution was blocked, timed out, or cancelled by its verified sandbox, integrity, or lifecycle checks. Raw error/output was withheld; no replay occurred." };
     } finally { clearTimeout(timer); options.signal?.removeEventListener("abort", relay); }
   });
 }
@@ -709,6 +782,16 @@ export function registerExecutableSkillTools(registry: OpenCodeToolRegistry): vo
     execute: async (value, context) => { const ownerId = contextOwner(context); if (!context!.ownerConfirmed) throw new Error("Explicit owner confirmation for sandboxed test execution is required."); return stageExecutableSkill({ ...stageInputSchema.parse(value), ownerId }); }, timeoutMs: 30_000, maxResultBytes: 32_000,
   });
   registry.register({
+    name: "ryze_skill_acquire_github_revision", description: "Fetch and inspect a public GitHub repository at an exact full commit SHA into owner staging. Records repository/ref/commit/tree and content digests. Acquisition does not test, install dependencies, activate, or execute code; requires explicit owner confirmation for network access.", risk: "L2_CONTROLLED_EXECUTION", inputSchema: { type: "object", properties: { repository: { type: "string", maxLength: 240 }, ref: { type: "string", maxLength: 120 }, commit: { type: "string", pattern: "^[a-f0-9]{40}$" } }, required: ["repository", "ref", "commit"], additionalProperties: false },
+    validateInput: value => z.object({ repository: z.string().min(1).max(240), ref: z.string().min(1).max(120), commit: z.string().regex(/^[a-f0-9]{40}$/) }).strict().parse(value), validateResult: value => stageResultSchema.parse(value),
+    execute: async (value, context) => { const ownerId = contextOwner(context); if (!context!.ownerConfirmed) throw new Error("Explicit owner confirmation for GitHub network acquisition is required."); return acquireGitHubExecutableSkill({ ...z.object({ repository: z.string().min(1).max(240), ref: z.string().min(1).max(120), commit: z.string().regex(/^[a-f0-9]{40}$/) }).strict().parse(value), ownerId }); }, timeoutMs: 60_000, maxResultBytes: 32_000,
+  });
+  registry.register({
+    name: "ryze_skill_test_github_revision", description: "Run bounded sandbox tests only for a previously acquired GitHub revision after a fresh owner approval bound to its exact content, manifest, permissions, findings, repository/ref/commit/tree and approval id. No activation is performed.", risk: "L2_CONTROLLED_EXECUTION", inputSchema: { type: "object", properties: { revisionId: { type: "string", pattern: "^skill_revision_[A-Za-z0-9_-]{8,80}$" }, approvalId: { type: "string", minLength: 1, maxLength: 160 } }, required: ["revisionId", "approvalId"], additionalProperties: false },
+    validateInput: value => z.object({ revisionId: z.string().regex(/^skill_revision_[A-Za-z0-9_-]{8,80}$/), approvalId: z.string().min(1).max(160) }).strict().parse(value), validateResult: value => stageResultSchema.parse(value),
+    execute: async (value, context) => { const ownerId = contextOwner(context); if (!context!.ownerConfirmed) throw new Error("Fresh explicit owner confirmation for testing the exact GitHub revision is required."); const input = z.object({ revisionId: z.string().regex(/^skill_revision_[A-Za-z0-9_-]{8,80}$/), approvalId: z.string().min(1).max(160) }).strict().parse(value); return testAcquiredGitHubExecutableSkill(ownerId, input.revisionId, input.approvalId, requireExecutableSkillApprovalVerifier()); }, timeoutMs: 35_000, maxResultBytes: 32_000,
+  });
+  registry.register({
     name: "ryze_skill_activate_executable", description: "Activate only an exact TESTED executable-skill revision with fresh owner approval bound to owner/skill/revision/content/permission/findings digests, matching immutable evidence, approved permission scope, and a reverified OS sandbox. Replay and stale/tampered approvals are rejected; previous stable revision is retained.", risk: "L2_CONTROLLED_EXECUTION", inputSchema: { type: "object", properties: { revisionId: { type: "string", pattern: "^skill_revision_[A-Za-z0-9_-]{8,80}$" }, approvalId: { type: "string", minLength: 1, maxLength: 160 } }, required: ["revisionId", "approvalId"], additionalProperties: false },
     validateInput: value => z.object({ revisionId: z.string().regex(/^skill_revision_[A-Za-z0-9_-]{8,80}$/), approvalId: z.string().min(1).max(160) }).strict().parse(value), validateResult: value => z.object({ skillId: z.string(), revisionId: z.string(), status: z.literal("ACTIVE"), previousActiveRevisionId: z.string().nullable(), evidenceDigest: z.string(), permissions: z.array(z.string()) }).strict().parse(value),
     execute: async (value, context) => { const ownerId = contextOwner(context); if (!context!.ownerConfirmed) throw new Error("Explicit owner confirmation for activation is required."); const input = z.object({ revisionId: z.string().regex(/^skill_revision_[A-Za-z0-9_-]{8,80}$/), approvalId: z.string().min(1).max(160) }).strict().parse(value); return activateExecutableSkill(ownerId, input.revisionId, input.approvalId, requireExecutableSkillApprovalVerifier()); }, timeoutMs: 25_000, maxResultBytes: 16_000,
@@ -717,6 +800,11 @@ export function registerExecutableSkillTools(registry: OpenCodeToolRegistry): vo
     name: "ryze_skill_rollback_executable", description: "Explicitly switch this owner's active executable-skill pointer back to its retained last stable approved TESTED revision. Re-verifies immutable evidence and OS sandbox; retains both revisions and audits rollback. Never runs or reapproves code.", risk: "L2_CONTROLLED_EXECUTION", inputSchema: { type: "object", properties: { skillId: { type: "string", maxLength: 80 }, targetRevisionId: { type: "string", pattern: "^skill_revision_[A-Za-z0-9_-]{8,80}$" } }, required: ["skillId"], additionalProperties: false },
     validateInput: value => z.object({ skillId: z.string().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80), targetRevisionId: z.string().regex(/^skill_revision_[A-Za-z0-9_-]{8,80}$/).optional() }).strict().parse(value), validateResult: value => z.object({ skillId: z.string(), activeRevisionId: z.string(), rolledBackFrom: z.string(), retainedRevisions: z.array(z.string()), evidenceDigest: z.string().nullable() }).strict().parse(value),
     execute: async (value, context) => { const ownerId = contextOwner(context); if (!context!.ownerConfirmed) throw new Error("Explicit owner confirmation for rollback is required."); const input = z.object({ skillId: z.string().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80), targetRevisionId: z.string().regex(/^skill_revision_[A-Za-z0-9_-]{8,80}$/).optional() }).strict().parse(value); return rollbackExecutableSkill(ownerId, input.skillId, input.targetRevisionId); }, timeoutMs: 25_000, maxResultBytes: 16_000,
+  });
+  registry.register({
+    name: "ryze_skill_disable_executable", description: "Disable the currently active executable capability by clearing its active pointer without deleting or running code. Retains revisions/evidence for audited rollback or a separately approved reactivation; requires explicit owner confirmation.", risk: "L2_CONTROLLED_EXECUTION", inputSchema: { type: "object", properties: { skillId: { type: "string", maxLength: 80 } }, required: ["skillId"], additionalProperties: false },
+    validateInput: value => z.object({ skillId: z.string().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80) }).strict().parse(value), validateResult: value => z.object({ skillId: z.string(), status: z.literal("DISABLED"), disabledRevisionId: z.string().nullable() }).strict().parse(value),
+    execute: async (value, context) => { const ownerId = contextOwner(context); if (!context!.ownerConfirmed) throw new Error("Explicit owner confirmation for disable is required."); const input = z.object({ skillId: z.string().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80) }).strict().parse(value); return disableExecutableSkill(ownerId, input.skillId); }, timeoutMs: 20_000, maxResultBytes: 8_000,
   });
   registry.register({
     name: "ryze_skill_run_executable", description: "Run only the owner's approved ACTIVE executable-skill revision in its verified OS sandbox with its exact immutable permissions/digests. No network, no raw output journal, bounded JSON input/output, cancellable process tree, one process per owner/skill, restart uncertainty is interrupted without replay. Requires explicit owner confirmation for L2 execution.", risk: "L2_CONTROLLED_EXECUTION", inputSchema: { type: "object", properties: { skillId: { type: "string", maxLength: 80 }, input: { type: "object" }, idempotencyKey: { type: "string", minLength: 8, maxLength: 160 } }, required: ["skillId"], additionalProperties: false },

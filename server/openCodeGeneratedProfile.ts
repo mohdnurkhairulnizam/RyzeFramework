@@ -51,7 +51,7 @@ export function createOpenCodeGeneratedProfile(options: OpenCodeGeneratedProfile
     default_agent: "ryze-agent",
     permissions: toolPermissions,
     plugins: [path.resolve(options.pluginDir)],
-    ...(options.browserUseCommand ? { mcp: { servers: { "browser-use": {
+    ...(options.browserUseCommand ? { mcp: { servers: { browser_use: {
       type: "local",
       command: [options.browserUseCommand, "--cli-mcp"],
       environment: { ANONYMIZED_TELEMETRY: "false" },

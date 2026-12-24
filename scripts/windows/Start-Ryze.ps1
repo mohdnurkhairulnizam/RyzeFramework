@@ -42,6 +42,24 @@ function Get-OpenCodeHealth([string]$Password) {
   } catch { return $false }
 }
 
+function Get-OpenCodeMcpStatus([string]$Password) {
+  try {
+    $auth = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("opencode:$Password"))
+    $response = Invoke-RestMethod -Uri "http://127.0.0.1:$OpenCodePort/api/mcp" -Headers @{ Authorization = "Basic $auth"; Accept = 'application/json' } -TimeoutSec 4
+    if ($response.PSObject.Properties['data']) { $response = $response.data }
+    $server = $null
+    if ($response -is [System.Collections.IDictionary] -and $response.Contains('browser_use')) { $server = $response['browser_use'] }
+    elseif ($response.PSObject.Properties['browser_use']) { $server = $response.PSObject.Properties['browser_use'].Value }
+    elseif ($response.PSObject.Properties['servers'] -and $response.servers -is [System.Collections.IDictionary] -and $response.servers.Contains('browser_use')) { $server = $response.servers['browser_use'] }
+    elseif ($response -is [array]) { $server = $response | Where-Object { $_.name -eq 'browser_use' } | Select-Object -First 1 }
+    if (-not $server) { return 'not_reported' }
+    $status = $server.status
+    if ($status -isnot [string]) { $status = $status.status }
+    if ($status -in @('connected', 'pending', 'disabled', 'failed', 'needs_auth')) { return $status }
+    return 'unknown'
+  } catch { return 'unavailable' }
+}
+
 if (Test-Path $RyzePidFile) {
   $oldPid = 0
   [void][int]::TryParse((Get-Content $RyzePidFile -Raw), [ref]$oldPid)
@@ -128,6 +146,33 @@ if (-not $openCodeProcess) {
     $tail = if (Test-Path $opencodeErr) { (Get-Content $opencodeErr -Tail 20) -join "`n" } else { '' }
     throw "OpenCode did not become ready. Review $opencodeErr. $tail"
   }
+}
+
+$browserUseProfileConfigured = $false
+try {
+  $profile = Get-Content -LiteralPath $managedConfigFile -Raw | ConvertFrom-Json
+  $browserUseProfileConfigured = $null -ne $profile.mcp.servers.browser_use
+} catch { $browserUseProfileConfigured = $false }
+if ($browserUseProfileConfigured) {
+  $browserUseMcpStatus = 'pending'
+  for ($i = 0; $i -lt 20; $i++) {
+    $browserUseMcpStatus = Get-OpenCodeMcpStatus $openCodePassword
+    if ($browserUseMcpStatus -eq 'connected' -or $browserUseMcpStatus -in @('disabled', 'failed', 'needs_auth')) { break }
+    Start-Sleep -Seconds 1
+  }
+  if ($browserUseMcpStatus -ne 'connected') {
+    try {
+      $auth = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("opencode:$openCodePassword"))
+      $null = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$OpenCodePort/api/experimental/mcp/browser_use/connect" -Headers @{ Authorization = "Basic $auth"; Accept = 'application/json' } -TimeoutSec 5
+    } catch { }
+    for ($i = 0; $i -lt 20; $i++) {
+      $browserUseMcpStatus = Get-OpenCodeMcpStatus $openCodePassword
+      if ($browserUseMcpStatus -eq 'connected' -or $browserUseMcpStatus -in @('disabled', 'failed', 'needs_auth')) { break }
+      Start-Sleep -Seconds 1
+    }
+  }
+  if ($browserUseMcpStatus -eq 'connected') { Write-Host 'Browser Use MCP: connected in the active OpenCode runtime; test a Browser Use tool call to verify invocation.' -ForegroundColor Green }
+  else { Write-Warning "OpenCode is ready, but Browser Use MCP status is '$browserUseMcpStatus'. Ryze will continue; Browser Use tools may be unavailable. Check $Logs\opencode-error.log and refresh Settings after setup." }
 }
 if ($managedConfigHash.Length -gt 0) { Set-Content -LiteralPath $OpenCodeConfigHashFile -Value $managedConfigHash -NoNewline }
 

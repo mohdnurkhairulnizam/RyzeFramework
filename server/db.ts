@@ -53,6 +53,7 @@ import { encryptProfileExport, decryptProfileExport, encryptStoredApiKey, maskAp
 import { approvalArgumentKeys, approvalExpiresAt, isApprovalCurrent } from "./approvalRequests";
 import { continuationInputDigest, isContinuationExpired, validateContinuationText, type OwnerContinuationKind } from "./ownerContinuation";
 import { reconcileRyzePlannerContractsOnStartup, SQLiteRyzePlannerContractStore } from "./ryzePlannerContractStore";
+import { reconcileRyzePlannerSubtasksOnStartup } from "./ryzePlannerSubtaskStore";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _sqlite: Database.Database | null = null;
@@ -70,6 +71,7 @@ export async function getDb() {
     // Any persisted PREPARED/DISPATCHED contract is uncertain after restart;
     // interrupt it before routers can observe or resume work. Never replay it.
     reconcileRyzePlannerContractsOnStartup(_sqlite);
+    reconcileRyzePlannerSubtasksOnStartup(_sqlite);
     ensureStage2SchemaCompatibility(_sqlite);
     ensureSelfModificationApprovalSchema(_sqlite);
     ensureGovernedActionJournalSchema(_sqlite);
@@ -350,7 +352,7 @@ async function isCurrentPlannerApprovalIdentity(row: ApprovalRequestRow) {
 }
 
 function plannerApprovalStillDispatched() {
-  return sql`EXISTS (
+  return sql`(EXISTS (
     SELECT 1
     FROM ryze_planner_opencode_sessions AS planner_session
     JOIN ryze_planner_contracts AS planner_contract ON planner_contract.contractId = planner_session.contractId
@@ -362,7 +364,20 @@ function plannerApprovalStillDispatched() {
       AND planner_contract.taskId = ${ryzeApprovalRequests.plannerTaskId}
       AND planner_contract.contractDigest = ${ryzeApprovalRequests.plannerContractDigest}
       AND planner_contract.status = 'DISPATCHED'
-  )`;
+  ) OR EXISTS (
+    SELECT 1
+    FROM ryze_planner_subtask_runs AS planner_subtask
+    JOIN ryze_planner_contracts AS planner_contract ON planner_contract.contractId = planner_subtask.contractId
+    WHERE planner_subtask.contractId = ${ryzeApprovalRequests.plannerContractId}
+      AND planner_subtask.ownerId = ${ryzeApprovalRequests.userId}
+      AND planner_subtask.openCodeSessionId = ${ryzeApprovalRequests.sessionId}
+      AND planner_subtask.ryzeSessionId = planner_contract.sessionId
+      AND planner_contract.ownerId = ${ryzeApprovalRequests.userId}
+      AND planner_contract.taskId = ${ryzeApprovalRequests.plannerTaskId}
+      AND planner_contract.contractDigest = ${ryzeApprovalRequests.plannerContractDigest}
+      AND planner_contract.status = 'DISPATCHED'
+      AND planner_subtask.status IN ('PLANNED','RUNNING')
+  ))`;
 }
 
 async function expireStalePlannerApprovalRequests(userId: number) {
@@ -876,15 +891,21 @@ export async function getRyzeSessionForOpenCodeSession(userId: number, openCodeS
       eq(ryzePlannerContracts.sessionId, ryzePlannerOpenCodeSessions.ryzeSessionId),
       eq(ryzeSessions.userId, userId),
     )).limit(1);
-  if (plannerSession && !await getPlannerOpenCodeSessionBinding(userId, openCodeSessionId)) return null;
-  if (session && plannerSession) return null;
-  return plannerSession ?? session ?? null;
+  const subtaskMapping = getSqlite().prepare(`SELECT c.sessionId AS id FROM ryze_planner_subtask_runs r
+    JOIN ryze_planner_contracts c ON c.contractId = r.contractId
+    JOIN ryze_sessions s ON s.id = r.ryzeSessionId
+    WHERE r.ownerId = ? AND r.openCodeSessionId = ? AND c.ownerId = ? AND c.status = 'DISPATCHED'
+      AND c.sessionId = r.ryzeSessionId AND s.userId = ? LIMIT 1`).get(userId, openCodeSessionId, userId, userId) as { id: string } | undefined;
+  const boundPlannerSession = plannerSession ?? (subtaskMapping ? await db.select({ id: ryzeSessions.id, telegramSubadminId: ryzeSessions.telegramSubadminId, telegramSubadminVersion: ryzeSessions.telegramSubadminVersion, status: ryzeSessions.status }).from(ryzeSessions).where(and(eq(ryzeSessions.id, subtaskMapping.id), eq(ryzeSessions.userId, userId))).limit(1).then(rows => rows[0]) : undefined);
+  if (boundPlannerSession && !await getPlannerOpenCodeSessionBinding(userId, openCodeSessionId)) return null;
+  if (session && boundPlannerSession) return null;
+  return boundPlannerSession ?? session ?? null;
 }
 
 export async function getPlannerOpenCodeSessionBinding(userId: number, openCodeSessionId: string) {
   await requireDb();
-  const mapping = getSqlite().prepare(`SELECT contractId, ownerId, ryzeSessionId
-    FROM ryze_planner_opencode_sessions WHERE ownerId = ? AND openCodeSessionId = ?`).get(userId, openCodeSessionId) as {
+  const mapping = getSqlite().prepare(`SELECT contractId, ownerId, ryzeSessionId FROM ryze_planner_opencode_sessions WHERE ownerId = ? AND openCodeSessionId = ?
+    UNION ALL SELECT contractId, ownerId, ryzeSessionId FROM ryze_planner_subtask_runs WHERE ownerId = ? AND openCodeSessionId = ? AND status IN ('PLANNED','RUNNING') LIMIT 1`).get(userId, openCodeSessionId, userId, openCodeSessionId) as {
       contractId: string; ownerId: number; ryzeSessionId: string;
     } | undefined;
   if (!mapping || Number(mapping.ownerId) !== userId) return null;
@@ -1845,6 +1866,7 @@ export async function getLatestGeneratedTelegramFile(
     eq(ryzeFiles.telegramChatId, chatId),
     eq(ryzeFiles.telegramSenderId, senderId),
     eq(ryzeFiles.source, "generated"),
+    eq(ryzeFiles.mimeType, "text/markdown"),
   )).orderBy(desc(ryzeFiles.createdAt)).limit(1);
   const file = rows[0] ?? null;
   return file && file.createdAt.getTime() + retentionPolicy.retentionMs > Date.now() ? file : null;

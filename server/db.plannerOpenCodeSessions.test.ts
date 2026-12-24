@@ -39,7 +39,7 @@ async function createContract() {
     objective: "Produce and verify a short report",
     userIntent: "The owner requests a report based on supplied evidence",
     deliverables: [{ type: "markdown", description: "A concise report" }],
-    subtasks: [{ id: "review", description: "Review supplied evidence", completionCriteria: ["Evidence reviewed"] }],
+    subtasks: [{ id: "review", specialist: "researcher", dependsOn: [], description: "Review supplied evidence", completionCriteria: ["Evidence reviewed"] }],
     inputs: ["The owner's request"],
     constraints: ["Do not expand permissions"],
     acceptanceCriteria: ["The report answers the objective"],

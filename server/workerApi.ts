@@ -28,6 +28,7 @@ import {
   hasTelegramReplyBeenSent,
   isTelegramAuthorizationCode,
   listWorkerCommands,
+  listFiles,
   listTelegramConversationLogs,
   queueWorkerCommand,
   resumeOwnerContinuation,
@@ -203,6 +204,24 @@ export function requestsFileContent(text: string) {
 function requestsLatestFile(text: string) {
   return /\b(send|return|resend|deliver)\b.{0,40}\b(?:(?:me|my|the|that|this|last|latest|please)\s+)*(?:file|document)\b/i.test(text)
     || /\b(?:file|document)\b.{0,30}\b(back|again|to me)\b/i.test(text);
+}
+
+function requestsExplicitLatestFile(text: string) {
+  return /\b(?:latest|last|most recent)\b.{0,30}\b(?:file|document|attachment)\b/i.test(text)
+    || /\b(?:file|document|attachment)\b.{0,30}\b(?:latest|last|most recent)\b/i.test(text);
+}
+
+function requestedFileName(text: string) {
+  const match = text.match(/\b(?:send|return|resend|deliver|attach|want|need)\b.{0,60}?\b([\w][\w.-]{0,100}\.(?:pdf|txt|md|markdown|csv|json|docx|png|jpe?g))\b/i);
+  if (!match) return null;
+  const name = match[1]!;
+  const before = text.slice(Math.max(0, match.index ?? 0), (match.index ?? 0) + match[0].indexOf(name));
+  if (/\b(?:not|never|don't|dont)\b/i.test(before)) return null;
+  return name.toLocaleLowerCase();
+}
+
+function requestsRecentlyCreatedFile(text: string) {
+  return /\b(?:just\s+(?:created|made|generated)|newly\s+(?:created|made|generated)|(?:created|made|generated)\s+(?:the\s+)?(?:new\s+)?(?:pdf|file|document))\b/i.test(text);
 }
 
 export function requestsGeneratedSummaryFile(text: string) {
@@ -1268,6 +1287,51 @@ export function registerWorkerRoutes(app: Express) {
     }
 
     if (!wantsGeneratedSummaryFile && !parseTempTextFileRequest(input.data.text) && requestsLatestFile(input.data.text)) {
+      const requestedName = requestedFileName(input.data.text);
+      const asksForPdf = /\bpdf\b|\.pdf\b/i.test(input.data.text);
+      if (requestedName || asksForPdf) {
+        const candidates = (await listFiles(userId)).filter(file =>
+          file.telegramChatId === input.data.chatId
+          && file.telegramSenderId === input.data.senderId
+          && (requestedName
+            ? file.originalName.toLocaleLowerCase() === requestedName
+            : (file.mimeType === "application/pdf" || file.originalName.toLocaleLowerCase().endsWith(".pdf"))
+              && (!requestsRecentlyCreatedFile(input.data.text) || file.source === "generated")),
+        );
+        if (candidates.length === 0) {
+          const summary = asksForPdf
+            ? "I could not find a matching PDF retained for this private chat, so I did not send safe-note.txt or another file. A path reported by an agent is not enough to attach it; save the PDF in Ryze's file store or upload it here, then ask me to send it."
+            : "I could not find that exact file retained for this private chat, so I did not send a different file. Please upload it here or tell me the exact retained filename.";
+          await updateTask(userId, task.id, { status: "FAILED", summary, completedAt: new Date() });
+          await addTaskLog(userId, task.id, "system", "warning", summary);
+          const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "file-send-target-unavailable");
+          return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false });
+        }
+        if (candidates.length > 1) {
+          const names = candidates.slice(0, 5).map(file => file.originalName).join(", ");
+          const summary = `I found more than one matching file (${names}). Tell me the exact filename; I have not sent anything.`;
+          await updateTask(userId, task.id, { status: "COMPLETED", summary, completedAt: new Date() });
+          const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "file-send-target-ambiguous");
+          return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false });
+        }
+        const target = candidates[0]!;
+        const delivery = await queueTelegramFile(userId, { workerId: input.data.workerId, chatId: input.data.chatId, senderId: input.data.senderId, messageId: input.data.messageId }, target.id, task.id);
+        if (delivery === "queued" || delivery === "existing") {
+          await updateTask(userId, task.id, { status: "COMPLETED", summary: `The requested file ${target.originalName} is queued for this private chat.`, completedAt: new Date() });
+          await addTaskLog(userId, task.id, "system", "success", `Exact same-chat file ${target.originalName} selected for delivery.`);
+          return void res.status(202).json({ taskId: task.id, accepted: true, fileQueued: delivery === "queued", duplicate: delivery === "existing" });
+        }
+        const summary = `I found ${target.originalName}, but could not queue it for this private chat. No other file was sent.`;
+        await updateTask(userId, task.id, { status: "FAILED", summary, completedAt: new Date() });
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "file-send-target-delivery-failed");
+        return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false });
+      }
+      if (!requestsExplicitLatestFile(input.data.text)) {
+        const summary = "Which file do you mean? Tell me its exact filename or say ‘send the latest file’. I have not sent anything.";
+        await updateTask(userId, task.id, { status: "COMPLETED", summary, completedAt: new Date() });
+        const queued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "file-send-target-clarification");
+        return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued: queued, fileQueued: false });
+      }
       const latest = await getLatestTelegramFile(userId, input.data.chatId, input.data.senderId);
       if (latest) {
         await updateTask(userId, task.id, { status: "IN_PROGRESS" });

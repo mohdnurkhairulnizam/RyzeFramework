@@ -4,7 +4,7 @@ import { desc, eq } from "drizzle-orm";
 import { getDb, getSelfModificationApprovalCodeHash, getTelegramControl, getWorkerForUser, listActiveSkillGuidance, listSkillRegistryRevisions } from "./db";
 import { ryzeSelfModificationProposals } from "../drizzle/schema";
 import { ENV } from "./_core/env";
-import { getIntegrationStatus, type IntegrationStatus } from "./openCode";
+import { getBrowserUseMcpStatus, getIntegrationStatus, type BrowserUseMcpStatus, type IntegrationStatus } from "./openCode";
 import { getMemoryProviderRuntimeHealth } from "./memoryProviderRuntime";
 import { readWatchdogActivity, type WatchdogActivityView } from "./watchdogActivity";
 import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
@@ -69,6 +69,7 @@ export type CapabilityInventoryDependencies = {
   identity?: () => RuntimeIdentity;
   listTools?: () => Array<{ name: string; description: string; risk: string }>;
   integrationStatus?: () => Promise<IntegrationStatus>;
+  browserUseMcpStatus?: () => Promise<BrowserUseMcpStatus>;
   watchdogActivity?: WatchdogReader;
   memoryHealth?: () => Promise<Record<string, unknown>>;
   plannerProvider?: () => Promise<{ profile: ModelProviderProfile; health: ModelProviderHealth }>;
@@ -93,6 +94,7 @@ export function deriveDisposition(states: readonly CapabilityState[]): Capabilit
   if (states.includes("unavailable") && !states.includes("needs_setup") && !states.includes("pending_approval")) return "unavailable";
   if (states.includes("pending_approval")) return "pending_approval";
   if (states.includes("needs_setup") || states.includes("degraded")) return "available_after_setup";
+  if (states.includes("unknown") && !states.some(state => ["loaded", "enabled", "connected", "authorized", "healthy", "tested"].includes(state))) return "unknown";
   if (states.includes("unavailable")) return "available_after_setup";
   return "available_now";
 }
@@ -140,7 +142,7 @@ function safeJsonArray(value: string): string[] {
 
 async function defaultAdapters(userId: number): Promise<AdapterSummary[]> {
   const rows = await listCatalogAdapterProposals(userId);
-  return rows.slice(0, 30).map(row => ({ providerKey: row.boundary.providerKey, status: row.status, active: row.status === "active" }));
+  return rows.filter(row => row.boundary.providerKey !== "ryze-browser-bridge").slice(0, 30).map(row => ({ providerKey: row.boundary.providerKey, status: row.status, active: row.status === "active" }));
 }
 
 async function defaultProposals(userId: number): Promise<PendingProposalSummary> {
@@ -212,7 +214,8 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   };
 
   const identity = (dependencies.identity ?? (() => readRuntimeIdentity(dependencies.rootDir ?? process.cwd())))();
-  const [integration, memory, skills, adapters, proposals, telegram, masterCode, plannerProvider, timerRunnerHealthy] = await Promise.all([
+  const browserUseProfileConfigured = identity.openCodeExposedTools.includes("browser_use_browser_exec");
+  const [integration, memory, skills, adapters, proposals, telegram, masterCode, plannerProvider, timerRunnerHealthy, browserUseMcp] = await Promise.all([
     safe("integration", () => (dependencies.integrationStatus ?? getIntegrationStatus)(), { localMode: false, openCode: "unavailable", freeLlmApi: "unavailable", chatReady: false } as IntegrationStatus),
     safe("memory", () => (dependencies.memoryHealth ?? getMemoryProviderRuntimeHealth)(), {} as Record<string, unknown>),
     safe("skills", () => (dependencies.skills ?? (() => defaultSkills(userId)))(), [] as SkillSummary[]),
@@ -222,6 +225,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     safe("master-code", () => (dependencies.masterCodeConfigured ?? (() => defaultMasterCodeConfigured(userId)))(), false),
     safe("planner-provider", () => (dependencies.plannerProvider ?? defaultPlannerProvider)(), { profile: describeModelProvider({ selected: "freellmapi", freeLlmApiBaseUrl: "", freeLlmApiKey: "", freeLlmApiModel: "", ollamaBaseUrl: "", ollamaModel: "" }), health: "not_configured" } as Awaited<ReturnType<typeof defaultPlannerProvider>>),
     safe("timer-runner-health", () => (dependencies.timerRunnerHealth ?? defaultTimerRunnerHealth)(), false),
+    browserUseProfileConfigured ? safe("browser-use-mcp", () => (dependencies.browserUseMcpStatus ?? getBrowserUseMcpStatus)(), "unavailable" as BrowserUseMcpStatus) : Promise.resolve("not_reported" as BrowserUseMcpStatus),
   ]);
   let watchdog: WatchdogActivityView;
   try {
@@ -306,27 +310,61 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   if (failedSkills.length) entries.push(makeEntry({ id: "skills.failed_validation", label: "Skills that failed validation", category: "skill", description: "Skill revisions whose validation did not pass.", states: ["registered", "unavailable"], detail: `${failedSkills.length} skill revision(s) failed validation and cannot be loaded.` }));
 
   // Adapters
-  const activeAdapters = adapters.filter(adapter => adapter.active);
-  if (!adapters.length) entries.push(makeEntry({ id: "adapters.registry", label: "Provider adapter registry", category: "adapter", description: "Reviewed provider adapters prepared through owner-approved proposals.", states: ["present_in_source", "installed", "registered", "unknown"], detail: "No adapter proposals have been prepared for this owner." }));
+  const visibleAdapters = adapters.filter(adapter => adapter.providerKey !== "ryze-browser-bridge");
+  const activeAdapters = visibleAdapters.filter(adapter => adapter.active);
+  if (!visibleAdapters.length) entries.push(makeEntry({ id: "adapters.registry", label: "Provider adapter registry", category: "adapter", description: "Reviewed provider adapters prepared through owner-approved proposals.", states: ["present_in_source", "installed", "registered", "unknown"], detail: "No visible adapter proposals have been prepared for this owner." }));
   for (const adapter of activeAdapters.slice(0, 10)) {
     entries.push(makeEntry({ id: `adapter.${adapter.providerKey}`, label: adapter.providerKey, category: "adapter", description: "Active owner-approved adapter.", states: ["present_in_source", "installed", "registered", "tested", "enabled", "authorized"], detail: "Bounded provider adapter." }));
   }
-  const pendingAdapters = adapters.filter(adapter => !adapter.active && ["proposed", "validated", "approved", "blocked"].includes(adapter.status));
+  const pendingAdapters = visibleAdapters.filter(adapter => !adapter.active && ["proposed", "validated", "approved", "blocked"].includes(adapter.status));
   if (pendingAdapters.length) entries.push(makeEntry({ id: "adapters.pending", label: "Adapter proposals awaiting owner action", category: "adapter", description: "Adapter proposals that are proposed, validated, approved, or blocked.", states: ["registered", "pending_approval"], detail: `${pendingAdapters.length} proposal(s).` }));
 
   // Browser Use MCP is the sole browser route; desktop metadata is separate.
-  const browserUseConfigured = identity.openCodeExposedTools.includes("browser_use_browser_exec");
+  const browserUseTools = [
+    "browser_use_browser_exec",
+    "browser_use_browser_screenshot",
+    "browser_use_browser_login",
+    "browser_use_browser_feedback",
+  ];
+  const browserUseConfigured = browserUseTools.every(tool => identity.openCodeExposedTools.includes(tool));
+  const browserUseRuntimeStates: CapabilityState[] = !browserUseConfigured
+    ? ["present_in_source", "needs_setup"]
+    : browserUseMcp === "connected"
+      ? ["present_in_source", "configured", "connected"]
+      : browserUseMcp === "pending" || browserUseMcp === "unknown"
+        ? ["present_in_source", "configured", "unknown"]
+        : browserUseMcp === "needs_auth"
+          ? ["present_in_source", "configured", "needs_setup"]
+          : ["present_in_source", "configured", "unavailable"];
+  const browserUseRuntimeDetail = !browserUseConfigured
+    ? "Browser Use is not declared in the generated OpenCode profile. Install it through setup and restart Ryze."
+    : browserUseMcp === "connected"
+      ? "OpenCode reports the Browser Use MCP server connected in the active runtime. This confirms MCP startup, not that a browser action succeeded; test an actual tool invocation."
+      : browserUseMcp === "pending"
+        ? "OpenCode reports the Browser Use MCP server is still starting; wait for connection and refresh."
+        : browserUseMcp === "needs_auth"
+          ? "OpenCode reports Browser Use needs authentication; complete its setup and restart Ryze."
+          : `The profile declares Browser Use, but the active OpenCode MCP status is ${browserUseMcp}; the tools are not verified usable in this session.`;
+  for (const tool of browserUseTools) {
+    if (!browserUseConfigured) continue;
+    entries.push(makeEntry({
+      id: `tool.${tool}`, label: tool, category: "opencode_tool",
+      description: "Native Browser Use MCP tool declared in the generated OpenCode profile.",
+      states: browserUseRuntimeStates,
+      detail: browserUseRuntimeDetail,
+    }));
+  }
   entries.push(makeEntry({
     id: "browser.browser_use_mcp", label: "Browser Use MCP: full interactive browser tools", category: "browser_desktop",
     description: "Browser Use's native MCP tools for persistent Python browser control, screenshots, cloud login, and feedback; Ryze does not remove or filter its tools.",
-    states: browserUseConfigured ? ["present_in_source", "installed", "registered", "loaded", "enabled"] : ["present_in_source", "needs_setup"],
-    detail: browserUseConfigured ? "Configured in OpenCode with all four Browser Use MCP tools; Ryze keeps task control at the outer level." : "Run Setup-BrowserUse.cmd once, then restart Ryze so OpenCode registers the full Browser Use MCP tool set.",
+    states: browserUseRuntimeStates,
+    detail: browserUseRuntimeDetail,
   }));
   entries.push(makeEntry({
     id: "browser.interactive_control", label: "Interactive browser and desktop control", category: "browser_desktop",
     description: "Interactive browser actions through Browser Use's native MCP tools; desktop OS input and screen capture are separate and unavailable.",
-    states: browserUseConfigured ? ["present_in_source", "installed", "registered", "loaded", "enabled"] : ["present_in_source", "needs_setup"],
-    detail: browserUseConfigured ? "Browser Use is the sole browser route. Its browser_exec tool runs Python in the MCP process and can access that process's environment and files; Ryze does not isolate it." : "Run Setup-BrowserUse.cmd and restart Ryze. Desktop input injection and screen capture are not provided.",
+    states: browserUseRuntimeStates,
+    detail: browserUseConfigured ? `${browserUseRuntimeDetail} Its browser_exec tool runs Python in the MCP process and can access that process's environment and files; Ryze does not isolate it.` : "Install Browser Use through setup and restart Ryze. Desktop input injection and screen capture are not provided.",
   }));
 
   // Communication

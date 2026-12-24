@@ -12,6 +12,7 @@ from io import BytesIO
 import json
 import logging
 import hashlib
+import re
 import os
 import sys
 import time
@@ -38,6 +39,15 @@ FILE_EXTENSIONS = {
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 }
+
+def group_message_mentions_account(text: str, mentioned: bool, bot_username: str) -> bool:
+    if mentioned:
+        return True
+    username = str(bot_username or "").strip().lstrip("@")
+    if not username:
+        return False
+    pattern = rf"(?<![A-Za-z0-9_])@{re.escape(username)}(?![A-Za-z0-9_])"
+    return re.search(pattern, str(text or ""), re.IGNORECASE) is not None
 
 
 def required_env(name: str) -> str:
@@ -472,6 +482,7 @@ class Worker:
                 is_addressed = is_private
                 if is_group:
                     mentioned = bool(getattr(event.message, "mentioned", False))
+                    is_addressed = group_message_mentions_account(text, mentioned, str(getattr(me, "username", "") or ""))
                     replied_to_me = False
                     if getattr(event.message, "reply_to_msg_id", None):
                         try:
@@ -479,7 +490,7 @@ class Worker:
                             replied_to_me = str(getattr(replied, "sender_id", "")) == str(getattr(me, "id", ""))
                         except Exception:
                             replied_to_me = False
-                    is_addressed = mentioned or replied_to_me
+                    is_addressed = is_addressed or replied_to_me
                     # Forward every group text event. The server owns the durable
                     # listening gate: inactive groups are ignored, pending duration
                     # replies are accepted, and active listening groups may respond

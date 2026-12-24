@@ -444,6 +444,7 @@ describe("Telegram file transfer boundary", () => {
       chatId: "-1009999999999", senderId: "77777", isAddressed: true,
     });
     expect(await subadminMention.json()).toMatchObject({ accepted: true, replyQueued: true });
+
     const unauthorizedMention = await sendGroup("@Ryze hello", "9308", {
       chatId: "-1008888888888", senderId: "33333", isAddressed: true,
     });
@@ -646,6 +647,85 @@ describe("Telegram file transfer boundary", () => {
     const fileCommand = commands.find((command) => command.command === "send_file" && command.payload?.includes(latest!.id));
     expect(fileCommand).toBeTruthy();
     expect((await db.listFiles(ownerId)).filter((file) => file.telegramMessageId === "9050")).toHaveLength(1);
+  });
+
+  it("asks which file instead of silently sending the latest file for an ambiguous request", async () => {
+    const upload = await uploadFile({ "X-Ryze-Message-Id": "9120", "X-Ryze-File-Name": encodeURIComponent("safe-note.txt"), "X-Ryze-Mime-Type": "text/plain" }, Buffer.from("synthetic safe note"));
+    expect(upload.status).toBe(202);
+    const uploaded = await upload.json() as { fileId: string };
+    const before = await db.listWorkerCommands(ownerId, "primary", 0);
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner", senderName: "Owner", text: "send the file here. i want to read it now", messageId: "9121", isPrivate: true }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, replyQueued: true, fileQueued: false });
+    const after = await db.listWorkerCommands(ownerId, "primary", 0);
+    expect(after.filter(command => !before.some(prior => prior.id === command.id) && command.command === "send_file")).toHaveLength(0);
+    expect((await db.getFileForUser(uploaded.fileId, ownerId))?.originalName).toBe("safe-note.txt");
+  });
+
+  it("does not resend safe-note after the owner says they wanted a newly created PDF", async () => {
+    const upload = await uploadFile({ "X-Ryze-Message-Id": "9130", "X-Ryze-File-Name": encodeURIComponent("safe-note.txt"), "X-Ryze-Mime-Type": "text/plain" }, Buffer.from("synthetic safe note"));
+    expect(upload.status).toBe(202);
+    await upload.json();
+    const before = await db.listWorkerCommands(ownerId, "primary", 0);
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner", senderName: "Owner", text: "no not this safe-note.txt file again. i want the PDF file u just created", messageId: "9131", isPrivate: true }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, replyQueued: true, fileQueued: false });
+    const after = await db.listWorkerCommands(ownerId, "primary", 0);
+    const newFileCommands = after.filter(command => !before.some(prior => prior.id === command.id) && command.command === "send_file");
+    expect(newFileCommands).toHaveLength(0);
+    const task = (await db.getDashboard(ownerId)).tasks.find(item => item.prompt === "no not this safe-note.txt file again. i want the PDF file u just created");
+    expect(task?.summary).toContain("I could not find a matching PDF retained");
+    expect(task?.summary).toContain("did not send safe-note.txt");
+  });
+
+  it("selects a retained same-chat generated PDF rather than an unrelated text file", async () => {
+    const upload = await uploadFile({ "X-Ryze-Message-Id": "9140", "X-Ryze-File-Name": encodeURIComponent("safe-note.txt"), "X-Ryze-Mime-Type": "text/plain" }, Buffer.from("synthetic safe note"));
+    expect(upload.status).toBe(202);
+    await upload.json();
+    const artifact = buildGeneratedPdfArtifact("malaysia-news.md", "# Malaysia news\n\nVerified test PDF content.");
+    const stored = await storage.storagePut("ryze/test/generated/malaysia-news-20261224.pdf", artifact.bytes, "application/pdf");
+    const pdf = await db.saveFileMetadata(ownerId, {
+      storageKey: stored.key, originalName: "malaysia-news-20261224.pdf", mimeType: "application/pdf", byteSize: artifact.bytes.length,
+      category: "documents", source: "generated", telegramOrigin: { chatId: "12345", senderId: "12345", messageId: "generated:9140:task_test_pdf" },
+      generatorLabel: "test-pdf",
+    });
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", chatId: "12345", senderId: "12345", senderUsername: "owner", senderName: "Owner", text: "no not this safe-note.txt file again. i want the PDF file u just created", messageId: "9141", isPrivate: true }),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ accepted: true, fileQueued: true });
+    const commands = await db.listWorkerCommands(ownerId, "primary", 0);
+    const command = commands.find(item => item.command === "send_file" && item.payload?.includes(pdf.id) && item.payload.includes("9141"));
+    expect(command).toBeTruthy();
+    expect(command?.payload).toContain("malaysia-news-20261224.pdf");
+    expect(command?.payload).not.toContain("safe-note.txt");
+  });
+
+  it("lets a Chat-only sub-admin start an addressed group conversation but ignores unaddressed messages", async () => {
+    const groupId = "-1007777777777";
+    await db.saveTelegramSubadmin(ownerId, { telegramUserId: "88888", displayName: "Chat Helper", permission: "chat_only" });
+    const send = (text: string, messageId: string, isAddressed: boolean) => fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: groupId, senderId: "88888", senderName: "Chat Helper", text, messageId,
+        isPrivate: false, isGroup: true, chatTitle: "Chat Helper Test Group", isAddressed,
+      }),
+    });
+
+    const unaddressed = await send("hello group", "9311", false);
+    expect(await unaddressed.json()).toMatchObject({ accepted: false, ignored: true });
+
+    const mentioned = await send("@Ryze can you help with this?", "9312", true);
+    expect(await mentioned.json()).toMatchObject({ accepted: true, replyQueued: true });
+    const task = (await db.getDashboard(ownerId)).tasks.find(item => item.prompt.includes("can you help with this?"));
+    expect(task).toBeTruthy();
   });
 
   it("analyzes a retained Telegram file after 24 hours", async () => {

@@ -5,14 +5,31 @@ $DataRoot = Join-Path $env:LOCALAPPDATA "RyzeFramework"
 $RuntimeRoot = Join-Path $DataRoot "browser-use-runtime"
 $Python = Join-Path $RuntimeRoot "Scripts\python.exe"
 $BrowserUse = Join-Path $RuntimeRoot "Scripts\browser-use.exe"
+$PythonBootstrap = Join-Path $DataRoot "mempalace-runtime\venv\Scripts\python.exe"
+$PythonBootstrapIsLauncher = $false
+if (-not (Test-Path -LiteralPath $PythonBootstrap -PathType Leaf)) {
+  $PythonLauncher = Get-Command py.exe -ErrorAction SilentlyContinue
+  if ($PythonLauncher) { $PythonBootstrap = $PythonLauncher.Source }
+  else {
+    $knownLauncher = Join-Path $env:LOCALAPPDATA "Programs\Python\Launcher\py.exe"
+    if (Test-Path -LiteralPath $knownLauncher -PathType Leaf) { $PythonBootstrap = $knownLauncher }
+  }
+  if (-not (Test-Path -LiteralPath $PythonBootstrap -PathType Leaf)) {
+    throw "Python 3.12 was not prepared. The Ryze installer normally installs it automatically; rerun the main Ryze installer or updater rather than installing a separate dependency."
+  }
+  $PythonBootstrapIsLauncher = $true
+}
 
-if (-not (Get-Command py.exe -ErrorAction SilentlyContinue)) {
-  throw "Python Launcher was not found. Install Python 3.12, then run Setup-BrowserUse.cmd again."
+if ($PythonBootstrapIsLauncher) { $BootstrapVersion = (& $PythonBootstrap -3.12 --version 2>&1 | Out-String).Trim() }
+else { $BootstrapVersion = (& $PythonBootstrap --version 2>&1 | Out-String).Trim() }
+if ($LASTEXITCODE -ne 0 -or $BootstrapVersion -notmatch 'Python 3\.12\.') {
+  throw "Browser Use requires the prepared Python 3.12 runtime; found '$BootstrapVersion'. Rerun the main Ryze installer or updater."
 }
 
 New-Item -ItemType Directory -Force -Path $DataRoot | Out-Null
 if (-not (Test-Path $Python)) {
-  & py.exe -3.12 -m venv $RuntimeRoot
+  if ($PythonBootstrapIsLauncher) { & $PythonBootstrap -3.12 -m venv $RuntimeRoot }
+  else { & $PythonBootstrap -m venv $RuntimeRoot }
   if ($LASTEXITCODE -ne 0) { throw "Could not create the Browser Use Python 3.12 environment." }
 }
 

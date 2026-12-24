@@ -4,6 +4,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { reconcileRyzePlannerContractsOnStartup, SQLiteRyzePlannerContractStore } from "./ryzePlannerContractStore";
+import { SQLiteRyzePlannerSubtaskStore } from "./ryzePlannerSubtaskStore";
 import type { RyzeTaskContract } from "./ryzePlanner";
 
 let sqlite: Database.Database;
@@ -13,7 +14,7 @@ function contractFor(ownerId = 1, taskId = "task-a", sessionId = "session-a"): R
     objective: "Produce and verify a short report",
     userIntent: "The owner requests a report based on supplied evidence",
     deliverables: [{ type: "markdown", description: "A concise report" }],
-    subtasks: [{ id: "review", description: "Review supplied evidence", completionCriteria: ["Evidence reviewed"] }],
+    subtasks: [{ id: "review", specialist: "researcher", dependsOn: [], description: "Review supplied evidence", completionCriteria: ["Evidence reviewed"] }],
     inputs: ["The owner's request"],
     constraints: ["Do not expand permissions"],
     acceptanceCriteria: ["The report answers the objective"],
@@ -49,6 +50,8 @@ function seedDatabase() {
   `);
   const migrationPath = path.resolve(process.cwd(), "drizzle/sqlite/0030_ryze_planner_contracts.sql");
   sqlite.exec(readFileSync(migrationPath, "utf8").replaceAll("--> statement-breakpoint", ""));
+  const subtaskMigrationPath = path.resolve(process.cwd(), "drizzle/sqlite/0034_planner_subtask_runs.sql");
+  sqlite.exec(readFileSync(subtaskMigrationPath, "utf8").replaceAll("--> statement-breakpoint", ""));
 }
 
 beforeEach(seedDatabase);
@@ -88,6 +91,20 @@ describe("durable Ryze planner contract lifecycle", () => {
     store.create(prepared);
     expect(() => store.create(prepared)).toThrow(/refusing replay or duplicate dispatch/);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM ryze_planner_contracts WHERE ownerId = 1 AND taskId = 'task-a'").get()).toEqual({ count: 1 });
+  });
+
+  it("persists owner-bound specialist runs, enforces bounded transitions, and reconciles running work after restart", () => {
+    const contracts = new SQLiteRyzePlannerContractStore(sqlite);
+    const prepared = contracts.create(plan());
+    const runs = new SQLiteRyzePlannerSubtaskStore(sqlite, () => 1_797_600_000_000);
+    const created = runs.create({ contract: prepared.contract, contractDigest: prepared.contractDigest, subtaskId: "review", openCodeSessionId: "session-review-1" });
+    expect(created).toMatchObject({ ownerId: 1, contractId: prepared.contractId, specialistRole: "researcher", status: "PLANNED", attemptNumber: 0 });
+    expect(runs.get(2, "session-review-1")).toBeNull();
+
+    runs.transition({ ownerId: 1, contractId: prepared.contractId, subtaskId: "review", expected: "PLANNED", status: "RUNNING" });
+    expect(() => runs.transition({ ownerId: 1, contractId: prepared.contractId, subtaskId: "review", expected: "RUNNING", status: "COMPLETED" })).toThrow(/result digest/);
+    expect(runs.reconcile(1)).toBe(1);
+    expect(runs.get(1, "session-review-1")).toMatchObject({ status: "INTERRUPTED", attemptNumber: 1 });
   });
 
   it("enforces compare-and-set state transitions and requires verified evidence", () => {

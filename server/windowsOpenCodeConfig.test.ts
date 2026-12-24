@@ -93,8 +93,11 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_simulate_controlled_script",
         "ryze_skill_executable_status",
         "ryze_skill_stage_executable",
+        "ryze_skill_acquire_github_revision",
+        "ryze_skill_test_github_revision",
         "ryze_skill_activate_executable",
         "ryze_skill_rollback_executable",
+        "ryze_skill_disable_executable",
         "ryze_skill_run_executable",
         "ryze_desktop_list_windows",
         "ryze_account_status",
@@ -107,7 +110,7 @@ describe("managed Windows OpenCode configuration", () => {
       expect(tools.some(tool => tool.name === "ryze_desktop_list_windows")).toBe(true);
       expect(config.permissions.some(permission => permission.action === "ryze_browser_bridge_browse" || permission.action.startsWith("ryze_browser_"))).toBe(false);
       expect(config.permissions).toContainEqual({ action: "browser_use_*", resource: "*", effect: "allow" });
-      expect(config.mcp?.servers?.["browser-use"]).toEqual({
+      expect(config.mcp?.servers?.browser_use).toEqual({
         type: "local",
         command: [browserUseCommand, "--cli-mcp"],
         environment: { ANONYMIZED_TELEMETRY: "false" },

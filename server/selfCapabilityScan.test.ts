@@ -66,6 +66,22 @@ describe("WP-6 self-capability inspection", () => {
     expect(report.notes.join(" ")).toMatch(/Health checks/);
     expect(report.serviceSurfaces.find(surface => surface.id === "dashboard")?.state).toBe("missing");
   });
+
+  it("shows configured Browser Use MCP names without claiming they are Ryze-registered or live-verified", () => {
+    const root = mkRoot();
+    const names = [
+      "browser_use_browser_exec",
+      "browser_use_browser_screenshot",
+      "browser_use_browser_login",
+      "browser_use_browser_feedback",
+    ];
+    const report = scanSelfCapabilities(root, {
+      listTools: () => names.map(name => ({ name, description: "Browser Use MCP tool", risk: "L4_CRITICAL" as const, state: "configured_unverified" as const })),
+    });
+    expect(report.tools.map(tool => tool.name)).toEqual(names);
+    expect(report.tools.every(tool => tool.state === "configured_unverified")).toBe(true);
+    expect(report.limitations.join(" ")).toMatch(/live connected status comes from OpenCode's active MCP registry and still does not prove a browser action succeeded/);
+  });
 });
 
 function mkRoot() {

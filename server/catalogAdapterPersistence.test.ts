@@ -88,6 +88,22 @@ describe("durable governed catalog-adapter proposals", () => {
     await expect(persistence.saveCatalogAdapterProposal(owner!.id, tampered)).rejects.toThrow(/proposal_hash_mismatch/);
   });
 
+  it("does not expose a persisted legacy Browser Bridge row in catalog listings", async () => {
+    const owner = await db.getUserByOpenId("catalog-persistence-owner");
+    const database = await db.getDb();
+    const legacyCandidate = candidate(owner!.id);
+    legacyCandidate.boundary = { ...legacyCandidate.boundary, allowedPaths: ["/v1/legacy-fixture"] };
+    legacyCandidate.proposalHash = catalogAdapterProposalHash({ proposal: legacyCandidate.proposal, catalog: legacyCandidate.catalog, boundary: legacyCandidate.boundary });
+    const saved = await persistence.saveCatalogAdapterProposal(owner!.id, legacyCandidate);
+    await database.update(ryzeCatalogAdapterProposals)
+      .set({ providerKey: "ryze-browser-bridge", status: "active" })
+      .where(eq(ryzeCatalogAdapterProposals.id, saved.id));
+
+    const visible = await persistence.listCatalogAdapterProposals(owner!.id);
+    expect(visible.some(row => row.boundary.providerKey === "ryze-browser-bridge")).toBe(false);
+    expect(await persistence.getCatalogAdapterProposal(owner!.id, saved.id)).toBeTruthy();
+  });
+
   it("fails closed when a persisted proposal has malformed JSON or a mismatched hash", async () => {
     const owner = await db.getUserByOpenId("catalog-persistence-owner");
     const database = await db.getDb();

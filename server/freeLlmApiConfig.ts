@@ -59,7 +59,7 @@ function writeManagedOpenCodeConfig(baseUrl: string) {
     default_agent: "ryze-agent",
     permissions: toolPermissions,
     plugins: [pluginDir],
-    ...(browserUseInstalled ? { mcp: { servers: { "browser-use": {
+    ...(browserUseInstalled ? { mcp: { servers: { browser_use: {
       type: "local",
       command: [browserUseCommand, "--cli-mcp"],
       environment: { ANONYMIZED_TELEMETRY: "false" },

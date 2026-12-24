@@ -440,6 +440,7 @@ describe("research bridge endpoint", () => {
     port = (server.address() as { port: number }).port;
     const session = await db.createSession(ownerId, "research-bridge-test");
     await db.saveOpenCodeSessionId(ownerId, session.id, "bridge_session_1");
+    await db.createTask(ownerId, session.id, "Exercise research bridge audit lifecycle", "governed_research_test");
   }, 30_000);
   afterAll(async () => { await new Promise(resolve => server.close(resolve)); }, 30_000);
 
@@ -492,6 +493,7 @@ describe.runIf(hasVerifiedLinuxSandbox)("end-to-end governed research process", 
     await db.ensureLocalOwner();
     const session = await db.createSession(1, "research-e2e");
     await db.saveOpenCodeSessionId(1, session.id, "e2e_research_session");
+    await db.createTask(1, session.id, "Exercise end-to-end governed research audit", "governed_research_test");
     const app = express();
     app.use(express.json());
     bridgeModule.registerOpenCodeToolBridge(app);

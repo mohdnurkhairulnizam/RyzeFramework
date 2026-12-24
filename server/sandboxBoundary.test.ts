@@ -7,6 +7,7 @@ import {
   evaluateSandboxProbe,
   getVerifiedSandboxProvider,
   inspectSandboxBoundary,
+  ownerAuthorizedUnsafeBoundary,
   probeSandboxProvider,
   resetSandboxProbeCache,
   type SandboxProbeEvidence,
@@ -67,6 +68,18 @@ describe("sandbox probe evaluation", () => {
 
 describe("sandbox boundary resolution", () => {
   afterEach(() => resetSandboxProbeCache());
+
+  it("labels owner-authorized direct host execution as uncontained, never as verified isolation", async () => {
+    const { createUnsafeHostProvider } = await import("./sandboxUnsafeHostProvider");
+    const boundary = ownerAuthorizedUnsafeBoundary(createUnsafeHostProvider(), "Owner policy permits direct execution.");
+    expect(boundary.status).toBe("authorized-unsafe");
+    expect(boundary.provider).toBe("unsafe-host");
+    expect(boundary.providerEgress).toBe("unrestricted-owner-authorized");
+    expect(boundary.childProcessCoverage).toBe("not-verified");
+    expect(boundary.filesystemIsolation).toBe("not-verified");
+    expect(boundary.evidence?.passed).toBe(false);
+    expect(boundary.evidence?.diagnostics).toContain("UNCONTAINED HOST MODE");
+  });
 
   it("reports blocked (never enforced) when the probe output is missing", async () => {
     const evidence = await probeSandboxProvider(fakeProvider({}));

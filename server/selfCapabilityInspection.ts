@@ -1,4 +1,4 @@
-import { getIntegrationStatus, type IntegrationStatus } from "./openCode";
+import { getBrowserUseMcpStatus, getIntegrationStatus, type BrowserUseMcpStatus, type IntegrationStatus } from "./openCode";
 import { getMemoryProviderRuntimeHealth } from "./memoryProviderRuntime";
 import { readWatchdogActivity, type WatchdogActivityView } from "./watchdogActivity";
 import { ownerAuthorization } from "./ownerAuthorization";
@@ -26,6 +26,7 @@ export type SelfCapabilityHealthReport = {
   state: SelfCapabilityHealthState;
   checkedAt: string;
   integration: SafeIntegrationStatus;
+  browserUseMcp: BrowserUseMcpStatus | "not_configured";
   watchdog: SafeWatchdogStatus;
   memory: SafeMemoryStatus;
 };
@@ -37,6 +38,7 @@ export type SelfCapabilityInspectionReport = Omit<SelfCapabilityScanReport, "hea
 
 export type SelfCapabilityInspectionDependencies = SelfCapabilityScanDependencies & {
   integrationStatus?: () => Promise<IntegrationStatus>;
+  browserUseMcpStatus?: () => Promise<BrowserUseMcpStatus>;
   watchdogActivity?: () => WatchdogActivityView;
   memoryHealth?: () => Promise<Record<string, unknown>>;
 };
@@ -128,16 +130,18 @@ function overallHealth(
   return "healthy";
 }
 
-async function resolveHealth(dependencies: SelfCapabilityInspectionDependencies, checkedAt: string): Promise<SelfCapabilityHealthReport> {
-  const [integration, memory] = await Promise.all([
+async function resolveHealth(dependencies: SelfCapabilityInspectionDependencies, checkedAt: string, browserUseConfigured: boolean): Promise<SelfCapabilityHealthReport> {
+  const [integration, memory, browserUseMcp] = await Promise.all([
     (dependencies.integrationStatus ?? getIntegrationStatus)().then(safeIntegrationStatus).catch(() => unavailableIntegration),
     (dependencies.memoryHealth ?? getMemoryProviderRuntimeHealth)().then(safeMemoryStatus).catch(() => unavailableMemory),
+    browserUseConfigured ? (dependencies.browserUseMcpStatus ?? getBrowserUseMcpStatus)().catch(() => "unavailable" as const) : Promise.resolve("not_configured" as const),
   ]);
   const watchdog = safeWatchdogStatus(dependencies.watchdogActivity?.() ?? readWatchdogActivity());
   return {
     state: overallHealth(integration, watchdog, memory),
     checkedAt,
     integration,
+    browserUseMcp,
     watchdog,
     memory,
   };
@@ -154,9 +158,12 @@ export async function inspectSelfCapabilities(
 ): Promise<SelfCapabilityInspectionReport> {
   const scanned = scanSelfCapabilities(rootDir, dependencies);
   const checkedAt = dependencies.now?.() ?? new Date().toISOString();
-  const health = await resolveHealth(dependencies, checkedAt);
+  const browserUseConfigured = scanned.tools.some(tool => tool.name === "browser_use_browser_exec" && tool.state === "configured_unverified");
+  const health = await resolveHealth(dependencies, checkedAt, browserUseConfigured);
+  const browserUseToolState = health.browserUseMcp === "connected" ? "connected" : health.browserUseMcp === "pending" ? "pending" : health.browserUseMcp === "needs_auth" ? "needs_auth" : "unavailable";
   return {
     ...scanned,
+    tools: scanned.tools.map(tool => tool.state === "configured_unverified" ? { ...tool, state: browserUseToolState } : tool),
     summary: "Ryze inspected its registered tools, approved service areas, known limits, and bounded local service status without changing the system.",
     health,
     notes: [

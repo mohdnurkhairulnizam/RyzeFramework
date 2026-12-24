@@ -223,6 +223,27 @@ export default function Home() {
   const catalogAdapterProposals = trpc.ryze.catalogAdapterProposals.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
   const watchdogIncidents = trpc.ryze.watchdogIncidents.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 10000 });
   const watchdogActivity = trpc.ryze.watchdogActivity.useQuery(undefined, { enabled: localBuild && isAuthenticated, refetchInterval: 5000 });
+  const restartRyze = trpc.ryze.restartRyze.useMutation({
+    onSuccess: () => {
+      toast.success("Ryze restart accepted. The dashboard will reconnect automatically.");
+      void (async () => {
+        const deadline = Date.now() + 60_000;
+        let sawOffline = false;
+        while (Date.now() < deadline) {
+          try {
+            const response = await fetch("/health", { cache: "no-store" });
+            if (!response.ok) sawOffline = true;
+            else if (sawOffline) { window.location.reload(); return; }
+          } catch {
+            sawOffline = true;
+          }
+          await new Promise(resolve => window.setTimeout(resolve, 500));
+        }
+        toast.error("Ryze has not reconnected yet. Check the local server window before retrying.");
+      })();
+    },
+    onError: error => toast.error(error.message),
+  });
   const validateCatalogAdapterProposal = trpc.ryze.validateCatalogAdapterProposal.useMutation({ onSuccess: async result => { await catalogAdapterProposals.refetch(); toast.success(result?.status === "validated" ? "Static validation passed. Owner approval is now available." : "Static validation blocked this adapter proposal."); }, onError: error => toast.error(error.message) });
   const approveCatalogAdapterProposal = trpc.ryze.approveCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("Adapter proposal approved. Activation remains a separate rollback-gated step."); }, onError: error => toast.error(error.message) });
   const retryBlockedCatalogAdapterProposal = trpc.ryze.retryBlockedCatalogAdapterProposal.useMutation({ onSuccess: async () => { await catalogAdapterProposals.refetch(); toast.success("A fresh proposal was created. The blocked proposal remains in audit history."); }, onError: error => toast.error(error.message) });
@@ -714,7 +735,9 @@ export default function Home() {
           saving={updateSettings.isPending}
           exportData={downloadExport}
           exporting={exportQuery.isFetching}
-          localBuild={localBuild}
+              localBuild={localBuild}
+              requestRestart={() => restartRyze.mutate()}
+              restarting={restartRyze.isPending}
               integrationStatus={integrationStatus.data}
               configureFreeLlmApi={input => configureFreeLlmApi.mutate(input)}
               configuringFreeLlmApi={configureFreeLlmApi.isPending}
@@ -1776,6 +1799,8 @@ function SettingsView({
   exportData,
   exporting,
   localBuild,
+  requestRestart,
+  restarting,
   integrationStatus,
   telegramControl,
   telegramBridge,
@@ -1831,6 +1856,8 @@ function SettingsView({
   editingCatalogAdapterProposal,
 }: {
   localBuild: boolean;
+  requestRestart: () => void;
+  restarting: boolean;
   integrationStatus?: {
     openCode: string;
     freeLlmApi: string;
@@ -1918,6 +1945,16 @@ function SettingsView({
             : "This hosted test environment persists safe display settings only. Credentials, shell access, external LLM, email, and Telegram channels are intentionally not available here."
         }
       />
+      {localBuild ? <section className="ryze-glass mb-5 flex flex-col gap-4 rounded-[1.5rem] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div>
+          <h2 className="text-sm font-semibold text-white">Restart Ryze</h2>
+          <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-400">Restarts the local Ryze server using its fixed Windows restart helper. The dashboard will briefly disconnect, then reload when Ryze is back.</p>
+        </div>
+        <Button onClick={requestRestart} disabled={restarting} className="shrink-0 bg-cyan-400/15 text-cyan-100 hover:bg-cyan-400/25">
+          {restarting ? <Loader2 className="mr-2 size-4 animate-spin" /> : <RefreshCcw className="mr-2 size-4" />}
+          {restarting ? "Scheduling…" : "Restart Ryze"}
+        </Button>
+      </section> : null}
       <div className="grid min-w-0 gap-5 xl:grid-cols-2">
         <section className="ryze-glass min-w-0 rounded-[1.5rem] p-5 sm:p-6 xl:col-span-2">
           <div className="grid gap-5 sm:grid-cols-2">

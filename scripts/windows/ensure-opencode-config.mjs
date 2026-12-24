@@ -151,6 +151,20 @@ export default {
         execute: (input, context) => callRyze("ryze_skill_stage_executable", input, context),
       });
       editor.add({
+        name: "ryze_skill_acquire_github_revision",
+        description: "Fetch and inspect a public GitHub repository at an exact full commit SHA into owner staging. Records repository/ref/commit/tree and content digests. Acquisition does not test, install dependencies, activate, or execute code; requires explicit owner confirmation for network access.",
+        input: { type: "object", properties: { repository: { type: "string", maxLength: 240 }, ref: { type: "string", maxLength: 120 }, commit: { type: "string", pattern: "^[a-f0-9]{40}$" } }, required: ["repository", "ref", "commit"], additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_skill_acquire_github_revision", input, context),
+      });
+      editor.add({
+        name: "ryze_skill_test_github_revision",
+        description: "Run bounded sandbox tests only for a previously acquired GitHub revision after a fresh owner approval bound to its exact content, manifest, permissions, findings, repository/ref/commit/tree and approval id. No activation is performed.",
+        input: { type: "object", properties: { revisionId: { type: "string", pattern: "^skill_revision_[A-Za-z0-9_-]{8,80}$" }, approvalId: { type: "string", minLength: 1, maxLength: 160 } }, required: ["revisionId", "approvalId"], additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_skill_test_github_revision", input, context),
+      });
+      editor.add({
         name: "ryze_skill_activate_executable",
         description: "Activate only an exact TESTED executable-skill revision with fresh owner approval bound to owner/skill/revision/content/permission/findings digests, matching immutable evidence, approved permission scope, and a reverified OS sandbox. Replay and stale/tampered approvals are rejected; previous stable revision is retained.",
         input: {"type":"object","properties":{"revisionId":{"type":"string","pattern":"^skill_revision_[A-Za-z0-9_-]{8,80}$"},"approvalId":{"type":"string","minLength":1,"maxLength":160}},"required":["revisionId","approvalId"],"additionalProperties":false},
@@ -163,6 +177,13 @@ export default {
         input: {"type":"object","properties":{"skillId":{"type":"string","maxLength":80},"targetRevisionId":{"type":"string","pattern":"^skill_revision_[A-Za-z0-9_-]{8,80}$"}},"required":["skillId"],"additionalProperties":false},
         options: { codemode: false },
         execute: (input, context) => callRyze("ryze_skill_rollback_executable", input, context),
+      });
+      editor.add({
+        name: "ryze_skill_disable_executable",
+        description: "Disable the currently active executable capability by clearing its active pointer without deleting or running code. Retains revisions/evidence for audited rollback or separately approved reactivation; requires explicit owner confirmation.",
+        input: { type: "object", properties: { skillId: { type: "string", maxLength: 80 } }, required: ["skillId"], additionalProperties: false },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_skill_disable_executable", input, context),
       });
       editor.add({
         name: "ryze_skill_run_executable",
@@ -365,8 +386,11 @@ const toolPermissions = [
   { action: "ryze_simulate_controlled_script", resource: "*", effect: "allow" },
   { action: "ryze_skill_executable_status", resource: "*", effect: "allow" },
   { action: "ryze_skill_stage_executable", resource: "*", effect: "allow" },
+  { action: "ryze_skill_acquire_github_revision", resource: "*", effect: "allow" },
+  { action: "ryze_skill_test_github_revision", resource: "*", effect: "allow" },
   { action: "ryze_skill_activate_executable", resource: "*", effect: "allow" },
   { action: "ryze_skill_rollback_executable", resource: "*", effect: "allow" },
+  { action: "ryze_skill_disable_executable", resource: "*", effect: "allow" },
   { action: "ryze_skill_run_executable", resource: "*", effect: "allow" },
   { action: "ryze_desktop_list_windows", resource: "*", effect: "allow" },
   { action: "ryze_account_status", resource: "*", effect: "allow" },
@@ -384,7 +408,7 @@ const config = {
   default_agent: "ryze-agent",
   permissions: toolPermissions,
   plugins: [pluginDir],
-  ...(browserUseInstalled ? { mcp: { servers: { "browser-use": {
+  ...(browserUseInstalled ? { mcp: { servers: { browser_use: {
     type: "local",
     command: [browserUseCommand, "--cli-mcp"],
     environment: { ANONYMIZED_TELEMETRY: "false" },

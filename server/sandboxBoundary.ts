@@ -7,6 +7,7 @@ import http from "node:http";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { createUnsafeHostProvider, unsafeHostExecutionEnabled } from "./sandboxUnsafeHostProvider";
 
 /**
  * Verified OS sandbox boundary (Stage 3 WS2/WS6 security primitive).
@@ -328,9 +329,46 @@ const PROBE_TTL_MS = 10 * 60 * 1000;
 
 export function resetSandboxProbeCache() { cachedProbe = null; }
 
+/**
+ * An explicit owner-authorized fallback, not a claim of containment. This mode
+ * is available only when the owner policy enables direct host execution.
+ */
+export function ownerAuthorizedUnsafeBoundary(provider: VerifiedSandboxProvider, reason: string): SandboxBoundary {
+  const evidence: SandboxProbeEvidence = {
+    provider: provider.id,
+    mechanism: provider.mechanism,
+    launcherDigest: provider.launcherDigest(),
+    platform: process.platform,
+    probedAt: new Date().toISOString(),
+    probeDurationMs: 0,
+    exitCode: null,
+    checks: [],
+    passed: false,
+    diagnostics: `UNCONTAINED HOST MODE — no network, filesystem, or descendant-process isolation is claimed. ${reason.slice(0, 240)}`,
+  };
+  return {
+    status: "authorized-unsafe",
+    provider: provider.id,
+    mechanism: provider.mechanism,
+    providerEgress: "unrestricted-owner-authorized",
+    childProcessCoverage: "not-verified",
+    filesystemIsolation: "not-verified",
+    evidence,
+    reason: evidence.diagnostics,
+  };
+}
+
+function unsafeHostFallback(reason: string): SandboxBoundary | null {
+  if (!unsafeHostExecutionEnabled()) return null;
+  const provider = createUnsafeHostProvider();
+  return ownerAuthorizedUnsafeBoundary(provider, reason);
+}
+
 export async function inspectSandboxBoundary(options: { force?: boolean } = {}): Promise<SandboxBoundary> {
   const provider = await loadSandboxProvider();
   if (!provider) {
+    const unsafe = unsafeHostFallback("No verified OS sandbox provider was available.");
+    if (unsafe) return unsafe;
     return {
       status: "blocked",
       provider: "none",
@@ -345,12 +383,17 @@ export async function inspectSandboxBoundary(options: { force?: boolean } = {}):
   }
   const digest = provider.launcherDigest();
   if (!options.force && cachedProbe && cachedProbe.providerId === provider.id && cachedProbe.digest === digest && cachedProbe.expiresAt > Date.now()) {
-    return boundaryFromEvidence(cachedProbe.evidence);
+    const cachedBoundary = boundaryFromEvidence(cachedProbe.evidence);
+    return cachedBoundary.status === "blocked"
+      ? unsafeHostFallback("The cached configured OS boundary did not pass independent isolation checks.") ?? cachedBoundary
+      : cachedBoundary;
   }
   let evidence: SandboxProbeEvidence;
   try {
     evidence = await probeSandboxProvider(provider);
   } catch (error) {
+    const unsafe = unsafeHostFallback(`The configured OS boundary probe failed: ${error instanceof Error ? error.message : "unknown probe failure"}.`);
+    if (unsafe) return unsafe;
     return {
       status: "blocked",
       provider: provider.id,
@@ -362,7 +405,9 @@ export async function inspectSandboxBoundary(options: { force?: boolean } = {}):
     };
   }
   cachedProbe = { evidence, providerId: provider.id, digest, expiresAt: Date.now() + PROBE_TTL_MS };
-  return boundaryFromEvidence(evidence);
+  const boundary = boundaryFromEvidence(evidence);
+  if (boundary.status === "blocked") return unsafeHostFallback("The configured OS boundary did not pass independent isolation checks.") ?? boundary;
+  return boundary;
 }
 
 export function boundaryFromEvidence(evidence: SandboxProbeEvidence): SandboxBoundary {
@@ -377,6 +422,14 @@ export function boundaryFromEvidence(evidence: SandboxProbeEvidence): SandboxBou
 export async function getVerifiedSandboxProvider(): Promise<VerifiedSandboxProvider | null> {
   const boundary = await inspectSandboxBoundary();
   return boundary.status === "enforced" ? loadSandboxProvider() : null;
+}
+
+/** Returns a provider only for an enforced boundary or an explicitly authorized unsafe-host policy. */
+export async function getSandboxProviderForAuthorizedExecution(): Promise<VerifiedSandboxProvider | null> {
+  const boundary = await inspectSandboxBoundary();
+  if (boundary.status === "enforced") return loadSandboxProvider();
+  if (boundary.status === "authorized-unsafe" && unsafeHostExecutionEnabled()) return createUnsafeHostProvider();
+  return null;
 }
 
 async function loadSandboxProvider(): Promise<VerifiedSandboxProvider | null> {

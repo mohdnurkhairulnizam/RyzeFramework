@@ -44,17 +44,17 @@ describe("durable approval expiry migration", () => {
     expect(() => sqlite!.prepare("UPDATE ryze_approval_requests SET plannerContractId = ? WHERE id = ?").run("contract_partial", "approval_legacy")).toThrow(/planner approval identity/);
   });
 
-  it("applies all 34 journaled migrations through the production runner on a fresh database", () => {
+  it("applies every journaled migration through the production runner on a fresh database", () => {
     sqlite = new Database(":memory:");
     const migrationsFolder = path.resolve(process.cwd(), "drizzle/sqlite");
     const journal = JSON.parse(readFileSync(path.join(migrationsFolder, "meta", "_journal.json"), "utf8")) as { entries: Array<{ tag: string; when: number }> };
 
     migrateRyzeDatabase(drizzle(sqlite), sqlite, migrationsFolder);
 
-    expect(journal.entries).toHaveLength(34);
-    expect(journal.entries.at(-1)?.tag).toBe("0033_approval_planner_identity");
+    expect(journal.entries.length).toBeGreaterThan(0);
+    expect(journal.entries.at(-1)?.tag).toBe("0034_planner_subtask_runs");
     const applied = sqlite.prepare("SELECT created_at FROM __drizzle_migrations ORDER BY created_at").all() as Array<{ created_at: number }>;
-    expect(applied).toHaveLength(34);
+    expect(applied).toHaveLength(journal.entries.length);
     expect(applied.some(migration => migration.created_at === journal.entries.at(-1)?.when)).toBe(true);
     expect(sqlite.pragma("table_info('ryze_approval_requests')")).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "expiresAt", type: "INTEGER" }),

@@ -34,7 +34,7 @@ function writeOpenCodeConfig(tools: string[], options: { plugin?: boolean; brows
     model: "freellmapi/selected",
     providers: { freellmapi: {} },
     plugins: options.plugin === false ? [] : [pluginDir],
-    ...(options.browserUseCommand ? { mcp: { servers: { "browser-use": { type: "local", command: [options.browserUseCommand, "--cli-mcp"] } } } } : {}),
+    ...(options.browserUseCommand ? { mcp: { servers: { browser_use: { type: "local", command: [options.browserUseCommand, "--cli-mcp"] } } } } : {}),
     agents: { "ryze-agent": { permissions: [
       { action: "*", resource: "*", effect: "deny" },
       ...tools.map(action => ({ action, resource: "*", effect: "allow" })),
@@ -201,14 +201,44 @@ describe("capability inventory", () => {
     expect(recoveredById.get("timers.telegram_runner")!.detail).not.toMatch(/token|prompt|chat id/i);
   });
 
-  it("reports the full Browser Use tool set as available when the MCP profile is configured", async () => {
+  it("reports all four Browser Use names as pending until the active OpenCode MCP registry connects", async () => {
     const identity = dependencies().identity!();
     const inventory = await buildCapabilityInventory(1, dependencies({
       identity: () => ({ ...identity, openCodeExposedTools: [...identity.openCodeExposedTools, "browser_use_browser_exec", "browser_use_browser_screenshot", "browser_use_browser_login", "browser_use_browser_feedback"] }),
+      browserUseMcpStatus: async () => "pending",
+    }));
+    const browserUse = inventory.entries.find(entry => entry.id === "browser.browser_use_mcp")!;
+    expect(browserUse.disposition).toBe("unknown");
+    expect(browserUse.detail).toMatch(/server is still starting/i);
+    for (const tool of ["browser_exec", "browser_screenshot", "browser_login", "browser_feedback"]) {
+      const entry = inventory.entries.find(item => item.id === `tool.browser_use_${tool}`)!;
+      expect(entry.states).toContain("unknown");
+      expect(entry.states).not.toContain("loaded");
+    }
+  });
+
+  it("marks Browser Use usable only when OpenCode reports the MCP server connected", async () => {
+    const identity = dependencies().identity!();
+    const inventory = await buildCapabilityInventory(1, dependencies({
+      identity: () => ({ ...identity, openCodeExposedTools: [...identity.openCodeExposedTools, "browser_use_browser_exec", "browser_use_browser_screenshot", "browser_use_browser_login", "browser_use_browser_feedback"] }),
+      browserUseMcpStatus: async () => "connected",
     }));
     const browserUse = inventory.entries.find(entry => entry.id === "browser.browser_use_mcp")!;
     expect(browserUse.disposition).toBe("available_now");
-    expect(browserUse.detail).toContain("all four Browser Use MCP tools");
+    expect(browserUse.detail).toMatch(/OpenCode reports the Browser Use MCP server connected/i);
+    expect(inventory.entries.find(entry => entry.id === "tool.browser_use_browser_exec")!.states).toEqual(expect.arrayContaining(["configured", "connected"]));
+    expect(inventory.entries.find(entry => entry.id === "tool.browser_use_browser_exec")!.states).not.toEqual(expect.arrayContaining(["loaded", "enabled", "healthy", "tested"]));
+  });
+
+  it("never surfaces the retired Browser Bridge adapter from persisted legacy records", async () => {
+    const inventory = await buildCapabilityInventory(1, dependencies({
+      adapters: async () => [
+        { providerKey: "ryze-browser-bridge", status: "active", active: true },
+        { providerKey: "synthetic-weather", status: "active", active: true },
+      ],
+    }));
+    expect(inventory.entries.some(entry => entry.id.includes("ryze-browser-bridge") || entry.label.includes("ryze-browser-bridge"))).toBe(false);
+    expect(inventory.entries.some(entry => entry.id === "adapter.synthetic-weather")).toBe(true);
   });
 
   it("marks a degraded gateway as needing setup rather than available", async () => {

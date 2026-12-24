@@ -41,6 +41,8 @@ export type IntegrationStatus = {
   chatReady: boolean;
 };
 
+export type BrowserUseMcpStatus = "connected" | "pending" | "disabled" | "failed" | "needs_auth" | "not_reported" | "unavailable" | "unknown";
+
 export class OpenCodeError extends Error {
   readonly retryable: boolean;
 
@@ -96,6 +98,49 @@ async function openCodeRequest(path: string, init: RequestInit = {}, timeoutMs =
   if (response.status === 204) return null;
   try { return await response.json() as any; }
   catch { throw new OpenCodeError("OpenCode returned an unreadable response."); }
+}
+
+function objectRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** Parse only the fixed Browser Use server state; never expose OpenCode's raw MCP error text. */
+export function parseBrowserUseMcpStatus(response: unknown): BrowserUseMcpStatus {
+  const envelope = objectRecord(response);
+  const payload = envelope && "data" in envelope ? envelope.data : response;
+  const data = objectRecord(payload);
+  let server: Record<string, unknown> | null = null;
+  if (Array.isArray(payload)) {
+    server = payload.map(objectRecord).find(entry => entry?.name === "browser_use" || entry?.name === "browser-use") ?? null;
+  } else if (data) {
+    const direct = objectRecord(data.browser_use) ?? objectRecord(data["browser-use"]);
+    if (direct) server = direct;
+    else if (Array.isArray(data.servers)) server = data.servers.map(objectRecord).find(entry => entry?.name === "browser_use" || entry?.name === "browser-use") ?? null;
+  }
+  if (!server) return "not_reported";
+  const statusValue = server.status;
+  const statusObject = objectRecord(statusValue);
+  const status = typeof statusValue === "string" ? statusValue : statusObject?.status;
+  switch (status) {
+    case "connected":
+    case "pending":
+    case "disabled":
+    case "failed":
+    case "needs_auth":
+      return status;
+    default:
+      return "unknown";
+  }
+}
+
+/** Read OpenCode's live MCP registry, not the generated profile declaration. */
+export async function getBrowserUseMcpStatus(): Promise<BrowserUseMcpStatus> {
+  if (!ENV.localMode) return "not_reported";
+  try {
+    return parseBrowserUseMcpStatus(await openCodeRequest("/api/mcp", {}, 4_000));
+  } catch {
+    return "unavailable";
+  }
 }
 
 async function probeFreeLlmApi(): Promise<IntegrationStatus["freeLlmApi"]> {

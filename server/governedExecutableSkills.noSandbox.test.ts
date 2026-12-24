@@ -58,10 +58,10 @@ describe("executable skills fail closed without a verified OS sandbox", () => {
   });
   it("registers bounded owner-scoped tools with the required risk tiers and no auto-approval fallback", async () => {
     const registry = new OpenCodeToolRegistry(); registerExecutableSkillTools(registry);
-    const tools = registry.list(); expect(tools.map(tool => tool.name)).toEqual(["ryze_skill_executable_status", "ryze_skill_stage_executable", "ryze_skill_activate_executable", "ryze_skill_rollback_executable", "ryze_skill_run_executable"]);
+    const tools = registry.list(); expect(tools.map(tool => tool.name)).toEqual(["ryze_skill_executable_status", "ryze_skill_stage_executable", "ryze_skill_acquire_github_revision", "ryze_skill_test_github_revision", "ryze_skill_activate_executable", "ryze_skill_rollback_executable", "ryze_skill_disable_executable", "ryze_skill_run_executable"]);
     expect(tools.find(tool => tool.name.endsWith("_status"))?.risk).toBe("L0_READ");
     expect(tools.filter(tool => tool.name !== "ryze_skill_executable_status").every(tool => tool.risk === "L2_CONTROLLED_EXECUTION")).toBe(true);
-    expect(tools.every(tool => (tool.timeoutMs ?? 0) <= 30_000 && (tool.maxResultBytes ?? 0) <= 1_000_000)).toBe(true);
+    expect(tools.every(tool => (tool.timeoutMs ?? 0) <= 60_000 && (tool.maxResultBytes ?? 0) <= 1_000_000)).toBe(true);
     const statusTool = registry.get("ryze_skill_executable_status")!;
     await expect(Promise.resolve(statusTool.execute({}))).rejects.toThrow(/owner context/);
     const context = { ownerId: 1, origin: { kind: "synthetic" as const, ownerId: 1 }, requestedBy: "owner" as const, ownerConfirmed: true, runtime: "synthetic" as const, maximumRisk: "L2_CONTROLLED_EXECUTION" as const };

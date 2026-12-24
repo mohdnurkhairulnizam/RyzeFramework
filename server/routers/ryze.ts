@@ -40,6 +40,8 @@ import {
   listSkillRegistryEvents,
   listActiveSkillGuidance,
   getSessionTaskHistory,
+  getLatestTaskForSession,
+  getRyzeSessionForOpenCodeSession,
   listFreeLlmApiProfiles,
   saveFreeLlmApiProfile,
   selectFreeLlmApiProfile,
@@ -80,8 +82,9 @@ import { buildRetrievalContext, createReviewedMemory, reviewMemory } from "../me
 import { answerCapabilityQuestion, buildCapabilityReport, composeCapabilityAnswer, type CapabilityReportDependencies } from "../capabilityAnswer";
 import { detectCapabilityQuestion } from "../capabilityIntent";
 import { isIncompleteModelResponse, responseEvidence, taskEvidence } from "../taskLifecycle";
-import { buildNerdAgentContractPrompt, planRyzeTask, RyzePlannerError, shouldUseRyzePlanner, verifyRyzeResult, type RyzeNerdAgentDelegationIdentity } from "../ryzePlanner";
+import { buildNerdAgentContractPrompt, buildNerdAgentSubtaskPrompt, planRyzeTask, RyzePlannerError, shouldUseRyzePlanner, verifyRyzeResult, type RyzeNerdAgentDelegationIdentity } from "../ryzePlanner";
 import { SQLiteRyzePlannerContractStore } from "../ryzePlannerContractStore";
+import { SQLiteRyzePlannerSubtaskStore } from "../ryzePlannerSubtaskStore";
 import { readRuntimeIdentity } from "../runtimeIdentity";
 import { activeMemoryProvider, getMemoryProviderRuntimeHealth } from "../memoryProviderRuntime";
 import { approveOwnerCorrection, captureOwnerCorrection, CORRECTION_TYPES, listOwnerCorrections, retrieveCorrectionLessons } from "../correctionBridge";
@@ -98,6 +101,7 @@ import { adminProcedure, protectedProcedure, router } from "../_core/trpc";
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { readWatchdogActivity } from "../watchdogActivity";
 import { ownerAuthorization } from "../ownerAuthorization";
+import { requestLocalRyzeRestart } from "../localRyzeRestart";
 import { browseSkillCatalog, getSkillCatalogEntry } from "../skillCatalog";
 import { activateSkillCatalogProposal, approveSkillCatalogProposal, createSkillCatalogProposal, disableSkillTreeEntry, reviewSkillCatalogProposal, rollbackSkillTreeEntry, validateSkillCatalogProposal } from "../skillCatalogGovernance";
 import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
@@ -490,6 +494,7 @@ type ActiveOpenCodeRun = {
   controller: AbortController;
   phase: "planning" | "preparing" | "dispatching" | "verifying";
   openCodeSessionId: string | null;
+  dispatchedSessionIds: string[];
   dispatchStarted: boolean;
   interruptionConfirmed: boolean | null;
   cancellationPromise: Promise<{ cancelRequested: true; providerInterruptionConfirmed: boolean | null }> | null;
@@ -507,12 +512,13 @@ export async function requestOpenCodeTaskCancellation(ownerId: number, taskId: s
   if (activeRun.phase === "verifying") throw new TRPCError({ code: "CONFLICT", message: "The OpenCode response is already complete; inspect its evidence instead of interrupting a finished run." });
   if (activeRun.cancellationPromise) return activeRun.cancellationPromise;
 
-  const dispatched = activeRun.phase === "dispatching";
-  const interruptPromise = dispatched && activeRun.openCodeSessionId
-    ? Promise.resolve().then(() => openCodeAdapter.interruptOpenCodeSession(activeRun.openCodeSessionId!))
+  const dispatched = activeRun.dispatchedSessionIds.length > 0;
+  const interruptPromise = dispatched
+    ? Promise.all(activeRun.dispatchedSessionIds.map(sessionId => Promise.resolve()
+      .then(() => openCodeAdapter.interruptOpenCodeSession(sessionId))
       .then(result => result.interrupted)
-      .catch(() => false)
-    : Promise.resolve(!dispatched);
+      .catch(() => false))).then(results => results.every(Boolean))
+    : Promise.resolve(!activeRun.dispatchStarted);
   activeRun.cancellationPromise = (async () => {
     activeRun.controller.abort();
     const providerInterruptionConfirmed = await interruptPromise;
@@ -540,6 +546,7 @@ export async function runOpenCodeChat(
     controller: new AbortController(),
     phase: isCapabilityQuestion ? "verifying" : "planning",
     openCodeSessionId: null,
+    dispatchedSessionIds: [],
     dispatchStarted: false,
     interruptionConfirmed: null,
     cancellationPromise: null,
@@ -644,27 +651,99 @@ async function runOpenCodeChatInternal(
       // A legacy/test adapter may not export the optional detailed method.
     }
     const dispatchPrompt = plannerPlan ? prompt : prompt.slice(0, 5000);
-    let openCodeSessionId: string;
-    if (plannerPlan && plannerContractId) {
-      openCodeSessionId = await openCodeAdapter.createOpenCodeConversation("Ryze planner contract");
-      activeRun.openCodeSessionId = openCodeSessionId;
-      await savePlannerOpenCodeSessionId(userId, plannerContractId, openCodeSessionId);
+    let openCodeResult: { text: string; toolEvidence: import("../openCode").OpenCodeToolEvidence[] };
+    if (plannerPlan && plannerContractId && plannerContractDigest && plannerContractStore) {
+      const sqlite = await getSqliteDatabase();
+      const subtaskRuns = new SQLiteRyzePlannerSubtaskStore(sqlite);
+      const sessions = new Map<string, string>();
+      for (const subtask of plannerPlan.contract.subtasks) {
+        throwIfOpenCodeRunCancelled(activeRun);
+        const sessionIdForSubtask = await openCodeAdapter.createOpenCodeConversation(`Ryze ${subtask.specialist}: ${subtask.id}`);
+        sessions.set(subtask.id, sessionIdForSubtask);
+        subtaskRuns.create({ contract: plannerPlan.contract, contractDigest: plannerPlan.digest, subtaskId: subtask.id, openCodeSessionId: sessionIdForSubtask });
+      }
+      throwIfOpenCodeRunCancelled(activeRun);
+      plannerContractStore.transition({ ownerId: userId, contractId: plannerContractId, contractDigest: plannerContractDigest, expectedStatus: "PREPARED", status: "DISPATCHED" });
+      const pending = new Set(plannerPlan.contract.subtasks.map(subtask => subtask.id));
+      const completed = new Map<string, { text: string; toolEvidence: import("../openCode").OpenCodeToolEvidence[] }>();
+      let dispatchFailure: Error | null = null;
+      while (pending.size && !dispatchFailure) {
+        throwIfOpenCodeRunCancelled(activeRun);
+        const ready = plannerPlan.contract.subtasks.filter(subtask => pending.has(subtask.id) && subtask.dependsOn.every(id => completed.has(id))).slice(0, 2);
+        if (!ready.length) throw new RyzePlannerError("invalid_plan");
+        const results = await Promise.allSettled(ready.map(async subtask => {
+          const childSessionId = sessions.get(subtask.id)!;
+          const runStoreInput = { ownerId: userId, contractId: plannerContractId!, subtaskId: subtask.id };
+          const send = async (correction?: string) => {
+            const dependencyResults = subtask.dependsOn.map(id => ({ id, text: completed.get(id)?.text ?? "" }));
+            const childPrompt = buildNerdAgentSubtaskPrompt(plannerPlan, plannerDelegationIdentity!, subtask.id, task.prompt, runtimeContext, { priorCorrection: correction, attachmentContent: fileContext?.content, dependencyResults });
+            subtaskRuns.transition({ ...runStoreInput, expected: correction ? "FAILED" : "PLANNED", status: "RUNNING" });
+            activeRun.phase = "dispatching";
+            activeRun.dispatchStarted = true;
+            if (!activeRun.dispatchedSessionIds.includes(childSessionId)) activeRun.dispatchedSessionIds.push(childSessionId);
+            return typeof detailedPrompt === "function"
+              ? detailedPrompt(childSessionId, childPrompt, { signal: activeRun.controller.signal })
+              : { text: await openCodeAdapter.sendOpenCodePrompt(childSessionId, childPrompt, { signal: activeRun.controller.signal }), toolEvidence: [] };
+          };
+          await addTaskLog(userId, task.id, "ryze", "info", `Dispatching ${subtask.specialist} specialist subtask ${subtask.id}; dependencies=${subtask.dependsOn.join(",") || "none"}.`);
+          try {
+            let result;
+            try { result = await send(); }
+            catch (firstError) {
+              if (activeRun.controller.signal.aborted) {
+                subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "CANCELLED", failureReason: "Owner cancellation interrupted specialist work." });
+                throw firstError;
+              }
+              subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "FAILED", failureReason: "First specialist attempt failed before a result could be verified." });
+              await addTaskLog(userId, task.id, "ryze", "warning", `Scoped correction for ${subtask.id}: retry only this assignment once; report the blocker and do not expand scope.`);
+              result = await send("The prior attempt failed before Ryze could verify a result. Retry only this named subtask once, following the same contract and tool/approval scope; return a concise result or the precise blocker.");
+            }
+            const resultDigest = sha256Hex(JSON.stringify({ text: result.text.slice(0, 10_000), toolEvidence: result.toolEvidence }));
+            subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "COMPLETED", resultDigest });
+            await addTaskLog(userId, task.id, "nerd", "success", `Specialist ${subtask.specialist} completed subtask ${subtask.id}; result digest ${resultDigest.slice(0, 16)}.`);
+            return { id: subtask.id, result };
+          } catch (error) {
+            const row = subtaskRuns.get(userId, childSessionId) as { status?: string } | null;
+            if (row?.status === "RUNNING") {
+              subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: activeRun.controller.signal.aborted ? "CANCELLED" : "FAILED", failureReason: activeRun.controller.signal.aborted ? "Owner cancellation interrupted specialist work." : "Specialist retry failed before verified completion." });
+            }
+            await addTaskLog(userId, task.id, "nerd", "error", `Specialist subtask ${subtask.id} did not complete; dependent subtasks will not run.`);
+            throw error;
+          }
+        }));
+        for (let index = 0; index < results.length; index += 1) {
+          const settled = results[index]!;
+          const subtask = ready[index]!;
+          pending.delete(subtask.id);
+          if (settled.status === "fulfilled") completed.set(settled.value.id, settled.value.result);
+          else if (!dispatchFailure) dispatchFailure = settled.reason instanceof Error ? settled.reason : new Error("Specialist execution failed.");
+        }
+      }
+      if (dispatchFailure) {
+        for (const subtaskId of Array.from(pending)) {
+          const childSessionId = sessions.get(subtaskId)!;
+          const row = subtaskRuns.get(userId, childSessionId) as { status?: string } | null;
+          if (row?.status === "PLANNED") subtaskRuns.transition({ ownerId: userId, contractId: plannerContractId, subtaskId, expected: "PLANNED", status: "BLOCKED", failureReason: "A required specialist dependency did not complete." });
+        }
+        throw dispatchFailure;
+      }
+      const outputs = plannerPlan.contract.subtasks.map(subtask => ({ id: subtask.id, specialist: subtask.specialist, text: completed.get(subtask.id)?.text ?? "" }));
+      openCodeResult = { text: outputs.map(item => `## ${item.id} (${item.specialist})\n${item.text}`).join("\n\n").slice(0, 10_000), toolEvidence: plannerPlan.contract.subtasks.flatMap(subtask => completed.get(subtask.id)?.toolEvidence ?? []).slice(0, 160) };
     } else {
-      openCodeSessionId = await getOpenCodeSessionId(userId, sessionId) ?? "";
+      let openCodeSessionId = await getOpenCodeSessionId(userId, sessionId) ?? "";
       if (!openCodeSessionId) {
         openCodeSessionId = await openCodeAdapter.createOpenCodeConversation(`Ryze ${sessionId}`);
         await saveOpenCodeSessionId(userId, sessionId, openCodeSessionId);
       }
       activeRun.openCodeSessionId = openCodeSessionId;
+      throwIfOpenCodeRunCancelled(activeRun);
+      activeRun.dispatchStarted = true;
+      activeRun.dispatchedSessionIds.push(openCodeSessionId);
+      activeRun.phase = "dispatching";
+      openCodeResult = typeof detailedPrompt === "function"
+        ? await detailedPrompt(openCodeSessionId, dispatchPrompt, { signal: activeRun.controller.signal })
+        : { text: await openCodeAdapter.sendOpenCodePrompt(openCodeSessionId, dispatchPrompt, { signal: activeRun.controller.signal }), toolEvidence: [] };
     }
-    throwIfOpenCodeRunCancelled(activeRun);
-    if (plannerPlan && plannerContractStore && plannerContractId && plannerContractDigest) plannerContractStore.transition({ ownerId: userId, contractId: plannerContractId, contractDigest: plannerContractDigest, expectedStatus: "PREPARED", status: "DISPATCHED" });
-    throwIfOpenCodeRunCancelled(activeRun);
-    activeRun.dispatchStarted = true;
-    activeRun.phase = "dispatching";
-    const openCodeResult = typeof detailedPrompt === "function"
-      ? await detailedPrompt(openCodeSessionId, dispatchPrompt, { signal: activeRun.controller.signal })
-      : { text: await openCodeAdapter.sendOpenCodePrompt(openCodeSessionId, dispatchPrompt, { signal: activeRun.controller.signal }), toolEvidence: [] };
     activeRun.phase = "verifying";
     throwIfOpenCodeRunCancelled(activeRun);
     const answer = openCodeResult.text;
@@ -848,11 +927,30 @@ export const ryzeRouter = router({
     if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Watchdog activity is available only in local owner mode." });
     return readWatchdogActivity();
   }),
+  restartRyze: protectedProcedure.mutation(({ ctx }) => {
+    ownerAuthorization(ctx.user.id, "dashboard");
+    if (!ENV.localMode || process.platform !== "win32") throw new TRPCError({ code: "FORBIDDEN", message: "Restart is available only in the authenticated local Windows dashboard." });
+    try {
+      return requestLocalRyzeRestart({ localMode: ENV.localMode, platform: process.platform, rootDir: process.cwd() });
+    } catch (error) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Ryze restart could not be scheduled." });
+    }
+  }),
   resolveApprovalRequest: protectedProcedure
     .input(z.object({ id: z.string().regex(/^approval_[A-Za-z0-9_-]{16}$/), decision: z.enum(["approved", "denied"]) }))
     .mutation(async ({ ctx, input }) => {
+      const pending = await listPendingApprovalRequests(ctx.user.id);
+      const request = pending.find(item => item.id === input.id);
+      let taskId = request?.plannerTaskId ?? undefined;
+      if (request && !taskId) {
+        const session = await getRyzeSessionForOpenCodeSession(ctx.user.id, request.sessionId);
+        if (session) taskId = (await getLatestTaskForSession(ctx.user.id, session.id))?.id;
+      }
+      if (request && !taskId) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Approval resolution has no durable parent task for audit; the decision was not applied." });
+      if (request) await addTaskLog(ctx.user.id, taskId!, "system", "info", JSON.stringify({ auditVersion: "opencode-tool-audit-v1", event: "owner_approval_resolution_attempt", approvalId: input.id, decision: input.decision, toolName: request.toolName, risk: request.risk, inputDigest: request.inputDigest, argumentKeys: request.argumentKeys, rawInputStored: false, recordedAt: new Date().toISOString() }));
       const changed = await resolveApprovalRequest(ctx.user.id, input.id, input.decision, `dashboard:${ctx.user.id}`);
       if (!changed) throw new TRPCError({ code: "NOT_FOUND", message: "Approval request is missing, already resolved, or not owned by this user." });
+      if (request) await addTaskLog(ctx.user.id, taskId!, "system", input.decision === "approved" ? "info" : "warning", JSON.stringify({ auditVersion: "opencode-tool-audit-v1", event: "owner_approval_decision", approvalId: input.id, decision: input.decision, toolName: request.toolName, risk: request.risk, inputDigest: request.inputDigest, argumentKeys: request.argumentKeys, rawInputStored: false, recordedAt: new Date().toISOString() }));
       return { id: input.id, status: input.decision };
     }),
   integrationStatus: protectedProcedure.query(() => openCodeAdapter.getIntegrationStatus()),

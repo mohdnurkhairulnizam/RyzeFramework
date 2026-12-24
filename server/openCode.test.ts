@@ -12,7 +12,7 @@ vi.mock("./_core/env", () => ({
   },
 }));
 
-import { createOpenCodeConversation, getIntegrationStatus, interruptOpenCodeSession, OpenCodeCancellationError, OpenCodeError, sendOpenCodePrompt, sendOpenCodePromptDetailed } from "./openCode";
+import { createOpenCodeConversation, getBrowserUseMcpStatus, getIntegrationStatus, interruptOpenCodeSession, OpenCodeCancellationError, OpenCodeError, parseBrowserUseMcpStatus, sendOpenCodePrompt, sendOpenCodePromptDetailed } from "./openCode";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -22,6 +22,27 @@ afterEach(() => {
 function jsonResponse(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 }
+
+describe("Browser Use MCP status", () => {
+  it.each(["connected", "pending", "disabled", "failed", "needs_auth"] as const)("parses the active %s state", status => {
+    expect(parseBrowserUseMcpStatus({ data: { browser_use: { status } } })).toBe(status);
+  });
+
+  it("does not infer a connection when OpenCode does not report the server", () => {
+    expect(parseBrowserUseMcpStatus({})).toBe("not_reported");
+    expect(parseBrowserUseMcpStatus({ data: [{ name: "other-server", status: "connected" }] })).toBe("not_reported");
+  });
+
+  it("queries OpenCode's authenticated MCP registry and returns only the fixed status", async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      expect(String(input)).toBe("http://127.0.0.1:4096/api/mcp");
+      expect(new Headers(init?.headers).get("Authorization")).toBe(`Basic ${Buffer.from("opencode:test-password").toString("base64")}`);
+      return jsonResponse({ data: { browser_use: { status: "connected", error: "private executable path" } } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(getBrowserUseMcpStatus()).resolves.toBe("connected");
+  });
+});
 
 describe("OpenCode chat adapter", () => {
   it("probes the local OpenCode service and the configured gateway without returning credentials", async () => {

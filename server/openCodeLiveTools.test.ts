@@ -16,8 +16,11 @@ describe("live OpenCode Ryze tool registry", () => {
       "ryze_simulate_controlled_script",
       "ryze_skill_executable_status",
       "ryze_skill_stage_executable",
+      "ryze_skill_acquire_github_revision",
+      "ryze_skill_test_github_revision",
       "ryze_skill_activate_executable",
       "ryze_skill_rollback_executable",
+      "ryze_skill_disable_executable",
       "ryze_skill_run_executable",
       "ryze_desktop_list_windows",
       "ryze_account_status",
@@ -30,8 +33,8 @@ describe("live OpenCode Ryze tool registry", () => {
     expect(definitions.map(definition => definition.risk)).toEqual([
       "L0_READ", "L0_READ", "L1_LOCAL_WRITE", "L0_READ", "L1_LOCAL_WRITE",
       "L0_READ", "L0_READ", "L0_READ", "L2_CONTROLLED_EXECUTION",
-      "L0_READ", "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION",
-      "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION", "L0_READ",
+      "L0_READ", "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION",
+      "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION", "L0_READ",
       "L0_READ", "L1_LOCAL_WRITE", "L2_CONTROLLED_EXECUTION", "L0_READ", "L1_LOCAL_WRITE",
     ]);
   });
@@ -103,6 +106,7 @@ describe("live OpenCode Ryze tool registry", () => {
       maximumRisk: "L0_READ",
     });
     expect(result).toMatchObject({ readOnly: true, health: expect.objectContaining({ state: expect.any(String) }) });
+    expect(capability!.validateResult(result)).toEqual(result);
     expect(JSON.stringify(result)).not.toMatch(/PRIVATE_CONFIGURATION_ERROR|manifestSha256|C:\\private|\/private\\/);
   });
 });

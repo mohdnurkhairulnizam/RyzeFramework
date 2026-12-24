@@ -9,6 +9,7 @@ function healthFixtures() {
       freeLlmApi: "unauthorized" as const,
       chatReady: false,
     })),
+    browserUseMcpStatus: vi.fn(async () => "connected" as const),
     watchdogActivity: vi.fn(() => ({
       state: "running" as const,
       pid: 1234,
@@ -87,6 +88,24 @@ describe("WP-6 owner-scoped self-capability inspection", () => {
     expect(report.health.integration).toEqual({ localMode: false, openCode: "unavailable", freeLlmApi: "unavailable", chatReady: false });
     expect(report.health.memory).toMatchObject({ failClosed: true, reconciliationStatus: "unavailable" });
     expect(JSON.stringify(report)).not.toMatch(/provider secret|private memory/);
+  });
+
+  it("shows configured Browser Use tools as connected only when the active MCP registry reports connected", async () => {
+    const deps = healthFixtures();
+    const connected = await inspectSelfCapabilities("/path-that-does-not-exist", {
+      ...deps,
+      listTools: () => [{ name: "browser_use_browser_exec", description: "Native browser tool", risk: "L4_CRITICAL", state: "configured_unverified" }],
+    });
+    expect(connected.health.browserUseMcp).toBe("connected");
+    expect(connected.tools[0]).toMatchObject({ name: "browser_use_browser_exec", state: "connected" });
+
+    const failed = await inspectSelfCapabilities("/path-that-does-not-exist", {
+      ...deps,
+      browserUseMcpStatus: vi.fn(async () => "failed" as const),
+      listTools: () => [{ name: "browser_use_browser_exec", description: "Native browser tool", risk: "L4_CRITICAL", state: "configured_unverified" }],
+    });
+    expect(failed.health.browserUseMcp).toBe("failed");
+    expect(failed.tools[0]).toMatchObject({ state: "unavailable" });
   });
 
   it("requires a valid authenticated owner before building a request report", async () => {

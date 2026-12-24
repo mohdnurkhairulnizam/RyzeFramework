@@ -111,6 +111,29 @@ export const ryzePlannerOpenCodeSessions = sqliteTable("ryze_planner_opencode_se
   index("ryze_planner_opencode_sessions_owner_session_idx").on(table.ownerId, table.ryzeSessionId),
 ]);
 
+export const ryzePlannerSubtaskRuns = sqliteTable("ryze_planner_subtask_runs", {
+  runId: text("runId").primaryKey(),
+  contractId: text("contractId").notNull().references(() => ryzePlannerContracts.contractId, { onDelete: "cascade" }),
+  ownerId: integer("ownerId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  taskId: text("taskId").notNull().references(() => ryzeTasks.id, { onDelete: "cascade" }),
+  ryzeSessionId: text("ryzeSessionId").notNull().references(() => ryzeSessions.id, { onDelete: "cascade" }),
+  subtaskId: text("subtaskId").notNull(),
+  specialistRole: text("specialistRole", { enum: ["researcher", "implementer", "reviewer"] }).notNull(),
+  dependenciesJson: text("dependenciesJson").notNull(),
+  openCodeSessionId: text("openCodeSessionId").notNull().unique(),
+  status: text("status", { enum: ["PLANNED", "RUNNING", "COMPLETED", "FAILED", "BLOCKED", "CANCELLED", "INTERRUPTED"] }).notNull(),
+  attemptNumber: integer("attemptNumber").notNull().default(0),
+  resultDigest: text("resultDigest"),
+  failureReason: text("failureReason"),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  uniqueIndex("ryze_planner_subtask_contract_id_uq").on(table.contractId, table.subtaskId),
+  index("ryze_planner_subtask_owner_task_idx").on(table.ownerId, table.taskId, table.status),
+  check("ryze_planner_subtask_status_ck", sql`${table.status} IN ('PLANNED','RUNNING','COMPLETED','FAILED','BLOCKED','CANCELLED','INTERRUPTED')`),
+  check("ryze_planner_subtask_role_ck", sql`${table.specialistRole} IN ('researcher','implementer','reviewer')`),
+]);
+
 export const ryzeOwnerContinuations = sqliteTable("ryze_owner_continuations", {
   id: text("id").primaryKey(),
   userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),

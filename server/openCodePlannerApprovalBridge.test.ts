@@ -63,7 +63,7 @@ async function createDispatchedContract() {
     objective: "Simulate one bounded controlled action",
     userIntent: "The owner asks for a safe dry-run demonstration",
     deliverables: [{ type: "evidence", description: "A structured simulation result" }],
-    subtasks: [{ id: "simulate", description: "Request the dry-run simulation", completionCriteria: ["The action remains a simulation"] }],
+    subtasks: [{ id: "simulate", specialist: "implementer", dependsOn: [], description: "Request the dry-run simulation", completionCriteria: ["The action remains a simulation"] }],
     inputs: ["The owner's request"],
     constraints: ["Never execute a process", "Do not expand permissions"],
     acceptanceCriteria: ["The result states that no process was started"],
@@ -113,6 +113,10 @@ describe("planner-bound OpenCode bridge approval acceptance", () => {
     expect(initial.status).toBe(409);
     expect(initial.body).toMatchObject({ status: "confirmation_required", approvalRequest: { status: "pending", toolName: "ryze_simulate_controlled_script" } });
     const approvalId = initial.body.approvalRequest.id as string;
+    const pendingAudit = db.getSqlite().prepare("SELECT message FROM ryze_task_logs WHERE taskId = ? ORDER BY sequence").all(first.task.id) as Array<{ message: string }>;
+    expect(pendingAudit.map(row => row.message).join("\n")).toContain('"event":"attempt"');
+    expect(pendingAudit.map(row => row.message).join("\n")).toContain('"decision":"confirmation_required"');
+    expect(pendingAudit.map(row => row.message).join("\n")).not.toContain("Write-Output safe-simulation");
     const [created] = await db.getSqlite().prepare("SELECT plannerContractId, plannerTaskId, plannerContractDigest, status FROM ryze_approval_requests WHERE id = ?").all(approvalId) as Array<Record<string, unknown>>;
     expect(created).toMatchObject({ plannerContractId: first.stored.contractId, plannerTaskId: first.task.id, plannerContractDigest: first.stored.contractDigest, status: "pending" });
 
@@ -123,6 +127,9 @@ describe("planner-bound OpenCode bridge approval acceptance", () => {
     expect(approvedExecution.body).toMatchObject({ status: "completed", value: { simulated: true, exitCode: 0, stderr: "" } });
     expect((approvedExecution.body.value as { stdout: string }).stdout).toContain("No process was started.");
     expect(db.getSqlite().prepare("SELECT status FROM ryze_approval_requests WHERE id = ?").get(approvalId)).toEqual({ status: "consumed" });
+    const completedAudit = db.getSqlite().prepare("SELECT message FROM ryze_task_logs WHERE taskId = ? ORDER BY sequence").all(first.task.id) as Array<{ message: string }>;
+    expect(completedAudit.map(row => row.message).join("\n")).toContain('"event":"outcome"');
+    expect(completedAudit.map(row => row.message).join("\n")).toContain('"status":"completed"');
 
     const replay = await executeThroughBridge(first.openCodeSessionId);
     expect(replay.status).toBe(409);

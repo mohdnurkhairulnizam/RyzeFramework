@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb } from "./db";
 import { ryzeCatalogAdapterProposals } from "../drizzle/schema";
@@ -107,7 +107,7 @@ export async function saveCatalogAdapterProposal(userId: number, candidate: Cata
 
 export async function listCatalogAdapterProposals(userId: number, providerKey?: string) {
   const db = await getDb();
-  const filters = [eq(ryzeCatalogAdapterProposals.userId, userId), eq(ryzeCatalogAdapterProposals.ownerScope, `owner:${userId}`)];
+  const filters = [eq(ryzeCatalogAdapterProposals.userId, userId), eq(ryzeCatalogAdapterProposals.ownerScope, `owner:${userId}`), ne(ryzeCatalogAdapterProposals.providerKey, "ryze-browser-bridge")];
   if (providerKey) filters.push(eq(ryzeCatalogAdapterProposals.providerKey, providerKey));
   const rows = await db.select().from(ryzeCatalogAdapterProposals)
     .where(and(...filters))

@@ -24,6 +24,7 @@ const openCodeMocks = vi.hoisted(() => ({
 }));
 const plannerMocks = vi.hoisted(() => ({
   buildNerdAgentContractPrompt: vi.fn(() => "[validated contract prompt]"),
+  buildNerdAgentSubtaskPrompt: vi.fn(() => "[validated specialist prompt]"),
   planRyzeTask: vi.fn(),
   shouldUseRyzePlanner: vi.fn(() => false),
   verifyRyzeResult: vi.fn(async () => ({ verified: false, status: "incomplete", criteria: [], limitations: [], evidenceDigest: "evidence-digest" })),
@@ -50,6 +51,8 @@ function seedPlannerPersistence() {
   `);
   const migration = readFileSync(path.resolve(process.cwd(), "drizzle/sqlite/0030_ryze_planner_contracts.sql"), "utf8");
   sqlite.exec(migration.replaceAll("--> statement-breakpoint", ""));
+  const subtaskMigration = readFileSync(path.resolve(process.cwd(), "drizzle/sqlite/0034_planner_subtask_runs.sql"), "utf8");
+  sqlite.exec(subtaskMigration.replaceAll("--> statement-breakpoint", ""));
   dbMocks.getSqliteDatabase.mockResolvedValue(sqlite);
 }
 
@@ -139,7 +142,7 @@ describe("approved skill guidance at OpenCode runtime", () => {
       objective: "Produce and verify a report",
       userIntent: "The owner requests a verified report",
       deliverables: [{ type: "markdown", description: "A concise report" }],
-      subtasks: [{ id: "review", description: "Review supplied evidence", completionCriteria: ["Evidence reviewed"] }],
+      subtasks: [{ id: "review", specialist: "researcher", dependsOn: [], description: "Review supplied evidence", completionCriteria: ["Evidence reviewed"] }],
       inputs: ["The owner's request"],
       constraints: ["Do not expand permissions"],
       acceptanceCriteria: ["The report is checked"],
@@ -168,12 +171,12 @@ describe("approved skill guidance at OpenCode runtime", () => {
 
     expect(result.success).toBe(false);
     expect(plannerMocks.buildNerdAgentContractPrompt).toHaveBeenCalledWith(plan, expect.objectContaining({ agentId: "nerdagent", ownerId: 73, taskId: "task-contract", sessionId: "session-73", contractDigest: plan.digest }), "Build a report and verify each finding", expect.any(String), undefined);
-    expect(openCodeMocks.createOpenCodeConversation).toHaveBeenCalledWith("Ryze planner contract");
-    expect(openCodeMocks.sendOpenCodePrompt).toHaveBeenCalledWith("opencode-session-planner", "[validated contract prompt]", { signal: expect.any(AbortSignal) });
-    expect(plannerMocks.verifyRyzeResult).toHaveBeenCalledWith(expect.objectContaining({ plan, answer: "Summary complete.", toolEvidence: [] }));
+    expect(openCodeMocks.createOpenCodeConversation).toHaveBeenCalledWith("Ryze researcher: review");
+    expect(openCodeMocks.sendOpenCodePrompt).toHaveBeenCalledWith("opencode-session-planner", "[validated specialist prompt]", { signal: expect.any(AbortSignal) });
+    expect(plannerMocks.verifyRyzeResult).toHaveBeenCalledWith(expect.objectContaining({ plan, answer: "## review (researcher)\nSummary complete.", toolEvidence: [] }));
     const stored = sqlite.prepare("SELECT contractId, ownerId, taskId, sessionId, contractDigest, contractJson, status FROM ryze_planner_contracts").get() as Record<string, unknown>;
     expect(stored).toMatchObject({ ownerId: 73, taskId: "task-contract", sessionId: "session-73", contractDigest: plan.digest, status: "INCOMPLETE" });
-    expect(dbMocks.savePlannerOpenCodeSessionId).toHaveBeenCalledWith(73, stored.contractId, "opencode-session-planner");
+    expect(sqlite.prepare("SELECT status FROM ryze_planner_subtask_runs WHERE ownerId = 73 AND subtaskId = 'review'").get()).toMatchObject({ status: "COMPLETED" });
     expect(JSON.parse(String(stored.contractJson))).toEqual(contract);
     const [, dispatchedIdentity] = plannerMocks.buildNerdAgentContractPrompt.mock.calls[0] as [unknown, Record<string, unknown>];
     expect(dispatchedIdentity).toEqual({ agentId: "nerdagent", delegationId: stored.contractId, ownerId: 73, taskId: "task-contract", sessionId: "session-73", contractDigest: plan.digest });
@@ -183,13 +186,98 @@ describe("approved skill guidance at OpenCode runtime", () => {
     expect(dbMocks.updateTask).toHaveBeenLastCalledWith(73, "task-contract", expect.objectContaining({ status: "IN_PROGRESS", lifecycleState: "RESPONSE_COMPLETED", nextAction: expect.stringContaining("no automatic continuation was dispatched") }));
   });
 
+  it("runs independent specialists in parallel and waits for declared dependencies", async () => {
+    plannerMocks.shouldUseRyzePlanner.mockReturnValue(true);
+    const contract = {
+      objective: "Produce and verify a report", userIntent: "The owner requests a verified report",
+      deliverables: [{ type: "markdown", description: "A concise report" }],
+      subtasks: [
+        { id: "research", specialist: "researcher" as const, dependsOn: [] as string[], description: "Research evidence", completionCriteria: ["Evidence reviewed"] },
+        { id: "review", specialist: "reviewer" as const, dependsOn: [] as string[], description: "Review evidence", completionCriteria: ["Evidence checked"] },
+        { id: "implement", specialist: "implementer" as const, dependsOn: ["research"], description: "Draft report using research", completionCriteria: ["Draft prepared"] },
+      ],
+      inputs: ["The owner's request"], constraints: ["Do not expand permissions"], acceptanceCriteria: ["The report is checked"], escalation: "Block if evidence is missing",
+      contractVersion: "ryze-task-contract-v1" as const, ownerId: 73, taskId: "task-contract", sessionId: "session-73",
+      providerProfileId: "ollama" as const, executorProviderProfileId: "freellmapi" as const,
+      permissions: ["ryze-live-tool-registry"] as ["ryze-live-tool-registry"],
+      workspace: { boundary: "opencode-owner-session" as const, paths: "defined-by-each-approved-ryze-tool" as const },
+      limits: { maxSubtasks: 4 as const, maxDeliverables: 3 as const, maxPromptChars: 32000 as const, maxProviderOutputChars: 16000 as const },
+      escalationPolicy: "block-with-reason" as const,
+    };
+    const { createHash } = await import("node:crypto");
+    const plan = { contract, digest: createHash("sha256").update(JSON.stringify(contract)).digest("hex"), providerProfileId: "ollama" as const };
+    plannerMocks.planRyzeTask.mockResolvedValue(plan);
+    plannerMocks.buildNerdAgentSubtaskPrompt.mockImplementation((_plan, _identity, id) => `specialist:${String(id)}`);
+    openCodeMocks.createOpenCodeConversation
+      .mockResolvedValueOnce("opencode-research-01")
+      .mockResolvedValueOnce("opencode-review-001")
+      .mockResolvedValueOnce("opencode-implement-1");
+    const started: string[] = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    openCodeMocks.sendOpenCodePrompt.mockImplementation(async (sessionId: string) => {
+      started.push(sessionId);
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise(resolve => setTimeout(resolve, 15));
+      inFlight -= 1;
+      return `result:${sessionId}`;
+    });
+
+    await runOpenCodeChat(73, "session-73", { id: "task-contract", prompt: "Build a report and verify each finding" });
+
+    expect(maxInFlight).toBe(2);
+    expect(started.slice(0, 2)).toEqual(["opencode-research-01", "opencode-review-001"]);
+    expect(started[2]).toBe("opencode-implement-1");
+    expect(plannerMocks.buildNerdAgentSubtaskPrompt).toHaveBeenCalledWith(plan, expect.any(Object), "implement", expect.any(String), expect.any(String), expect.objectContaining({ dependencyResults: [{ id: "research", text: "result:opencode-research-01" }] }));
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM ryze_planner_subtask_runs WHERE status = 'COMPLETED'").get()).toEqual({ count: 3 });
+  });
+
+  it("retries only the failed specialist with a scoped correction and still requires Ryze verification", async () => {
+    plannerMocks.shouldUseRyzePlanner.mockReturnValue(true);
+    const contract = {
+      objective: "Produce and verify a report", userIntent: "The owner requests a verified report",
+      deliverables: [{ type: "markdown", description: "A concise report" }],
+      subtasks: [
+        { id: "research", specialist: "researcher" as const, dependsOn: [] as string[], description: "Research evidence", completionCriteria: ["Evidence reviewed"] },
+        { id: "draft", specialist: "implementer" as const, dependsOn: [] as string[], description: "Draft the report", completionCriteria: ["Draft prepared"] },
+      ],
+      inputs: ["The owner's request"], constraints: ["Do not expand permissions"], acceptanceCriteria: ["The report is checked"], escalation: "Block if evidence is missing",
+      contractVersion: "ryze-task-contract-v1" as const, ownerId: 73, taskId: "task-contract", sessionId: "session-73",
+      providerProfileId: "ollama" as const, executorProviderProfileId: "freellmapi" as const,
+      permissions: ["ryze-live-tool-registry"] as ["ryze-live-tool-registry"],
+      workspace: { boundary: "opencode-owner-session" as const, paths: "defined-by-each-approved-ryze-tool" as const },
+      limits: { maxSubtasks: 4 as const, maxDeliverables: 3 as const, maxPromptChars: 32000 as const, maxProviderOutputChars: 16000 as const }, escalationPolicy: "block-with-reason" as const,
+    };
+    const { createHash } = await import("node:crypto");
+    const plan = { contract, digest: createHash("sha256").update(JSON.stringify(contract)).digest("hex"), providerProfileId: "ollama" as const };
+    plannerMocks.planRyzeTask.mockResolvedValue(plan);
+    openCodeMocks.createOpenCodeConversation.mockResolvedValueOnce("opencode-research-fail").mockResolvedValueOnce("opencode-draft-pass");
+    openCodeMocks.sendOpenCodePrompt.mockImplementation(async (sessionId: string) => {
+      if (sessionId === "opencode-research-fail" && openCodeMocks.sendOpenCodePrompt.mock.calls.filter(call => call[0] === sessionId).length === 1) throw new Error("simulated transient specialist failure");
+      return `result:${sessionId}`;
+    });
+
+    const result = await runOpenCodeChat(73, "session-73", { id: "task-contract", prompt: "Build a report and verify each finding" });
+
+    expect(result.success).toBe(false);
+    expect(openCodeMocks.sendOpenCodePrompt.mock.calls.map(call => call[0])).toEqual(["opencode-research-fail", "opencode-draft-pass", "opencode-research-fail"]);
+    const researchPrompts = plannerMocks.buildNerdAgentSubtaskPrompt.mock.calls.filter(call => call[2] === "research");
+    expect(researchPrompts).toHaveLength(2);
+    expect(researchPrompts[1]?.[5]).toMatchObject({ priorCorrection: expect.stringContaining("Retry only this named subtask once") });
+    expect(plannerMocks.buildNerdAgentSubtaskPrompt.mock.calls.filter(call => call[2] === "draft")).toHaveLength(1);
+    expect(plannerMocks.verifyRyzeResult).toHaveBeenCalledTimes(1);
+    expect(dbMocks.updateTask).toHaveBeenLastCalledWith(73, "task-contract", expect.objectContaining({ status: "IN_PROGRESS", lifecycleState: "RESPONSE_COMPLETED" }));
+    expect(sqlite.prepare("SELECT status FROM ryze_planner_contracts WHERE taskId = 'task-contract'").get()).toMatchObject({ status: "INCOMPLETE" });
+  });
+
   it("owner-cancels an active planner run without verification or automatic replay", async () => {
     plannerMocks.shouldUseRyzePlanner.mockReturnValue(true);
     const contract = {
       objective: "Produce and verify a report",
       userIntent: "The owner requests a verified report",
       deliverables: [{ type: "markdown", description: "A concise report" }],
-      subtasks: [{ id: "review", description: "Review supplied evidence", completionCriteria: ["Evidence reviewed"] }],
+      subtasks: [{ id: "review", specialist: "researcher", dependsOn: [], description: "Review supplied evidence", completionCriteria: ["Evidence reviewed"] }],
       inputs: ["The owner's request"],
       constraints: ["Do not expand permissions"],
       acceptanceCriteria: ["The report is checked"],

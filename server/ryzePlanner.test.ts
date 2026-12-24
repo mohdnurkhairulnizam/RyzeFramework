@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { ModelProviderError, type ModelProvider, type ModelProviderId } from "./modelProvider";
-import { buildNerdAgentContractPrompt, planRyzeTask, RyzePlannerError, shouldUseRyzePlanner, verifyRyzeResult } from "./ryzePlanner";
+import { buildNerdAgentContractPrompt, planRyzeTask, RyzePlannerError, shouldUseRyzePlanner, validatePlannerSubtaskDag, verifyRyzeResult } from "./ryzePlanner";
 import type { OpenCodeToolEvidence } from "./openCode";
 
 const output = {
   objective: "Produce and verify a short report",
   userIntent: "The owner wants a report",
   deliverables: [{ type: "markdown", description: "A concise report" }],
-  subtasks: [{ id: "research", description: "Review the supplied material", completionCriteria: ["Evidence reviewed"] }],
+  subtasks: [{ id: "research", specialist: "researcher" as const, dependsOn: [] as string[], description: "Review the supplied material", completionCriteria: ["Evidence reviewed"] }],
   inputs: ["The owner's request"],
   constraints: ["Do not expand permissions"],
   acceptanceCriteria: ["The report answers the objective"],
@@ -16,7 +16,7 @@ const output = {
 
 function provider(responses: string[], id: ModelProviderId = "freellmapi"): ModelProvider {
   return {
-    profile: { id, displayName: id, apiCompatibility: id === "ollama" ? "ollama-native-chat" : "openai-chat-completions", model: "test-model", privacy: id === "ollama" ? "local_loopback" : "hosted_external", configured: true, authorization: id === "ollama" ? "none_required" : "configured_credential", capabilities: { chat: true, structuredJson: true, toolCalling: false } },
+    profile: { id, displayName: id, apiCompatibility: id === "ollama" ? "ollama-native-chat" : "openai-chat-completions", model: id === "ollama" ? "test-model" : "auto", privacy: id === "ollama" ? "local_loopback" : "hosted_external", configured: true, authorization: id === "ollama" ? "none_required" : "configured_credential", capabilities: { chat: true, structuredJson: true, toolCalling: false } },
     completeStructured: vi.fn(async () => {
       const value = responses.shift();
       if (value === undefined) throw new Error("unexpected provider call");
@@ -33,10 +33,43 @@ const evidence: OpenCodeToolEvidence[] = [
 ];
 
 describe("Ryze planner contract", () => {
+  it("accepts independent specialist tasks and valid dependency chains but rejects cycles and unknown dependencies", () => {
+    const independent = [
+      { id: "research", specialist: "researcher" as const, dependsOn: [], description: "Research source material", completionCriteria: ["Sources reviewed"] },
+      { id: "review", specialist: "reviewer" as const, dependsOn: [], description: "Review acceptance criteria", completionCriteria: ["Criteria checked"] },
+    ];
+    expect(validatePlannerSubtaskDag(independent)).toBe(true);
+    expect(validatePlannerSubtaskDag([
+      ...independent,
+      { id: "implement", specialist: "implementer" as const, dependsOn: ["research", "review"], description: "Implement from findings", completionCriteria: ["Change tested"] },
+    ])).toBe(true);
+    expect(validatePlannerSubtaskDag([{ ...independent[0]!, dependsOn: ["missing"] }])).toBe(false);
+    expect(validatePlannerSubtaskDag([
+      { ...independent[0]!, dependsOn: ["review"] },
+      { ...independent[1]!, dependsOn: ["research"] },
+    ])).toBe(false);
+  });
+
+  it("asks for one bounded correction when the planner proposes a cyclic DAG", async () => {
+    const cyclic = { ...output, subtasks: [
+      { id: "a", specialist: "researcher", dependsOn: ["b"], description: "Research sources", completionCriteria: ["Sources reviewed"] },
+      { id: "b", specialist: "reviewer", dependsOn: ["a"], description: "Review sources", completionCriteria: ["Review complete"] },
+    ] };
+    const corrected = { ...output, subtasks: [
+      { id: "a", specialist: "researcher", dependsOn: [], description: "Research sources", completionCriteria: ["Sources reviewed"] },
+      { id: "b", specialist: "reviewer", dependsOn: ["a"], description: "Review sources", completionCriteria: ["Review complete"] },
+    ] };
+    const model = provider([JSON.stringify(cyclic), JSON.stringify(corrected)]);
+    const plan = await planRyzeTask(context, { provider: model });
+    expect(plan.contract.subtasks.map(item => item.dependsOn)).toEqual([[], ["a"]]);
+    expect(JSON.parse(model.completeStructured.mock.calls[1]?.[0].user ?? "{}").correction.validationIssueCodes).toEqual(["invalid_dependency_dag"]);
+  });
+
   it("routes complex requests and leaves short simple requests on the existing direct path", () => {
     expect(shouldUseRyzePlanner("What time is it?")).toBe(false);
     expect(shouldUseRyzePlanner("Build a report and verify it")).toBe(true);
-    expect(shouldUseRyzePlanner("x".repeat(320))).toBe(true);
+    expect(shouldUseRyzePlanner("x".repeat(320))).toBe(false);
+    expect(shouldUseRyzePlanner("Implement a parser and test it" + "x".repeat(320))).toBe(true);
   });
 
   it("creates a strict contract with server-owned identity, provider, permissions, workspace, and limits", async () => {
@@ -67,15 +100,26 @@ describe("Ryze planner contract", () => {
   });
 
   it("repairs one malformed plan on the same provider using only bounded validation codes", async () => {
-    const model = provider(["not-json", JSON.stringify(output)], "ollama");
+    const model = provider(["not-json", JSON.stringify(output)]);
     const plan = await planRyzeTask(context, { provider: model });
 
     expect(model.completeStructured).toHaveBeenCalledTimes(2);
-    expect(plan.contract).toMatchObject({ ownerId: context.ownerId, taskId: context.taskId, sessionId: context.sessionId, providerProfileId: "ollama", executorProviderProfileId: "freellmapi", permissions: ["ryze-live-tool-registry"], workspace: { boundary: "opencode-owner-session" }, limits: { maxSubtasks: 4 }, escalationPolicy: "block-with-reason" });
+    expect(plan.contract).toMatchObject({ ownerId: context.ownerId, taskId: context.taskId, sessionId: context.sessionId, providerProfileId: "freellmapi", executorProviderProfileId: "freellmapi", permissions: ["ryze-live-tool-registry"], workspace: { boundary: "opencode-owner-session" }, limits: { maxSubtasks: 4 }, escalationPolicy: "block-with-reason" });
     const correction = model.completeStructured.mock.calls[1]?.[0];
     expect(correction?.system).toContain("previous plan failed deterministic validation");
     expect(JSON.parse(correction?.user ?? "{}")).toMatchObject({ request: context.userRequest, correction: { priorResponseRejected: true, validationIssueCodes: ["invalid_json"] } });
     expect(correction?.user).not.toContain("not-json");
+  });
+
+  it("refuses unsupported provider or model mismatches before asking for a plan", async () => {
+    const ollama = provider([JSON.stringify(output)], "ollama");
+    await expect(planRyzeTask(context, { provider: ollama })).rejects.toMatchObject({ category: "provider_failure" });
+    expect(ollama.completeStructured).not.toHaveBeenCalled();
+
+    const differentModel = provider([JSON.stringify(output)]);
+    differentModel.profile.model = "model-other-than-opencode-auto";
+    await expect(planRyzeTask(context, { provider: differentModel })).rejects.toMatchObject({ category: "provider_failure" });
+    expect(differentModel.completeStructured).not.toHaveBeenCalled();
   });
 
   it("stops after one correction when the second planner response is still invalid", async () => {

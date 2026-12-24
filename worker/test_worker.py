@@ -2,6 +2,7 @@ import ast
 import hashlib
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,6 +32,14 @@ def load_method(class_name, method_name, extra=None):
 
 
 class WorkerSafetyTests(unittest.TestCase):
+    def test_group_addressing_accepts_the_actual_bot_username_when_mention_flag_is_missing(self):
+        detect = load_function("group_message_mentions_account", {"re": re})
+        self.assertTrue(detect("@RyzeVictus please help", False, "RyzeVictus"))
+        self.assertTrue(detect("@RYZEVICTUS please help", False, "@RyzeVictus"))
+        self.assertTrue(detect("anything", True, "RyzeVictus"))
+        self.assertFalse(detect("@notryze please help", False, "Ryze"))
+        self.assertFalse(detect("please help", False, ""))
+
     def test_command_allowlist_is_literal_and_excludes_arbitrary_execution(self):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn('ALLOWED_COMMANDS = {"pause", "resume", "reload_config", "request_status", "send_message", "send_file"}', source)

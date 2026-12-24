@@ -154,7 +154,7 @@ export function inspectOpenCodeProfile(rootDir = process.cwd()): Pick<RuntimeIde
     .filter(entry => entry && entry.effect === "allow" && typeof entry.action === "string" && /^ryze_[a-z0-9_]{1,72}$/.test(entry.action))
     .map(entry => entry.action as string)
     .sort();
-  const browserUseServer = config.mcp?.servers?.["browser-use"];
+  const browserUseServer = config.mcp?.servers?.browser_use;
   const browserUseConfigured = browserUseServer?.type === "local"
     && browserUseServer.disabled !== true
     && Array.isArray(browserUseServer.command)

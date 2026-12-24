@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { inspectExecutableSkillSource, permissionSubset } from "./governedExecutableSkillInspection";
+import { inspectExecutableSkillSource, permissionSubset, skillFindingsDigest } from "./governedExecutableSkillInspection";
 import { ensureExecutableSkillsSchema, ExecutableSkillStore } from "./governedExecutableSkillStore";
-import { stageExecutableSkill, getExecutableSkillStatus } from "./governedExecutableSkills";
+import { stageExecutableSkill, getExecutableSkillStatus, acquireGitHubExecutableSkill, disableExecutableSkill, testAcquiredGitHubExecutableSkill } from "./governedExecutableSkills";
 import { parseExecutableSkillTelegramCommand, isExecutableSkillTelegramCommand, handleExecutableSkillTelegramCommand } from "./governedExecutableSkillsTelegram";
 import { benignManifest, cleanupSkill, fixtureSkill, seedRevision } from "./governedExecutableSkillTestFixtures";
 import { getVerifiedSandboxProvider } from "./sandboxBoundary";
@@ -130,6 +130,23 @@ describe("durable executable skill schema and no silent scope escalation", () =>
     } finally { sqlite.close(); }
   });
 });
+describe("executable capability disable and retention", () => {
+  it("clears only the active pointer, retains the approved revision, and records the disable event", async () => {
+    const sqlite = new Database(":memory:"); const root = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-skill-disable-test-")); dirs.push(root);
+    try {
+      const store = new ExecutableSkillStore(sqlite);
+      const revision = seedRevision({ ownerId: 1, skillId: "bounded-math", root, id: "skill_stage_disable00000000000", permissions: ["L2_EXECUTE_SANDBOXED"] });
+      revision.status = "ACTIVE"; revision.approvalId = "approval-disable-test";
+      store.saveRevision(revision);
+      const skill = store.getSkill(1, revision.skillId)!; skill.activeRevisionId = revision.revisionId; store.updateSkill(skill);
+
+      await expect(disableExecutableSkill(1, revision.skillId, { sqlite, dataRoot: root })).resolves.toMatchObject({ status: "DISABLED", disabledRevisionId: revision.revisionId });
+      expect(store.getSkill(1, revision.skillId)?.activeRevisionId).toBeNull();
+      expect(store.getRevision(1, revision.revisionId)?.status).toBe("APPROVED");
+      expect(store.listEvents(1, revision.skillId).map(event => event.action)).toContain("DISABLED");
+    } finally { sqlite.close(); }
+  });
+});
   it("retains revisions and events in a real SQLite file across reopen", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-skill-persistent-test-")); dirs.push(root); const dbPath = path.join(root, "skills.sqlite");
     let sqlite: Database.Database | undefined;
@@ -142,7 +159,48 @@ describe("durable executable skill schema and no silent scope escalation", () =>
       expect(reopened.listEvents(1, revision.skillId).map(event => event.action)).toContain("STAGED");
       expect(reopened.getSkill(2, revision.skillId)).toBeNull(); expect(reopened.getRevision(2, revision.revisionId)).toBeNull();
     } finally { sqlite?.close(); }
+});
+describe("exact GitHub executable acquisition identity validation", () => {
+  it("rejects non-GitHub sources, ambiguous refs and non-full commit IDs before network access", async () => {
+    await expect(acquireGitHubExecutableSkill({ ownerId: 1, repository: "https://example.com/org/repo", ref: "refs/heads/main", commit: "a".repeat(40) })).rejects.toThrow(/canonical github.com/);
+    await expect(acquireGitHubExecutableSkill({ ownerId: 1, repository: "https://github.com/org/repo", ref: "main", commit: "a".repeat(40) })).rejects.toThrow(/fully qualified exact branch\/tag ref/);
+    await expect(acquireGitHubExecutableSkill({ ownerId: 1, repository: "https://github.com/org/repo", ref: "refs/tags/v1.2.3", commit: "deadbeef" })).rejects.toThrow(/full 40-character commit SHA/);
   });
+  it("records a rejected exact-content test approval and never runs the acquired revision", async () => {
+    const sqlite = new Database(":memory:"); const root = fs.mkdtempSync(path.join(os.tmpdir(), "ryze-github-denied-test-")); dirs.push(root);
+    try {
+      const store = new ExecutableSkillStore(sqlite);
+      const revision = seedRevision({ ownerId: 1, skillId: "github-math", root, id: "skill_github_denied00000000000", permissions: ["L2_EXECUTE_SANDBOXED"] });
+      revision.status = "EVALUATED";
+      revision.provenance = { kind: "github-exact-commit", github: { repository: "https://github.com/example/math.git", ref: "refs/tags/v1.0.0", commit: "a".repeat(40), tree: "b".repeat(40) } };
+      revision.findingsDigest = skillFindingsDigest(revision.contentDigest, revision.manifestDigest, revision.findings, revision.provenance);
+      store.saveRevision(revision);
+      const verifyApproval = vi.fn(async () => false);
+
+      await expect(testAcquiredGitHubExecutableSkill(1, revision.revisionId, "approval-github-denied", verifyApproval, { sqlite, dataRoot: root })).rejects.toThrow(/rejected; no test ran/);
+      expect(verifyApproval).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 1, skillId: "github-math", revisionId: revision.revisionId, contentDigest: revision.contentDigest, permissionsDigest: revision.permissionsDigest, findingsDigest: revision.findingsDigest, approvalId: "approval-github-denied" }));
+      expect(store.getRevision(1, revision.revisionId)?.status).toBe("EVALUATED");
+      const rejectionEvent = store.listEvents(1, revision.skillId).find(event => event.action === "TEST_APPROVAL_REJECTED");
+      expect(rejectionEvent).toMatchObject({
+        ownerId: 1,
+        skillId: "github-math",
+        revisionId: revision.revisionId,
+        action: "TEST_APPROVAL_REJECTED",
+        detail: {
+          approvalId: "approval-github-denied",
+          github: revision.provenance.github,
+          contentDigest: revision.contentDigest,
+          manifestDigest: revision.manifestDigest,
+          permissionsDigest: revision.permissionsDigest,
+          findingsDigest: revision.findingsDigest,
+          noExecution: true,
+        },
+      });
+      if (process.env.RYZE_TEST_VERBOSE_AUDIT === "1") console.info("[verbose-audit] rejected GitHub revision approval:", JSON.stringify(rejectionEvent));
+      expect(store.listEvents(1, revision.skillId).map(event => event.action)).not.toContain("TESTED");
+    } finally { sqlite.close(); }
+  });
+});
 describe("owner-private executable skill Telegram syntax", () => {
   it("parses exactly the requested commands without executing anything", () => {
     expect(parseExecutableSkillTelegramCommand("/skills executable status")).toEqual({ action: "status" });

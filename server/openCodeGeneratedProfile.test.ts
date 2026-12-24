@@ -87,7 +87,7 @@ describe("generated OpenCode profile parity", () => {
         permissions: Array<{ action: string; resource: string; effect: string }>;
         agents: Record<string, { system: string; permissions: Array<{ action: string; resource: string; effect: string }> }>;
       };
-      expect(config.mcp.servers["browser-use"]).toEqual({
+      expect(config.mcp.servers.browser_use).toEqual({
         type: "local",
         command: [command, "--cli-mcp"],
         environment: { ANONYMIZED_TELEMETRY: "false" },

@@ -16,6 +16,7 @@ type CapabilityReport = {
     state: string;
     checkedAt: string;
     integration: { localMode: boolean; openCode: string; freeLlmApi: string; chatReady: boolean };
+    browserUseMcp: string;
     watchdog: { state: string; pid: number | null; rollbackRequired: boolean; serviceStatuses: Partial<Record<string, string>>; restartCounts: Partial<Record<string, number>> };
     memory: { mode: string; enabled: boolean; searchable: boolean; failClosed: boolean; reconciliationStatus: string; canonicalSqliteAvailable: boolean };
   };
@@ -31,12 +32,21 @@ type SelfCapabilityPanelProps = {
 
 function stateClass(state: string) {
   if (["healthy", "present", "connected", "running"].includes(state)) return "border-emerald-300/25 bg-emerald-300/10 text-emerald-200";
-  if (["degraded", "stale", "unauthorized", "unavailable", "missing"].includes(state)) return "border-amber-300/25 bg-amber-300/10 text-amber-100";
+  if (["degraded", "stale", "unauthorized", "unavailable", "missing", "configured_unverified", "pending", "needs_auth", "failed"].includes(state)) return "border-amber-300/25 bg-amber-300/10 text-amber-100";
   return "border-slate-300/15 bg-slate-300/10 text-slate-300";
 }
 
 function titleCase(value: string) {
   return value.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase());
+}
+
+function toolStateLabel(state: string) {
+  if (state === "configured_unverified") return "Configured · live status unverified";
+  if (state === "connected") return "MCP connected · invocation unverified";
+  if (state === "pending") return "MCP starting";
+  if (state === "needs_auth") return "Authentication needed";
+  if (state === "unavailable") return "Unavailable in active session";
+  return "Registered";
 }
 
 export default function SelfCapabilityPanel({ report, loading, error, onRefresh, refreshing }: SelfCapabilityPanelProps) {
@@ -65,7 +75,7 @@ export default function SelfCapabilityPanel({ report, loading, error, onRefresh,
           </div>
         </div>
         <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          <Metric label="Registered tools" value={report.tools.length} />
+          <Metric label="Ryze and configured tools" value={report.tools.length} />
           <Metric label="Service surfaces" value={`${report.serviceSurfaces.filter(surface => surface.state === "present").length}/${report.serviceSurfaces.length}`} />
           <Metric label="Read-only scan" value={report.readOnly ? "Yes" : "No"} />
         </div>
@@ -73,15 +83,16 @@ export default function SelfCapabilityPanel({ report, loading, error, onRefresh,
       </section>
 
       <section className="grid gap-5 xl:grid-cols-2">
-        <Panel title="Registered capabilities" icon={<Wrench className="size-4 text-cyan-300" />}>
+        <Panel title="Tools and configuration status" icon={<Wrench className="size-4 text-cyan-300" />}>
           <div className="space-y-3">
-            {report.tools.map(tool => <div key={tool.name} className="rounded-xl border border-white/[0.07] bg-black/20 p-3"><div className="flex flex-wrap items-center gap-2"><p className="font-mono text-xs text-cyan-100">{tool.name}</p><Badge className={stateClass(tool.risk)}>{tool.risk}</Badge></div><p className="mt-1 text-xs leading-5 text-slate-400">{tool.description}</p></div>)}
-            {!report.tools.length ? <p className="text-sm text-slate-500">No registered tools were found.</p> : null}
+            {report.tools.map(tool => <div key={tool.name} className="rounded-xl border border-white/[0.07] bg-black/20 p-3"><div className="flex flex-wrap items-center gap-2"><p className="font-mono text-xs text-cyan-100">{tool.name}</p><Badge className={stateClass(tool.risk)}>{tool.risk}</Badge><Badge className={stateClass(tool.state)}>{toolStateLabel(tool.state)}</Badge></div><p className="mt-1 text-xs leading-5 text-slate-400">{tool.description}</p></div>)}
+            {!report.tools.length ? <p className="text-sm text-slate-500">No registered Ryze tools or configured external MCP tools were found.</p> : null}
           </div>
         </Panel>
         <Panel title="Current service status" icon={<ShieldCheck className="size-4 text-emerald-300" />}>
           <div className="space-y-2 text-xs">
             <StatusRow label="OpenCode" value={report.health.integration.openCode} />
+            <StatusRow label="Browser Use MCP" value={report.health.browserUseMcp} />
             <StatusRow label="FreeLLMAPI" value={report.health.integration.freeLlmApi} />
             <StatusRow label="Chat ready" value={report.health.integration.chatReady ? "yes" : "no"} />
             <StatusRow label="Watchdog" value={report.health.watchdog.state} />

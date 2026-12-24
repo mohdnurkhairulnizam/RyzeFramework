@@ -41,7 +41,7 @@ async function createDispatchedContract() {
     objective: "Produce and verify a short report",
     userIntent: "The owner requests a report based on supplied evidence",
     deliverables: [{ type: "markdown", description: "A concise report" }],
-    subtasks: [{ id: "review", description: "Review supplied evidence", completionCriteria: ["Evidence reviewed"] }],
+    subtasks: [{ id: "review", specialist: "researcher", dependsOn: [], description: "Review supplied evidence", completionCriteria: ["Evidence reviewed"] }],
     inputs: ["The owner's request"],
     constraints: ["Do not expand permissions"],
     acceptanceCriteria: ["The report answers the objective"],
@@ -117,6 +117,25 @@ describe("planner-bound approval identity and replay controls", () => {
     expect(await db.consumeApprovedApprovalRequest({ userId: ownerId, sessionId: first.openCodeSessionId, toolName: request.toolName, inputDigest })).toBeNull();
     const [persisted] = await (await db.getDb()).select().from((await import("../drizzle/schema")).ryzeApprovalRequests);
     expect(persisted.status).toBe("consumed");
+  });
+
+  it("binds a dispatched specialist child session to its exact owner/task/contract approval and expires it on completion", async () => {
+    const contract = await createDispatchedContract();
+    const childSessionId = `specialist-child-${serial.toString().padStart(4, "0")}`;
+    db.getSqlite().prepare(`INSERT INTO ryze_planner_subtask_runs (runId,contractId,ownerId,taskId,ryzeSessionId,subtaskId,specialistRole,dependenciesJson,openCodeSessionId,status,attemptNumber,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,'RUNNING',0,?,?)`).run(`subtask_run_${serial}`, contract.stored.contractId, ownerId, contract.task.id, contract.session.id, "research", "researcher", "[]", childSessionId, Date.now(), Date.now());
+
+    expect(await db.getRyzeSessionForOpenCodeSession(ownerId, childSessionId)).toMatchObject({ id: contract.session.id, telegramSubadminId: null, status: "active" });
+    expect(await db.getPlannerOpenCodeSessionBinding(ownerId, childSessionId)).toMatchObject({ ownerId, taskId: contract.task.id, contractId: contract.stored.contractId, contractDigest: contract.stored.contractDigest, status: "DISPATCHED" });
+    expect(await db.getRyzeSessionForOpenCodeSession(ownerId + 1, childSessionId)).toBeNull();
+    const request = await db.createApprovalRequest({ ...approvalRequest(childSessionId), input: requestInput });
+    expect(request).toMatchObject({ plannerContractId: contract.stored.contractId, plannerTaskId: contract.task.id, plannerContractDigest: contract.stored.contractDigest });
+    expect(await db.resolveApprovalRequest(ownerId, request.id, "approved", "child-session-test")).toBe(true);
+    expect(await db.consumeApprovedApprovalRequest({ userId: ownerId, sessionId: childSessionId, toolName: request.toolName, inputDigest })).toMatchObject({ id: request.id, plannerTaskId: contract.task.id, plannerContractId: contract.stored.contractId });
+
+    const second = await db.createApprovalRequest({ ...approvalRequest(childSessionId), input: requestInput });
+    contract.store.transition({ ownerId, contractId: contract.stored.contractId, contractDigest: contract.stored.contractDigest, expectedStatus: "DISPATCHED", status: "INCOMPLETE", stopReason: "Specialist contract completed before approval consumption." });
+    expect(await db.resolveApprovalRequest(ownerId, second.id, "approved", "child-session-test")).toBe(false);
+    expect(await db.getSqlite().prepare("SELECT status FROM ryze_approval_requests WHERE id = ?").get(second.id)).toMatchObject({ status: "expired" });
   });
 
   it("expires a pending approval instead of resolving after its planner contract becomes terminal", async () => {
