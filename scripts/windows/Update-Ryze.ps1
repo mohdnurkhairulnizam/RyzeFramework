@@ -37,6 +37,14 @@ function Assert-SidecarUpdateSpace([string]$SidecarPath) {
   }
 }
 Assert-CriticalDeploymentFiles $SourceDirectory 'The extracted update package'
+$sourceRevisionFile = Join-Path $SourceDirectory 'ryze-source-revision.txt'
+if (-not (Test-Path -LiteralPath $sourceRevisionFile -PathType Leaf)) {
+  throw 'The extracted update package is missing ryze-source-revision.txt. Download the audited RyzeFramework-source.zip and extract it again; no application files were changed.'
+}
+$sourceRevision = (Get-Content -LiteralPath $sourceRevisionFile -Raw).Trim()
+if ($sourceRevision -notmatch '^[0-9a-fA-F]{40}$') {
+  throw 'The extracted update package has an invalid ryze-source-revision.txt. Download the audited RyzeFramework-source.zip and extract it again; no application files were changed.'
+}
 if (-not $env:LOCALAPPDATA) { throw 'Windows LOCALAPPDATA is unavailable for this account.' }
 if (-not (Test-Path -LiteralPath $EnvFile)) { throw "No existing Ryze configuration was found at $InstallDirectory. Use Install-Ryze.cmd for a first-time installation." }
 if ([IO.Path]::GetFullPath($SourceDirectory) -eq [IO.Path]::GetFullPath($InstallDirectory)) { throw 'Extract the updated ZIP to a temporary folder; do not run the updater from inside the installed folder.' }
@@ -159,7 +167,6 @@ $robocopyExit = $LASTEXITCODE
 $robocopyOutput | ForEach-Object { Write-Host $_ }
 if ($robocopyExit -ge 8) { throw "Copying update files failed (robocopy exit $robocopyExit). Existing local data and configuration were not changed." }
 Assert-CriticalDeploymentFiles $InstallDirectory 'The installed Ryze files after update'
-$sourceRevisionFile = Join-Path $SourceDirectory 'ryze-source-revision.txt'
 $installedRevisionFile = Join-Path $InstallDirectory 'ryze-source-revision.txt'
 Copy-Item -LiteralPath $sourceRevisionFile -Destination $installedRevisionFile -Force
 $sourceRevision = (Get-Content -LiteralPath $sourceRevisionFile -Raw).Trim()

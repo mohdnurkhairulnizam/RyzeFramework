@@ -300,11 +300,20 @@ describe("bundled FreeLLMAPI runtime boundary", () => {
     expect(updater).toContain("--child-concurrency=1 --network-concurrency=1");
   });
 
-  it("force-copies and verifies the source revision marker after robocopy", () => {
+  it("validates the source revision marker before copying and verifies it after robocopy", () => {
     const updater = readFileSync(path.join(repositoryRoot, "scripts", "windows", "Update-Ryze.ps1"), "utf8").replace(/\r\n/g, "\n");
+    const sourceValidation = updater.indexOf("if (-not (Test-Path -LiteralPath $sourceRevisionFile -PathType Leaf))");
+    const robocopy = updater.indexOf("robocopy.exe $SourceDirectory");
+    const installedManifestValidation = updater.indexOf("Assert-CriticalDeploymentFiles $InstallDirectory");
+    const markerCopy = updater.indexOf("Copy-Item -LiteralPath $sourceRevisionFile -Destination $installedRevisionFile -Force");
+
+    expect(sourceValidation).toBeGreaterThan(updater.indexOf("Assert-CriticalDeploymentFiles $SourceDirectory"));
+    expect(sourceValidation).toBeLessThan(robocopy);
+    expect(updater).toContain("$sourceRevision -notmatch '^[0-9a-fA-F]{40}$'");
+    expect(updater).toContain("missing ryze-source-revision.txt. Download the audited RyzeFramework-source.zip");
     expect(updater).toContain("Copy-Item -LiteralPath $sourceRevisionFile -Destination $installedRevisionFile -Force");
     expect(updater).toContain("$sourceRevision -ne $installedRevision");
-    expect(updater.indexOf("Copy-Item -LiteralPath $sourceRevisionFile")).toBeGreaterThan(updater.indexOf("Assert-CriticalDeploymentFiles $InstallDirectory"));
+    expect(markerCopy).toBeGreaterThan(installedManifestValidation);
   });
 
   it("covers the Windows Start-Ryze.cmd to managed sidecar startup chain", () => {
