@@ -798,6 +798,51 @@ describe("Telegram file transfer boundary", () => {
     expect(await db.hasTelegramReplyBeenSent(ownerId, replyKey)).toBe(true);
   });
 
+  it("records text reply delivery separately without clobbering a failed task outcome", async () => {
+    const session = await db.ensureSession(ownerId);
+    const task = await db.createTask(ownerId, session.id, "Reply delivery status test", "safe_analysis");
+    const taskId = task.id;
+    const contentHash = crypto.createHash("sha256").update("reply text one").digest("hex");
+    const command = await db.queueWorkerCommand(ownerId, "primary", "send_message", { taskId, chatId: "12345", senderId: "12345", sourceMessageId: "9101", contentHash, replyKey: "reply-delivery-test-one", text: "Ryze reply" });
+    expect(command).toBeTruthy();
+    const originalSummary = "OpenCode failed after partial work; objective remains unverified.";
+    await db.updateTask(ownerId, taskId, { status: "FAILED", lifecycleState: "BLOCKED", summary: originalSummary, stopReason: "provider_failure", nextAction: "Inspect partial evidence before retrying." });
+
+    const ack = await fetch(`${baseUrl}/api/worker/v1/commands/${command!.id}/ack`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", status: "completed", chatId: "12345", contentHash, messageId: "9102", message: "Ryze reply delivered" }),
+    });
+    expect(ack.status).toBe(200);
+    const updatedTask = (await db.getDashboard(ownerId)).tasks.find(item => item.id === taskId)!;
+    expect(updatedTask).toMatchObject({ status: "FAILED", lifecycleState: "BLOCKED", summary: originalSummary, stopReason: "provider_failure" });
+    expect(JSON.parse(updatedTask.executionEvidence ?? "{}")).toMatchObject({
+      telegramDelivery: { kind: "telegram_reply_delivery", status: "delivered", chatId: "12345", telegramMessageId: "9102", contentHash },
+    });
+    expect((await db.getDashboard(ownerId)).logs.some(log => log.taskId === taskId && log.message.includes("delivery only"))).toBe(true);
+  });
+
+  it("records failed text reply delivery without turning verified execution into a task failure", async () => {
+    const session = await db.ensureSession(ownerId);
+    const task = await db.createTask(ownerId, session.id, "Failed delivery status test", "safe_analysis");
+    const taskId = task.id;
+    const contentHash = crypto.createHash("sha256").update("reply text two").digest("hex");
+    const command = await db.queueWorkerCommand(ownerId, "primary", "send_message", { taskId, chatId: "12345", senderId: "12345", sourceMessageId: "9103", contentHash, replyKey: "reply-delivery-test-two", text: "Ryze reply" });
+    expect(command).toBeTruthy();
+    const originalSummary = "The requested action was verified from structured task evidence.";
+    await db.updateTask(ownerId, taskId, { status: "COMPLETED", lifecycleState: "COMPLETED", summary: originalSummary, taskCompletedAt: new Date() });
+
+    const ack = await fetch(`${baseUrl}/api/worker/v1/commands/${command!.id}/ack`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", status: "failed", chatId: "12345", contentHash, message: "Temporary Telegram transport failure" }),
+    });
+    expect(ack.status).toBe(200);
+    const updatedTask = (await db.getDashboard(ownerId)).tasks.find(item => item.id === taskId)!;
+    expect(updatedTask).toMatchObject({ status: "COMPLETED", lifecycleState: "COMPLETED", summary: originalSummary });
+    expect(JSON.parse(updatedTask.executionEvidence ?? "{}")).toMatchObject({
+      telegramDelivery: { kind: "telegram_reply_delivery", status: "failed", chatId: "12345" },
+    });
+  });
+
   it("converts the latest generated Markdown artifact instead of analyzing the uploaded file", async () => {
     const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
       method: "POST",

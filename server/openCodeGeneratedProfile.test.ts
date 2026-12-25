@@ -99,6 +99,9 @@ describe("generated OpenCode profile parity", () => {
       expect(config.agents["ryze-agent"].permissions).toContainEqual({ action: "browser_use_*", resource: "*", effect: "allow" });
       expect(config.agents["ryze-agent"].system).toContain("complete native tool set");
       expect(config.agents["ryze-agent"].system).not.toContain("unrestricted shell, browser");
+      expect(config.agents["ryze-agent"].system).toContain("never assume it is the owner's visible Edge profile");
+      expect(config.agents["ryze-agent"].system).toContain("fresh screenshot or page-state observation from that same session");
+      expect(config.agents["ryze-agent"].system).toContain("without bypass or evasion");
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

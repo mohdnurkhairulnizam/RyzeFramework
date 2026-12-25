@@ -549,7 +549,18 @@ export function registerWorkerRoutes(app: Express) {
       if (!payload.chatId || input.data.chatId !== payload.chatId || !payload.contentHash || input.data.contentHash !== payload.contentHash || !input.data.messageId) return void jsonError(res, 409, "SEND_VALIDATION_FAILED", "Telegram did not confirm the expected recipient and content.");
       if (payload.replyKey && await hasTelegramReplyBeenSent(userId, payload.replyKey)) return void jsonError(res, 409, "DUPLICATE_REPLY", "This Telegram reply was already recorded as sent.");
       await addTelegramLog(userId, { direction: "outgoing", chatId: payload.chatId, messagePreview: input.data.message ?? "Authorized same-chat reply sent.", status: `sent:${payload.replyKey ?? commandId}` });
-      if (payload.taskId) await updateTask(userId, payload.taskId, { status: "COMPLETED", summary: "Reply delivered to the originating private chat.", completedSteps: 1, completedAt: new Date() });
+      if (payload.taskId) {
+        const deliveryTask = await getTask(userId, payload.taskId);
+        if (deliveryTask) {
+          const deliveryEvidence = {
+            kind: "telegram_reply_delivery", status: "delivered", chatId: payload.chatId,
+            telegramMessageId: input.data.messageId, contentHash: payload.contentHash,
+            ...(payload.replyKey ? { replyKey: payload.replyKey } : {}), acknowledgedAt: new Date().toISOString(),
+          };
+          await updateTask(userId, payload.taskId, { executionEvidence: mergeTaskEvidence(deliveryTask.executionEvidence, { telegramDelivery: deliveryEvidence }) });
+          await addTaskLog(userId, payload.taskId, "system", "success", "Telegram confirmed reply delivery. This records message delivery only and does not change or verify the task execution outcome.");
+        }
+      }
       if (payload.timerId && payload.timerTaskId && payload.timerIdempotencyKey && input.data.messageId && input.data.contentHash) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 1500);
@@ -631,21 +642,30 @@ export function registerWorkerRoutes(app: Express) {
       const detail = command.command === "send_file" ? "Telegram file delivery failed." : "Authorized Telegram reply failed.";
       await addTelegramLog(userId, { direction: "system", chatId: payload.chatId, messagePreview: `${detail} ${input.data.message || "Worker reported a failure."}`.slice(0, 500), status: `send-failed:${payload.taskId ?? "unbound"}:${payload.sourceMessageId ?? "unknown"}:${payload.replyKey ?? commandId}` });
       if (payload.taskId) {
-        const failedTask = command.command === "send_file" ? await getTask(userId, payload.taskId) : null;
-        const creation = readTaskEvidence(failedTask?.executionEvidence).fileCreation as (TempTextFileCreationEvidence & { fileId?: string }) | undefined;
-        if (failedTask?.action === "create_temp_text_file" && creation) {
-          const summary = `${creation.filename} was created and verified, but Telegram delivery failed. The verified file remains in the owner's file store.`;
-          const delivery: TempTextFileDeliveryEvidence = {
-            kind: "temp_text_file_delivery", attempted: true, status: "failed", reason: String(input.data.message || detail).slice(0, 200),
-            filename: creation.filename, sha256: creation.sha256, fileId: payload.fileId, chatId: payload.chatId, sourceMessageId: payload.sourceMessageId,
+        const failedTask = await getTask(userId, payload.taskId);
+        if (command.command === "send_message" && failedTask) {
+          const deliveryEvidence = {
+            kind: "telegram_reply_delivery", status: "failed", chatId: payload.chatId,
+            ...(payload.replyKey ? { replyKey: payload.replyKey } : {}), recordedAt: new Date().toISOString(),
           };
-          await updateTask(userId, payload.taskId, {
-            status: "FAILED", lifecycleState: "BLOCKED", summary, completedAt: new Date(),
-            stopReason: "telegram_delivery_failed",
-            nextAction: "Check the Telegram worker connection and resend the smoke-test prompt from the owner's private Telegram chat; the verified file is retained.",
-            executionEvidence: mergeTaskEvidence(failedTask.executionEvidence, { telegramDelivery: delivery }),
-          });
-        } else await updateTask(userId, payload.taskId, { status: "FAILED", summary: detail, completedAt: new Date() });
+          await updateTask(userId, payload.taskId, { executionEvidence: mergeTaskEvidence(failedTask.executionEvidence, { telegramDelivery: deliveryEvidence }) });
+          await addTaskLog(userId, payload.taskId, "system", "warning", "Telegram reply delivery failed. The execution status and any already-observed action evidence were left unchanged.");
+        } else {
+          const creation = readTaskEvidence(failedTask?.executionEvidence).fileCreation as (TempTextFileCreationEvidence & { fileId?: string }) | undefined;
+          if (failedTask?.action === "create_temp_text_file" && creation) {
+            const summary = `${creation.filename} was created and verified, but Telegram delivery failed. The verified file remains in the owner's file store.`;
+            const delivery: TempTextFileDeliveryEvidence = {
+              kind: "temp_text_file_delivery", attempted: true, status: "failed", reason: String(input.data.message || detail).slice(0, 200),
+              filename: creation.filename, sha256: creation.sha256, fileId: payload.fileId, chatId: payload.chatId, sourceMessageId: payload.sourceMessageId,
+            };
+            await updateTask(userId, payload.taskId, {
+              status: "FAILED", lifecycleState: "BLOCKED", summary, completedAt: new Date(),
+              stopReason: "telegram_delivery_failed",
+              nextAction: "Check the Telegram worker connection and resend the smoke-test prompt from the owner's private Telegram chat; the verified file is retained.",
+              executionEvidence: mergeTaskEvidence(failedTask.executionEvidence, { telegramDelivery: delivery }),
+            });
+          } else await updateTask(userId, payload.taskId, { status: "FAILED", summary: detail, completedAt: new Date() });
+        }
       }
     }
 
@@ -932,7 +952,7 @@ export function registerWorkerRoutes(app: Express) {
           activeSpecialistControllers.delete(task.id);
         }
         const summary = outcome.status === "completed"
-          ? `The researcher and implementer completed under parent task ${task.id}. Consolidated evidence digest: ${outcome.consolidationDigest}.`
+          ? `Ryze independently verified the researcher and implementer results against the owner criteria under parent task ${task.id}. Verification evidence digest: ${outcome.consolidationDigest}.`
           : `The specialist workflow is blocked under parent task ${task.id}; no unverified implementation was accepted. Evidence digest: ${outcome.consolidationDigest}.`;
         const failureReason = outcome.status === "blocked"
           ? (outcome.failureReason ?? outcome.implementer?.summary ?? outcome.researcher.summary)

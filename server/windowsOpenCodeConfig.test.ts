@@ -47,6 +47,7 @@ describe("managed Windows OpenCode configuration", () => {
         )
       ) as {
         model?: string;
+        agents?: Record<string, { system?: string }>;
         providers?: Record<string, { models?: Record<string, { modelID: string; name: string }> }>;
         mcp?: { servers?: Record<string, { type: string; command: string[]; environment: Record<string, string>; codemode: boolean }> };
         permissions: Array<{
@@ -126,6 +127,13 @@ describe("managed Windows OpenCode configuration", () => {
         resource: "*",
         effect: "deny",
       });
+      const agentSystem = config.agents?.["ryze-agent"]?.system ?? "";
+      expect(agentSystem).toContain("Do not refuse solely because an explicitly requested task involves shell commands, credentials, email, Telegram, publishing, or another external action.");
+      expect(agentSystem).toContain("Use only the tools actually available and honor their permissions");
+      expect(agentSystem).toContain("Protect credential values");
+      expect(agentSystem).toContain("never assume it is the owner's visible Edge profile");
+      expect(agentSystem).toContain("fresh screenshot or page-state observation from that same session");
+      expect(agentSystem).toContain("without bypass or evasion");
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

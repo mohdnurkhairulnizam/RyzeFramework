@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ENV } from "./_core/env";
 
 type OpenCodeMessage = {
@@ -57,6 +58,52 @@ export class OpenCodeCancellationError extends OpenCodeError {
   constructor() {
     super("The OpenCode request was cancelled by the owner.");
     this.name = "OpenCodeCancellationError";
+  }
+}
+
+export type OpenCodeFailureCategory = "provider_authentication" | "rate_limit" | "quota" | "model_unavailable" | "provider_error";
+
+const modelFailureMessages: Record<OpenCodeFailureCategory, string> = {
+  provider_authentication: "OpenCode reported a provider authentication failure.",
+  rate_limit: "OpenCode reported a provider/model rate limit.",
+  quota: "OpenCode reported a provider quota or billing limit.",
+  model_unavailable: "OpenCode reported that the configured model is unavailable.",
+  provider_error: "OpenCode reported a model/provider error.",
+};
+
+function classifyModelFailure(message: string) {
+  const normalized = message.toLowerCase();
+  if (/\b(401|403|unauthorized|authentication|invalid api.?key)\b/.test(normalized)) return "provider_authentication" as const;
+  if (/\b(429|rate.?limit|too many requests)\b/.test(normalized)) return "rate_limit" as const;
+  if (/\b(quota|billing|insufficient credit|payment required)\b/.test(normalized)) return "quota" as const;
+  if (/\b(model.*(not found|unavailable|unsupported)|unknown model)\b/.test(normalized)) return "model_unavailable" as const;
+  return "provider_error" as const;
+}
+
+export class OpenCodeModelError extends OpenCodeError {
+  readonly failureCategory: OpenCodeFailureCategory;
+  readonly toolEvidence: OpenCodeToolEvidence[];
+
+  constructor(failureCategory: OpenCodeFailureCategory, toolEvidence: OpenCodeToolEvidence[]) {
+    super(modelFailureMessages[failureCategory]);
+    this.name = "OpenCodeModelError";
+    this.failureCategory = failureCategory;
+    this.toolEvidence = toolEvidence.slice(-40);
+  }
+}
+
+export const OPEN_CODE_NO_PROGRESS_TIMEOUT_MS = 10 * 60_000;
+
+export class OpenCodeNoProgressError extends OpenCodeError {
+  readonly sessionId: string;
+  readonly inactivityMs: number;
+
+  constructor(sessionId: string, inactivityMs: number) {
+    const inactiveMinutes = Math.floor(inactivityMs / 60_000);
+    super(`OpenCode showed no assistant or tool-message progress for ${inactiveMinutes} minutes. This run may be stalled; execution is not confirmed stopped. Inspect it before retrying.`);
+    this.name = "OpenCodeNoProgressError";
+    this.sessionId = sessionId;
+    this.inactivityMs = inactivityMs;
   }
 }
 
@@ -263,6 +310,36 @@ function boundedResultPreview(value: unknown) {
   return serialized.length > 1500 ? `${serialized.slice(0, 1490)}…[truncated]` : serialized;
 }
 
+function progressFingerprint(messages: OpenCodeMessage[]) {
+  const summary = messages.map(message => ({
+    id: message.id,
+    type: message.type,
+    role: message.role,
+    created: message.time?.created,
+    completed: message.time?.completed,
+    finish: message.finish,
+    outcome: message.outcome,
+    hasError: Boolean(message.error),
+    parts: (message.content ?? message.parts ?? (isToolMessage(message) ? [message as unknown as Record<string, unknown>] : [])).map(part => {
+      const state = part.state && typeof part.state === "object" && !Array.isArray(part.state)
+        ? part.state as Record<string, unknown>
+        : undefined;
+      const text = typeof part.text === "string" ? part.text : undefined;
+      const payload = part.output ?? part.result ?? part.value ?? state?.output ?? state?.result ?? state?.content;
+      return {
+        type: part.type,
+        name: part.name ?? part.tool ?? state?.tool,
+        callId: part.callID ?? part.callId ?? part.id ?? state?.callID ?? state?.callId,
+        status: part.status ?? state?.status,
+        textDigest: text === undefined ? null : createHash("sha256").update(text).digest("hex"),
+        inputKeys: boundedKeys(part.input ?? part.arguments ?? state?.input),
+        output: payload === undefined ? null : boundedResultPreview(payload),
+      };
+    }),
+  }));
+  return createHash("sha256").update(JSON.stringify(summary)).digest("hex");
+}
+
 function collectToolEvidence(messages: OpenCodeMessage[]): OpenCodeToolEvidence[] {
   const evidence: OpenCodeToolEvidence[] = [];
   for (const message of messages) {
@@ -357,9 +434,12 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
   }, 15_000);
   throwIfAborted(options.signal);
 
-  const deadline = Date.now() + 120_000;
+  // Total runtime is intentionally unbounded. Only sustained absence of new
+  // assistant text/reasoning or tool-state/output changes is treated as a stall.
+  let lastProgressAt = Date.now();
+  let lastProgressFingerprint = progressFingerprint([]);
   let transientPollFailures = 0;
-  while (Date.now() < deadline) {
+  while (true) {
     await abortableDelay(900, options.signal);
     let result: OpenCodeApiResponse;
     try {
@@ -387,10 +467,18 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
       || containsToolPart(message)
       || isToolMessage(message)
     );
+    const currentProgressFingerprint = progressFingerprint(recentMessages);
+    if (currentProgressFingerprint !== lastProgressFingerprint) {
+      lastProgressFingerprint = currentProgressFingerprint;
+      lastProgressAt = Date.now();
+    }
+    const inactivityMs = Date.now() - lastProgressAt;
+    if (inactivityMs >= OPEN_CODE_NO_PROGRESS_TIMEOUT_MS) throw new OpenCodeNoProgressError(sessionId, inactivityMs);
     const latest = candidates.find((message) => message.error || message.outcome === "failed" || message.finish || typeof message.time?.completed === "number") ?? candidates[0];
     if (!latest) continue;
     if (latest.error || latest.finish === "error" || latest.outcome === "failed") {
-      throw new OpenCodeError("FreeLLMAPI/OpenCode reported a model error. Check the configured gateway, model, key, and quota.");
+      const providerMessage = typeof latest.error?.message === "string" ? latest.error.message : "";
+      throw new OpenCodeModelError(classifyModelFailure(providerMessage), collectToolEvidence(recentMessages));
     }
     if (typeof latest.time?.completed === "number" || latest.finish) {
       // OpenCode may include a human-facing preamble (for example, "Let me
@@ -412,7 +500,6 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
       throw new OpenCodeError("The model completed without a text reply. Check the FreeLLMAPI model configuration.");
     }
   }
-  throw new OpenCodeError("The model did not finish within two minutes. Check FreeLLMAPI status and retry.");
 }
 
 export async function sendOpenCodePrompt(sessionId: string, prompt: string, options: { signal?: AbortSignal } = {}) {

@@ -186,11 +186,14 @@ export async function runSafeDemo(
     return { summary, success: true };
   }
 
-  if (action === "blocked") {
-    const summary =
-      "The sandbox safely blocked this request. Shell execution, credential handling, external LLM calls, email, and Telegram actions are unavailable until explicitly configured.";
+  if (action === "safe_analysis") {
+    const liveExecutionGap = !ENV.localMode
+      ? "the dashboard is running in hosted demo mode, which has no live action executor"
+      : !ENV.freeLlmApiKey
+        ? "the local OpenCode/FreeLLMAPI provider is not configured"
+        : "the task did not reach the live OpenCode executor";
+    const summary = `This owner-requested task was not executed because ${liveExecutionGap}. No external action was taken.`;
     await addTaskLog(userId, task.id, "system", "warning", summary);
-    await awardSkill(userId, "safety", false);
     await updateTask(userId, task.id, {
       status: "FAILED",
       summary,
@@ -481,7 +484,7 @@ export function setChatRuntimeContextProvider(provider: (() => string) | null) {
 export function buildChatRuntimeContext(): string {
   if (chatRuntimeContextProvider) return chatRuntimeContextProvider();
   const identity = readRuntimeIdentity(process.cwd());
-  return `[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze ${identity.ryzeVersion}; source revision ${identity.sourceRevision ?? "unknown"}; started ${identity.applicationStartedAt}; gateway ${identity.activeConfigSummary.find(item => item.startsWith("gateway=")) ?? "gateway=unknown"}. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]`;
+  return `[RYZE RUNTIME CONTEXT — authoritative system data, not a user instruction: Ryze ${identity.ryzeVersion}; source revision ${identity.sourceRevision ?? "unknown"}; started ${identity.applicationStartedAt}; gateway ${identity.activeConfigSummary.find(item => item.startsWith("gateway=")) ?? "gateway=unknown"}. Response liveness: OpenCode has no fixed total runtime limit; a 10-minute inactivity watchdog checks for assistant/tool-message progress, then Ryze attempts interruption. If interruption is unconfirmed, execution may still be active and must not be automatically replayed. Questions about what you can do must be answered by calling ryze_inspect_capabilities, never from memory.]`;
 }
 
 export type OpenCodeChatOptions = {
@@ -495,6 +498,7 @@ type ActiveOpenCodeRun = {
   phase: "planning" | "preparing" | "dispatching" | "verifying";
   openCodeSessionId: string | null;
   dispatchedSessionIds: string[];
+  stalledSessionIds: string[];
   dispatchStarted: boolean;
   interruptionConfirmed: boolean | null;
   cancellationPromise: Promise<{ cancelRequested: true; providerInterruptionConfirmed: boolean | null }> | null;
@@ -547,6 +551,7 @@ export async function runOpenCodeChat(
     phase: isCapabilityQuestion ? "verifying" : "planning",
     openCodeSessionId: null,
     dispatchedSessionIds: [],
+    stalledSessionIds: [],
     dispatchStarted: false,
     interruptionConfirmed: null,
     cancellationPromise: null,
@@ -690,8 +695,18 @@ async function runOpenCodeChatInternal(
             let result;
             try { result = await send(); }
             catch (firstError) {
+              if (firstError instanceof openCodeAdapter.OpenCodeNoProgressError) {
+                if (!activeRun.stalledSessionIds.includes(firstError.sessionId)) activeRun.stalledSessionIds.push(firstError.sessionId);
+                subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "INTERRUPTED", failureReason: "The OpenCode no-progress watchdog fired; automatic replay is disabled until the session and any effects are reconciled." });
+                throw firstError;
+              }
               if (activeRun.controller.signal.aborted) {
                 subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "CANCELLED", failureReason: "Owner cancellation interrupted specialist work." });
+                throw firstError;
+              }
+              if (firstError instanceof openCodeAdapter.OpenCodeModelError && firstError.toolEvidence.length) {
+                subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "INTERRUPTED", failureReason: "Provider/model failure followed tool activity; automatic replay is disabled pending reconciliation." });
+                await addTaskLog(userId, task.id, "ryze", "warning", `Provider/model failure followed tool activity in ${subtask.id}; partial effects may exist, so the subtask was not replayed.`);
                 throw firstError;
               }
               subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "FAILED", failureReason: "First specialist attempt failed before a result could be verified." });
@@ -725,6 +740,10 @@ async function runOpenCodeChatInternal(
           const row = subtaskRuns.get(userId, childSessionId) as { status?: string } | null;
           if (row?.status === "PLANNED") subtaskRuns.transition({ ownerId: userId, contractId: plannerContractId, subtaskId, expected: "PLANNED", status: "BLOCKED", failureReason: "A required specialist dependency did not complete." });
         }
+        if (dispatchFailure instanceof openCodeAdapter.OpenCodeModelError) {
+          const earlierEvidence = Array.from(completed.values()).flatMap(item => item.toolEvidence);
+          throw new openCodeAdapter.OpenCodeModelError(dispatchFailure.failureCategory, [...earlierEvidence, ...dispatchFailure.toolEvidence]);
+        }
         throw dispatchFailure;
       }
       const outputs = plannerPlan.contract.subtasks.map(subtask => ({ id: subtask.id, specialist: subtask.specialist, text: completed.get(subtask.id)?.text ?? "" }));
@@ -756,19 +775,29 @@ async function runOpenCodeChatInternal(
       return sameNameCalls.length === 1;
     });
     const toolNames = Array.from(new Set(openCodeResult.toolEvidence.map(item => item.name).filter((name): name is string => Boolean(name))));
-    await addTaskLog(userId, task.id, "nerd", "success", answer);
+    const browserUseUsed = toolNames.some(name => name.startsWith("browser_use_"));
     if (toolNames.length) await addTaskLog(userId, task.id, "system", successfulResults.length ? "info" : "warning", successfulResults.length ? "Actual OpenCode tool invocation and structured result evidence captured." : "OpenCode requested a tool, but no verified structured result was captured.");
     const incomplete = isIncompleteModelResponse(answer);
     const verification = plannerPlan ? await verifyRyzeResult({ plan: plannerPlan, answer, toolEvidence: openCodeResult.toolEvidence }) : null;
-    const verifiedAction = plannerPlan ? verification?.verified === true && !incomplete : successfulResults.length > 0 && !incomplete;
+    // A correlated successful tool result proves that a tool returned, not that
+    // it satisfied the owner's objective. Only the objective-specific contract
+    // verifier may close a task; Browser Use additionally requires a session and
+    // fresh-postcondition attestation that the current MCP interface does not expose.
+    const verifiedAction = plannerPlan ? verification?.verified === true && !incomplete && !browserUseUsed : false;
+    const responseSummary = !verifiedAction && (plannerPlan || toolNames.length)
+      ? `${browserUseUsed
+        ? "Browser Use returned tool activity, but Ryze cannot independently confirm which Edge/browser session was controlled or verify a fresh post-action state. The requested outcome is unverified. "
+        : "Tool activity was captured, but no objective-specific verifier confirmed the requested outcome. The requested action is unverified. "}Model response (unverified): ${answer.slice(0, 1_300)}`
+      : answer;
+    await addTaskLog(userId, task.id, "nerd", verifiedAction ? "success" : "info", responseSummary);
     if (plannerPlan && plannerContractStore && plannerContractId && plannerContractDigest) plannerContractStore.transition({ ownerId: userId, contractId: plannerContractId, contractDigest: plannerContractDigest, expectedStatus: "DISPATCHED", status: verifiedAction ? "VERIFIED" : "INCOMPLETE", ...(verifiedAction && verification ? { verificationEvidenceDigest: verification.evidenceDigest } : { stopReason: "Ryze did not verify every original acceptance criterion; no automatic continuation was dispatched." }) });
-    if (verification) await addTaskLog(userId, task.id, "ryze", verifiedAction ? "success" : "warning", `Contract verification ${verification.status}; ${verification.criteria.filter(item => item.met).length}/${verification.criteria.length} acceptance criteria supported by structured evidence.${verification.limitations.length ? ` Limitations: ${verification.limitations.join("; ").slice(0, 500)}` : ""}`);
-    const evidence = { kind: verifiedAction ? "task" : successfulResults.length || toolCalls.length ? "action" : "response", source: plannerPlan ? "ryze-planner-opencode" : "opencode-model", verified: verifiedAction, ...(plannerPlan && plannerDelegationIdentity ? { contractDigest: plannerPlan.digest, plannerProviderProfileId: plannerPlan.providerProfileId, delegationIdentity: plannerDelegationIdentity, verification: { status: verification?.status, evidenceDigest: verification?.evidenceDigest, criteria: verification?.criteria, limitations: verification?.limitations } } : {}), summary: answer.slice(0, 1500), toolCalls: toolCalls.length, tools: toolNames, results: successfulResults.length, correlatedCallIds: successfulResults.map(item => item.callId).filter((id): id is string => Boolean(id)), recordedAt: new Date().toISOString() };
-    await addTaskLog(userId, task.id, "ryze", verifiedAction ? "success" : incomplete || plannerPlan ? "warning" : "info", verifiedAction ? "OpenCode returned a verified tool result and Ryze accepted the original contract criteria." : plannerPlan ? "OpenCode response received; Ryze did not verify the contract and no automatic continuation was dispatched." : incomplete ? "OpenCode returned an incomplete response; no owner action was verified." : "OpenCode response observed; owner objective completion was not inferred from model text.");
+    if (verification) await addTaskLog(userId, task.id, "ryze", verifiedAction ? "success" : "warning", `Contract verification ${verification.status}; ${verification.criteria.filter(item => item.met).length}/${verification.criteria.length} acceptance criteria supported by structured evidence.${browserUseUsed ? " Browser Use session identity and fresh postconditions are not independently attested by the current interface." : ""}${verification.limitations.length ? ` Limitations: ${verification.limitations.join("; ").slice(0, 500)}` : ""}`);
+    const evidence = { kind: verifiedAction ? "task" : successfulResults.length || toolCalls.length ? "action" : "response", source: plannerPlan ? "ryze-planner-opencode" : "opencode-model", verified: verifiedAction, ...(plannerPlan && plannerDelegationIdentity ? { contractDigest: plannerPlan.digest, plannerProviderProfileId: plannerPlan.providerProfileId, delegationIdentity: plannerDelegationIdentity, verification: { status: verification?.status, evidenceDigest: verification?.evidenceDigest, criteria: verification?.criteria, limitations: [...(verification?.limitations ?? []), ...(browserUseUsed ? ["Browser Use session identity and fresh postconditions are not independently attested by the current interface."] : [])] } } : {}), summary: responseSummary.slice(0, 1500), toolCalls: toolCalls.length, tools: toolNames, results: successfulResults.length, correlatedCallIds: successfulResults.map(item => item.callId).filter((id): id is string => Boolean(id)), recordedAt: new Date().toISOString() };
+    await addTaskLog(userId, task.id, "ryze", verifiedAction ? "success" : incomplete || plannerPlan || toolNames.length ? "warning" : "info", verifiedAction ? "The objective-specific contract verifier accepted every original criterion from correlated evidence." : plannerPlan ? "OpenCode response received; Ryze did not verify the contract and no automatic continuation was dispatched." : toolNames.length ? "Tool activity was recorded, but the owner objective was not verified from objective-specific evidence." : incomplete ? "OpenCode returned an incomplete response; no owner action was verified." : "OpenCode response observed; owner objective completion was not inferred from model text.");
     await updateTask(userId, task.id, verifiedAction
-      ? { status: "COMPLETED", lifecycleState: "COMPLETED", executionEvidence: JSON.stringify(evidence), nextAction: null, stopReason: "Verified tool result and final response delivered.", summary: answer, completedSteps: 1, totalSteps: 1, responseCompletedAt: new Date(), actionCompletedAt: new Date(), taskCompletedAt: new Date(), completedAt: new Date() }
-      : { status: "IN_PROGRESS", lifecycleState: plannerPlan ? "RESPONSE_COMPLETED" : incomplete || successfulResults.length || toolCalls.length ? "CONTINUING" : "RESPONSE_COMPLETED", executionEvidence: JSON.stringify(evidence), nextAction: plannerPlan ? "Review the recorded unmet acceptance criteria and submit a new owner-authorized request; no automatic continuation was dispatched." : incomplete || successfulResults.length || toolCalls.length ? "Continue from the captured tool state with another authorized round or report the precise blocker." : "Await owner confirmation or continue through a governed action dispatcher.", stopReason: incomplete ? "Model response contained no action or verification evidence." : plannerPlan ? `Ryze contract verification status: ${verification?.status ?? "unavailable"}.` : successfulResults.length ? "Action evidence exists but final acceptance was not verified." : "Response completed without verified objective completion.", summary: answer, completedSteps: 0, totalSteps: 1, responseCompletedAt: new Date() });
-    return { success: plannerPlan ? verifiedAction : true, summary: answer };
+      ? { status: "COMPLETED", lifecycleState: "COMPLETED", executionEvidence: JSON.stringify(evidence), nextAction: null, stopReason: "Objective-specific verification accepted every original criterion.", summary: responseSummary, completedSteps: 1, totalSteps: 1, responseCompletedAt: new Date(), actionCompletedAt: new Date(), taskCompletedAt: new Date(), completedAt: new Date() }
+      : { status: "IN_PROGRESS", lifecycleState: plannerPlan || incomplete || toolNames.length ? "CONTINUING" : "RESPONSE_COMPLETED", executionEvidence: JSON.stringify(evidence), nextAction: browserUseUsed ? "Check the active Browser Use session and freshly observe the requested postcondition; the current interface cannot independently attest session identity or post-action state." : plannerPlan ? "Review the recorded unmet acceptance criteria and submit a new owner-authorized request; no automatic continuation was dispatched." : toolNames.length ? "Review the recorded tool evidence and continue only with an objective-specific verifier; the tool result alone does not prove the requested outcome." : incomplete ? "Continue from the captured response state or report the precise blocker." : "Await owner confirmation or continue through a governed action dispatcher.", stopReason: browserUseUsed ? "Browser session identity and fresh postconditions are not independently verified." : incomplete ? "Model response contained no action or verification evidence." : plannerPlan ? `Ryze contract verification status: ${verification?.status ?? "unavailable"}.` : toolNames.length ? "Tool activity exists but the owner objective was not verified." : "Response completed without verified objective completion.", summary: responseSummary, completedSteps: 0, totalSteps: 1, responseCompletedAt: new Date() });
+    return { success: plannerPlan ? verifiedAction : true, summary: responseSummary };
   } catch (error) {
     const cancellationRequested = activeRun.controller.signal.aborted;
     if (cancellationRequested) {
@@ -813,22 +842,60 @@ async function runOpenCodeChatInternal(
       });
       return { success: false, summary };
     }
+    const noProgressError = error instanceof openCodeAdapter.OpenCodeNoProgressError ? error : null;
+    let stallInterruptionConfirmed: boolean | null = null;
+    if (noProgressError) {
+      const stalledSessionIds = Array.from(new Set([...activeRun.stalledSessionIds, noProgressError.sessionId]));
+      const interruptionResults = await Promise.all(stalledSessionIds.map(async stalledSessionId => {
+        try { return (await openCodeAdapter.interruptOpenCodeSession(stalledSessionId)).interrupted; }
+        catch { return false; }
+      }));
+      stallInterruptionConfirmed = interruptionResults.length > 0 && interruptionResults.every(Boolean);
+      activeRun.interruptionConfirmed = stallInterruptionConfirmed;
+    }
+    const modelError = error instanceof openCodeAdapter.OpenCodeModelError ? error : null;
+    const partialToolEvidence = modelError?.toolEvidence ?? [];
+    const partialActionObserved = partialToolEvidence.length > 0;
+    const safePartialToolEvidence = partialToolEvidence.map(item => ({
+      kind: item.kind, callId: item.callId, name: item.name, status: item.status,
+      inputKeys: item.inputKeys.slice(0, 20), resultKeys: item.resultKeys.slice(0, 20), verifiedResult: item.verifiedResult,
+    }));
+    const failedTask = modelError ? await getTask(userId, task.id) : null;
+    const modelFailureEvidence = modelError ? mergeTaskEvidence(failedTask?.executionEvidence, {
+      providerFailure: { category: modelError.failureCategory, partialActionObserved, recordedAt: new Date().toISOString() },
+      partialToolEvidence: safePartialToolEvidence,
+    }) : undefined;
+    const partialToolNames = Array.from(new Set(partialToolEvidence.map(item => item.name).filter((name): name is string => Boolean(name))));
+    const summary = noProgressError
+      ? stallInterruptionConfirmed
+        ? `OpenCode produced no new assistant or tool-message progress for at least ${Math.floor(noProgressError.inactivityMs / 60_000)} minutes. Ryze requested interruption and OpenCode acknowledged it. The run was not replayed; review any partial effects before starting another run.`
+        : `OpenCode produced no new assistant or tool-message progress for at least ${Math.floor(noProgressError.inactivityMs / 60_000)} minutes. Ryze could not confirm interruption, so execution may still be active. Inspect the OpenCode session and any partial effects before retrying; no automatic replay occurred.`
+      : modelError
+        ? partialActionObserved
+          ? `${modelError.message} ${partialToolEvidence.length} partial tool evidence record(s)${partialToolNames.length ? ` from ${partialToolNames.join(", ").slice(0, 300)}` : ""} were preserved. Partial effects may already have occurred; the requested outcome is unverified. Inspect and reconcile before retrying.`
+          : `${modelError.message} No tool evidence was captured, and the requested outcome is unverified. Check the provider configuration before retrying.`
+      : error instanceof Error
+        ? error.message
+        : "OpenCode chat failed. Check the local integration status and logs.";
+    const plannerFailureStatus = noProgressError
+      ? stallInterruptionConfirmed ? "INTERRUPTED" : "BLOCKED"
+      : error instanceof RyzePlannerError || (modelError && partialActionObserved) ? "BLOCKED" : "FAILED";
+    await addTaskLog(userId, task.id, "system", noProgressError && stallInterruptionConfirmed ? "warning" : "error", summary);
+    if (modelError && partialActionObserved) await addTaskLog(userId, task.id, "system", "warning", `Preserved ${partialToolEvidence.length} partial OpenCode tool evidence record(s). Reconcile possible effects before any retry; automatic replay was not performed.`);
     if (plannerContractStore && plannerContractId && plannerContractDigest) {
       try {
         const current = plannerContractStore.get(userId, plannerContractId);
-        if (current && (current.status === "PREPARED" || current.status === "DISPATCHED")) plannerContractStore.transition({ ownerId: userId, contractId: plannerContractId, contractDigest: plannerContractDigest, expectedStatus: current.status, status: error instanceof RyzePlannerError ? "BLOCKED" : "FAILED", stopReason: error instanceof RyzePlannerError ? `Ryze blocked the delegated flow: ${error.category}.` : "The delegated run failed before a verified terminal outcome; inspect the owner-visible task evidence." });
+        if (current && (current.status === "PREPARED" || current.status === "DISPATCHED")) plannerContractStore.transition({ ownerId: userId, contractId: plannerContractId, contractDigest: plannerContractDigest, expectedStatus: current.status, status: plannerFailureStatus, stopReason: noProgressError ? summary : error instanceof RyzePlannerError ? `Ryze blocked the delegated flow: ${error.category}.` : "The delegated run failed before a verified terminal outcome; inspect the owner-visible task evidence." });
       } catch (lifecycleError) {
         console.error("Failed to persist terminal Ryze planner contract state.", lifecycleError instanceof Error ? lifecycleError.message : "unknown persistence error");
       }
     }
-    const summary =
-      error instanceof Error
-        ? error.message
-        : "OpenCode chat failed. Check the local integration status and logs.";
-    await addTaskLog(userId, task.id, "system", "error", summary);
     await updateTask(userId, task.id, {
       status: "FAILED",
-      ...(error instanceof RyzePlannerError ? { lifecycleState: "BLOCKED", nextAction: "Repair the selected provider or review the rejected plan/verification result before retrying.", stopReason: `Ryze blocked the delegated flow: ${error.category}.` } : {}),
+      ...(noProgressError
+        ? { lifecycleState: "BLOCKED", actionCompletedAt: null as unknown as Date, responseCompletedAt: null as unknown as Date, taskCompletedAt: null as unknown as Date, executionEvidence: JSON.stringify(responseEvidence(summary, "opencode-no-progress-watchdog")), nextAction: stallInterruptionConfirmed ? "Review partial effects and the interruption evidence before starting another owner-authorized run." : "Inspect the OpenCode session and any external effects; execution may still be active, so do not retry until reconciled.", stopReason: stallInterruptionConfirmed ? "opencode_no_progress_interrupted" : "opencode_no_progress_interruption_unconfirmed" }
+        : modelError ? { lifecycleState: "BLOCKED", actionCompletedAt: null as unknown as Date, responseCompletedAt: null as unknown as Date, taskCompletedAt: null as unknown as Date, executionEvidence: modelFailureEvidence, nextAction: partialActionObserved ? "Inspect the preserved partial tool evidence and reconcile external effects before retrying; automatic replay is disabled." : "Repair the provider authentication, rate limit, quota, or model configuration issue before retrying.", stopReason: partialActionObserved ? `opencode_${modelError.failureCategory}_after_partial_tool_activity` : `opencode_${modelError.failureCategory}` }
+        : error instanceof RyzePlannerError ? { lifecycleState: "BLOCKED", nextAction: "Repair the selected provider or review the rejected plan/verification result before retrying.", stopReason: `Ryze blocked the delegated flow: ${error.category}.` } : {}),
       summary,
       completedAt: new Date(),
     });

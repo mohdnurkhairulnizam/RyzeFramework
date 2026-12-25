@@ -79,9 +79,16 @@ function formatDate(value: Date | string | null | undefined) {
 function statusTone(status: string) {
   if (status === "COMPLETED")
     return "border-emerald-400/25 bg-emerald-400/10 text-emerald-300";
-  if (status === "FAILED")
+  if (status === "FAILED" || status === "BLOCKED")
     return "border-rose-400/25 bg-rose-400/10 text-rose-300";
   return "border-cyan-400/25 bg-cyan-400/10 text-cyan-200";
+}
+
+function taskOutcomeLabel(task: { status: string; lifecycleState?: string | null }) {
+  if (task.lifecycleState === "RESPONSE_COMPLETED") return "RESPONSE ONLY";
+  if (task.lifecycleState === "CONTINUING") return "UNVERIFIED";
+  if (task.lifecycleState === "BLOCKED") return "BLOCKED";
+  return task.status;
 }
 
 function taskIcon(status: string) {
@@ -1111,8 +1118,9 @@ function Workspace({
 }
 
 function ConversationTurn({ task, logs }: { task: any; logs: any[] }) {
-  const isFailure = task.status === "FAILED";
-  return <div className="space-y-3"><div className="flex justify-end"><div className="max-w-[96%] rounded-2xl rounded-tr-md bg-cyan-300 px-4 py-3 text-sm leading-6 text-slate-950"><p className="whitespace-pre-wrap">{task.prompt}</p></div></div><div className="flex gap-3"><div className={cn("mt-1 flex size-8 shrink-0 items-center justify-center rounded-xl", isFailure ? "bg-rose-300/10" : "bg-violet-300/10")}><Sparkles className={cn("size-4", isFailure ? "text-rose-300" : "text-violet-200")} /></div><div className="min-w-0 max-w-[96%] rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.04] px-4 py-3"><div className="mb-2 flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-slate-600"><span>{task.action.replace(/_/g, " ")}</span><span>·</span><span>{formatDate(task.createdAt)}</span><Badge className={cn("rounded-full border px-2 py-0.5 text-[10px]", statusTone(task.status))}>{task.status}</Badge></div><p className="whitespace-pre-wrap text-sm leading-6 text-slate-300">{task.summary || "Ryze is preparing a safe delegate instruction."}</p>{logs.length ? <details className="mt-3 border-t border-white/[0.07] pt-2"><summary className="cursor-pointer text-xs text-slate-500">View activity</summary><div className="mt-2 space-y-1.5">{logs.map(log => <p key={log.id} className="text-xs leading-5 text-slate-500"><span className="font-semibold uppercase text-slate-600">{log.actor}: </span>{log.message}</p>)}</div></details> : null}</div></div></div>;
+  const outcome = taskOutcomeLabel(task);
+  const isFailure = outcome === "FAILED" || outcome === "BLOCKED";
+  return <div className="space-y-3"><div className="flex justify-end"><div className="max-w-[96%] rounded-2xl rounded-tr-md bg-cyan-300 px-4 py-3 text-sm leading-6 text-slate-950"><p className="whitespace-pre-wrap">{task.prompt}</p></div></div><div className="flex gap-3"><div className={cn("mt-1 flex size-8 shrink-0 items-center justify-center rounded-xl", isFailure ? "bg-rose-300/10" : "bg-violet-300/10")}><Sparkles className={cn("size-4", isFailure ? "text-rose-300" : "text-violet-200")} /></div><div className="min-w-0 max-w-[96%] rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.04] px-4 py-3"><div className="mb-2 flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-[0.12em] text-slate-600"><span>{task.action.replace(/_/g, " ")}</span><span>·</span><span>{formatDate(task.createdAt)}</span><Badge className={cn("rounded-full border px-2 py-0.5 text-[10px]", statusTone(outcome))}>{outcome}</Badge></div><p className="whitespace-pre-wrap text-sm leading-6 text-slate-300">{task.summary || "Ryze is preparing a safe delegate instruction."}</p>{logs.length ? <details className="mt-3 border-t border-white/[0.07] pt-2"><summary className="cursor-pointer text-xs text-slate-500">View activity</summary><div className="mt-2 space-y-1.5">{logs.map(log => <p key={log.id} className="text-xs leading-5 text-slate-500"><span className="font-semibold uppercase text-slate-600">{log.actor}: </span>{log.message}</p>)}</div></details> : null}</div></div></div>;
 }
 
 function TaskSection({
@@ -1159,6 +1167,7 @@ function TaskSection({
 }
 
 function TaskCard({ task, logs }: { task: any; logs: any[] }) {
+  const outcome = taskOutcomeLabel(task);
   const completion = Math.round(
     (task.completedSteps / Math.max(task.totalSteps, 1)) * 100
   );
@@ -1166,7 +1175,7 @@ function TaskCard({ task, logs }: { task: any; logs: any[] }) {
     <details className="group rounded-2xl border border-white/[0.07] bg-black/10 open:bg-white/[0.025]">
       <summary className="cursor-pointer list-none px-4 py-4">
         <div className="flex items-start gap-3">
-          <div className="mt-0.5">{taskIcon(task.status)}</div>
+          <div className="mt-0.5">{taskIcon(outcome)}</div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="line-clamp-1 text-sm font-medium text-slate-100">
@@ -1175,10 +1184,10 @@ function TaskCard({ task, logs }: { task: any; logs: any[] }) {
               <Badge
                 className={cn(
                   "rounded-full border px-2 py-0.5 text-[10px] font-bold",
-                  statusTone(task.status)
+                  statusTone(outcome)
                 )}
               >
-                {task.status}
+                {outcome}
               </Badge>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">

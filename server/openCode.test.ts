@@ -12,7 +12,7 @@ vi.mock("./_core/env", () => ({
   },
 }));
 
-import { createOpenCodeConversation, getBrowserUseMcpStatus, getIntegrationStatus, interruptOpenCodeSession, OpenCodeCancellationError, OpenCodeError, parseBrowserUseMcpStatus, sendOpenCodePrompt, sendOpenCodePromptDetailed } from "./openCode";
+import { createOpenCodeConversation, getBrowserUseMcpStatus, getIntegrationStatus, interruptOpenCodeSession, OPEN_CODE_NO_PROGRESS_TIMEOUT_MS, OpenCodeCancellationError, OpenCodeError, OpenCodeModelError, OpenCodeNoProgressError, parseBrowserUseMcpStatus, sendOpenCodePrompt, sendOpenCodePromptDetailed } from "./openCode";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,6 +21,17 @@ afterEach(() => {
 
 function jsonResponse(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function advanceClockOnPoll(incrementMs: number) {
+  let now = 1_800_000_000_000;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => {
+    now += incrementMs;
+    callback();
+    return 0;
+  }) as typeof setTimeout);
+  return () => now;
 }
 
 describe("Browser Use MCP status", () => {
@@ -104,6 +115,84 @@ describe("OpenCode chat adapter", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(sendOpenCodePrompt("ses_1234567890", "Hello Ryze")).resolves.toBe("Hello from FreeLLMAPI.");
+  });
+
+  it("accepts a reply arriving after two minutes when the model has not stalled", async () => {
+    const currentTime = advanceClockOnPoll(60_000);
+    let polls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        polls += 1;
+        if (polls < 4) return jsonResponse({ data: [] });
+        return jsonResponse({ data: [{ id: "message-late", type: "assistant", time: { created: currentTime(), completed: currentTime() }, finish: "stop", content: [{ type: "text", text: "The delayed reply arrived." }] }] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }));
+
+    await expect(sendOpenCodePrompt("ses_1234567890", "slow but valid request")).resolves.toBe("The delayed reply arrived.");
+    expect(polls).toBe(4);
+    expect(currentTime() - 1_800_000_000_000).toBeGreaterThan(120_000);
+  });
+
+  it("keeps waiting beyond ten minutes when assistant progress continues", async () => {
+    const currentTime = advanceClockOnPoll(6 * 60_000);
+    let polls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        polls += 1;
+        const created = 1_800_000_000_000;
+        if (polls < 3) return jsonResponse({ data: [{ id: "message-progress", type: "assistant", time: { created }, content: [{ type: "reasoning", text: `Working through step ${polls}.` }] }] });
+        return jsonResponse({ data: [{ id: "message-progress", type: "assistant", time: { created, completed: currentTime() }, finish: "stop", content: [{ type: "text", text: "Completed after sustained progress." }] }] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }));
+
+    await expect(sendOpenCodePrompt("ses_1234567890", "long request with progress")).resolves.toBe("Completed after sustained progress.");
+    expect(currentTime() - 1_800_000_000_000).toBeGreaterThan(OPEN_CODE_NO_PROGRESS_TIMEOUT_MS);
+    expect(polls).toBe(3);
+  });
+
+  it("treats changing top-level tool output as progress during a long request", async () => {
+    const currentTime = advanceClockOnPoll(6 * 60_000);
+    let polls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        polls += 1;
+        if (polls < 3) return jsonResponse({ data: [{ id: "tool-progress", type: "tool", time: { created: 1_800_000_000_000 }, tool: "slow_tool", callID: "call-slow-1", state: { status: "running", output: { completedItems: polls } } }] });
+        return jsonResponse({ data: [{ id: "message-final", type: "assistant", time: { created: 1_800_000_000_000, completed: currentTime() }, finish: "stop", content: [{ type: "text", text: "Tool work completed." }] }] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }));
+
+    await expect(sendOpenCodePrompt("ses_1234567890", "long tool task")).resolves.toBe("Tool work completed.");
+    expect(currentTime() - 1_800_000_000_000).toBeGreaterThan(OPEN_CODE_NO_PROGRESS_TIMEOUT_MS);
+    expect(polls).toBe(3);
+  });
+
+  it("reports a possible stall only after ten minutes without assistant or tool progress", async () => {
+    const currentTime = advanceClockOnPoll(2 * 60_000);
+    let polls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        polls += 1;
+        return jsonResponse({ data: [] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }));
+
+    const response = sendOpenCodePrompt("ses_1234567890", "stalled request");
+    await expect(response).rejects.toBeInstanceOf(OpenCodeNoProgressError);
+    await expect(response).rejects.toThrow(/no assistant or tool-message progress for 10 minutes.*may be stalled.*not confirmed stopped.*Inspect it before retrying/i);
+    expect(currentTime() - 1_800_000_000_000).toBeGreaterThanOrEqual(OPEN_CODE_NO_PROGRESS_TIMEOUT_MS);
+    expect(polls).toBeGreaterThanOrEqual(5);
   });
 
   it("accepts the current OpenCode nested info/parts message shape", async () => {
@@ -258,6 +347,37 @@ describe("OpenCode chat adapter", () => {
     });
   });
 
+  it("keeps partial tool evidence and redacts raw provider details on model failure", async () => {
+    vi.stubGlobal("setTimeout", ((callback: (...args: unknown[]) => void) => { callback(); return 0; }) as typeof setTimeout);
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user" } });
+      if (url.includes("/message?")) {
+        const now = Date.now();
+        return jsonResponse({ data: [
+          { type: "assistant", time: { created: now }, content: [{ type: "tool-call", name: "ryze_write_memory", callID: "call-memory-before-error", input: { text: "private note" } }] },
+          { type: "tool", time: { created: now }, tool: "ryze_write_memory", callID: "call-memory-before-error", state: { status: "completed", output: { saved: true } } },
+          { type: "assistant", time: { created: now, completed: now }, finish: "error", error: { message: "Invalid API key DO_NOT_LEAK_PROVIDER_DETAIL" } },
+        ] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }));
+
+    let captured: unknown;
+    try { await sendOpenCodePromptDetailed("ses_1234567890", "provider failure after action"); }
+    catch (error) { captured = error; }
+    expect(captured).toBeInstanceOf(OpenCodeModelError);
+    expect(captured).toMatchObject({
+      failureCategory: "provider_authentication",
+      toolEvidence: [
+        { kind: "call", name: "ryze_write_memory", callId: "call-memory-before-error" },
+        { kind: "result", name: "ryze_write_memory", callId: "call-memory-before-error", verifiedResult: true },
+      ],
+    });
+    expect((captured as Error).message).toContain("provider authentication failure");
+    expect((captured as Error).message).not.toContain("DO_NOT_LEAK_PROVIDER_DETAIL");
+  });
+
   it.each([
     ["completed", true],
     ["success", true],
@@ -339,7 +459,8 @@ describe("OpenCode chat adapter", () => {
       throw new Error(`Unexpected URL ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
-    await expect(sendOpenCodePrompt("ses_1234567890", "refuse test")).rejects.toThrow("model error");
+    await expect(sendOpenCodePrompt("ses_1234567890", "refuse test")).rejects.toBeInstanceOf(OpenCodeModelError);
+    await expect(sendOpenCodePrompt("ses_1234567890", "refuse test")).rejects.toThrow("model/provider error");
   });
 
   it("rejects malformed provider message data", async () => {
