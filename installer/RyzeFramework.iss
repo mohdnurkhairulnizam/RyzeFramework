@@ -11,11 +11,13 @@ AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\RyzeFramework
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
+DisableDirPage=no
+UsePreviousAppDir=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=output
-OutputBaseFilename=RyzeFramework-Windows-x64-Phase0
+OutputBaseFilename=RyzeFramework-Windows-x64-Installer
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -42,13 +44,13 @@ var
 
 procedure InitializeWizard;
 begin
-  InstallModePage := CreateInputOptionPage(wpSelectDir,
+  InstallModePage := CreateInputOptionPage(wpWelcome,
     'Installation type', 'Choose how to install Ryze',
     'A new installation creates a fresh configuration. An update keeps your existing configuration and data.',
     True, False);
   InstallModePage.Add('New installation');
   InstallModePage.Add('Update existing installation');
-  if FileExists(AddBackslash(ExpandConstant('{localappdata}\Programs\RyzeFramework')) + '.env') then
+  if FileExists(AddBackslash(WizardDirValue) + '.env') then
     InstallModePage.SelectedValueIndex := 1
   else
     InstallModePage.SelectedValueIndex := 0;
@@ -59,7 +61,7 @@ var
   EnvFile: string;
 begin
   Result := True;
-  if CurPageID = InstallModePage.ID then
+  if CurPageID = wpSelectDir then
   begin
     EnvFile := AddBackslash(WizardDirValue) + '.env';
     if (InstallModePage.SelectedValueIndex = 0) and FileExists(EnvFile) then

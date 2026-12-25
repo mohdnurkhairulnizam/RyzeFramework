@@ -10,9 +10,16 @@ The FreeLLMAPI status checks whether its authenticated `/models` endpoint respon
 
 ## Windows x64 installer artifact
 
-The `WS2` branch builds `RyzeFramework-Windows-x64-WS2-<commit>.exe` on a GitHub Actions `windows-2022` runner with Inno Setup. The installer uses `PrivilegesRequired=lowest`, installs under `%LOCALAPPDATA%\Programs\RyzeFramework`, and keeps persistent data under `%LOCALAPPDATA%\RyzeFramework`. It contains no owner password, provider key, Telegram session, database, or build output.
+The combined setup executable is `RyzeFramework-Windows-x64-Installer.exe`. It uses Inno Setup, runs per-user (`PrivilegesRequired=lowest`), installs under `%LOCALAPPDATA%\Programs\RyzeFramework` by default, and keeps persistent data under `%LOCALAPPDATA%\RyzeFramework`. It contains no owner password, provider key, Telegram session, database, or build output.
 
-Download the executable from the `RyzeFramework-Windows-x64-WS2-<commit>` workflow artifact. Verify the SHA-256 value in `windows-installer-manifest.json` before opening it. The installer extracts the audited source package to a temporary directory and offers **New installation** or **Update existing installation**. It preselects update when the standard install folder already contains `.env`, then checks the selected folder before running either path. The new-install path refuses to overwrite an existing configuration; the update path requires one and uses the existing updater to preserve settings and data. Either mode creates or refreshes a desktop shortcut named **RyzeFramework - Installation folder** that opens the selected install folder.
+Choose the correct artifact file:
+
+- **`RyzeFramework-Windows-x64-Installer.exe`** — the interactive installer. Its first wizard pages explicitly offer **New installation** and **Update existing installation**. The selected folder is checked before either script runs: new install refuses an existing `.env`; update requires an existing `.env` and uses the preserving updater.
+- **`RyzeFramework-source.zip`** — audited source package, not an executable installer. If using it manually, extract it and run `Install-Ryze.cmd` for a new install or `Update-Ryze.cmd` for an update.
+- **`RyzeFramework-Windows-x64-UpdatePackage.zip`** — direct update payload only. Extract it to a temporary folder and run its `Update-Ryze.cmd`; it is not a new-install package or an `.exe`.
+- **`README-Installer.txt`** — short artifact-role and usage guide.
+
+The older `RyzeFramework-Windows-x64-Phase0.exe` artifact is superseded for the install/update choice flow. Use a newly built `RyzeFramework-Windows-x64-Installer.exe`; do not assume that the old executable presents the two choices. Verify the new executable's SHA-256 against the accompanying `windows-installer-manifest.json` before opening it. The wizard extracts the audited source package to a temporary directory, preselects update when the selected/default install folder already contains `.env`, and validates that the chosen mode matches the selected folder. It creates or refreshes a desktop shortcut named **RyzeFramework - Installation folder** that opens the selected install folder.
 
 The GitHub runner build verifies packaging and architecture. It is not a Windows 10 client installation test. The owner must perform the first installation on the HP laptop and record the startup, migration, worker, restart, backup, and uninstall results.
 
@@ -24,8 +31,8 @@ New installs and updates automatically prepare the pinned Browser Use MCP (`brow
 
 ## Install
 
-1. Download the workflow artifact and verify its SHA-256 against `windows-installer-manifest.json`.
-2. Double-click `RyzeFramework-Windows-x64-WS2-<commit>.exe`. It installs for the current Windows user and does not require administrator credentials. If Windows SmartScreen displays a warning for an owner-built artifact, verify the hash before choosing the Windows option to continue.
+1. Download the workflow artifact and verify the executable's SHA-256 against `windows-installer-manifest.json`.
+2. Double-click `RyzeFramework-Windows-x64-Installer.exe`. It installs for the current Windows user and does not require administrator credentials. If Windows SmartScreen displays a warning for an owner-built artifact, verify the hash before choosing the Windows option to continue.
 3. Choose **New installation** on a fresh VM. Choose **Update existing installation** only when the selected folder contains an existing Ryze `.env`. For updates, stop Ryze first and make a fresh backup. The installer checks that the selected mode matches the folder before it runs either setup path.
 4. For a new installation, enter the same owner password twice. Use at least 6 characters. The password is not saved in plain text; the installer stores a salted hash and random session-signing secret in local configuration. A six-digit numeric PIN is much easier to guess; use a longer mixed passphrase if practical.
 5. Setup installs locked dependencies, checks the native SQLite and OpenCode packages, builds `dist\index.js`, and restricts access to the local config/data folders to your Windows account. It resets child-file permissions to inherit from the protected data folder, so bundled Node.js and other files remain runnable. It may take several minutes and requires internet access. Visual Studio or C++ Build Tools should not be required. If any runtime check fails, setup stops with a diagnostic. The existing ZIP procedure remains available for recovery and source-based updates.

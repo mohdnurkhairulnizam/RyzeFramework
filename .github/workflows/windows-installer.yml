@@ -35,15 +35,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The audited source package was rejected.' }
           Expand-Archive -LiteralPath build\package\RyzeFramework-source.zip -DestinationPath build\staging -Force
 
-      - name: Compile the per-user x64 installer
+      - name: Compile the per-user x64 install/update wizard
         shell: pwsh
         run: |
           choco install innosetup --no-progress --yes
           & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp installer\RyzeFramework.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
           Get-FileHash build\package\RyzeFramework-source.zip -Algorithm SHA256 | Format-List
-          Get-FileHash installer\output\RyzeFramework-Windows-x64-Phase0.exe -Algorithm SHA256 | Format-List
-          Get-Item installer\output\RyzeFramework-Windows-x64-Phase0.exe | Format-List Name,Length,FullName
+          Get-FileHash installer\output\RyzeFramework-Windows-x64-Installer.exe -Algorithm SHA256 | Format-List
+          Get-Item installer\output\RyzeFramework-Windows-x64-Installer.exe | Format-List Name,Length,FullName
 
       - name: Build direct Windows update package
         shell: pwsh
@@ -84,22 +84,44 @@ jobs:
       - name: Write artifact manifest
         shell: pwsh
         run: |
-          $installer = Get-FileHash installer\output\RyzeFramework-Windows-x64-Phase0.exe -Algorithm SHA256
+          $installer = Get-FileHash installer\output\RyzeFramework-Windows-x64-Installer.exe -Algorithm SHA256
           $source = Get-FileHash build\package\RyzeFramework-source.zip -Algorithm SHA256
           @{
             installer = @{ name = $installer.Path; bytes = (Get-Item $installer.Path).Length; sha256 = $installer.Hash; architecture = 'x64'; runner = 'windows-2022' }
+            installModes = @('New installation','Update existing installation')
             sourcePackage = @{ name = $source.Path; bytes = (Get-Item $source.Path).Length; sha256 = $source.Hash }
+            updatePackage = @{ name = 'RyzeFramework-Windows-x64-UpdatePackage.zip'; purpose = 'Manual update payload; extract to a temporary folder and run Update-Ryze.cmd.' }
             revision = $env:GITHUB_SHA
           } | ConvertTo-Json -Depth 4 | Set-Content build\package\windows-installer-manifest.json
+
+          @'
+          RyzeFramework Windows x64 package files
+
+          RyzeFramework-Windows-x64-Installer.exe
+            Interactive setup wizard. Choose either New installation or Update existing installation.
+            The update choice preserves the existing Ryze configuration and local data.
+
+          RyzeFramework-source.zip
+            Audited source package, not a standalone installer. Extract it and use Install-Ryze.cmd
+            for a first install or Update-Ryze.cmd for an existing installation.
+
+          RyzeFramework-Windows-x64-UpdatePackage.zip
+            Direct update payload, not an .exe installer. Extract it to a temporary folder and run
+            Update-Ryze.cmd to update an existing Ryze installation.
+
+          Back up the existing Ryze installation before updating. Never choose New installation
+          for a folder that already contains Ryze configuration or data.
+          '@ | Set-Content build\package\README-Installer.txt -Encoding utf8
 
       - name: Upload Windows installer artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: RyzeFramework-Windows-x64-Phase0-${{ github.sha }}
+          name: RyzeFramework-Windows-x64-Installer-${{ github.sha }}
           path: |
-            installer/output/RyzeFramework-Windows-x64-Phase0.exe
+            installer/output/RyzeFramework-Windows-x64-Installer.exe
             build/package/RyzeFramework-source.zip
             build/package/windows-installer-manifest.json
+            build/package/README-Installer.txt
             build/package/RyzeFramework-Windows-x64-UpdatePackage.zip
             build/package/RyzeFramework-Windows-x64-UpdatePackage-SHA256.txt
             build/package/RyzeFramework-Windows-x64-UpdatePackage-file-listing.json
