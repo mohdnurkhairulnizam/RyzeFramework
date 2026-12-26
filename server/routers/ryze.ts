@@ -98,7 +98,7 @@ import { validateFileMetadata, validateGeneratedArtifact } from "../resultValida
 import { runProviderFaultSelfTest } from "../providerFaultSelfTest";
 import { ENV } from "../_core/env";
 import { adminProcedure, protectedProcedure, router } from "../_core/trpc";
-import { activateLocalAiModel, discoverLocalAiModels, getLocalAiControlSnapshot, getLocalAiRecommendation, runHybridInferenceTest, runLocalAiBenchmarkForModel, stopLocalAiModel, updateLocalAiPreferences } from "../localAiControl";
+import { activateLocalAiModel, deleteLocalAiModel, discoverLocalAiModels, getLocalAiControlSnapshot, getLocalAiRecommendation, renameLocalAiModel, runHybridInferenceTest, runLocalAiBenchmarkForModel, stopLocalAiModel, updateLocalAiPreferences } from "../localAiControl";
 import { getHuggingFaceGgufFiles, getKoboldCppRuntimeRelease, getLocalAiSetupJob, searchHuggingFaceGgufModels, startHuggingFaceModelDownload, startKoboldCppRuntimeInstall } from "../localAiSetup";
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { readWatchdogActivity } from "../watchdogActivity";
@@ -986,6 +986,18 @@ export const ryzeRouter = router({
     .mutation(async ({ ctx, input }) => {
       try { return await activateLocalAiModel(ctx.user.id, input.modelId); }
       catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Model activation failed verification." }); }
+    }),
+  localAiRenameModel: protectedProcedure
+    .input(z.object({ modelId: z.string().regex(/^localai_[a-f0-9]{32}$/), filename: z.string().trim().min(1).max(160) }).strict())
+    .mutation(async ({ ctx, input }) => {
+      try { return await renameLocalAiModel(ctx.user.id, input.modelId, input.filename); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Model rename failed." }); }
+    }),
+  localAiDeleteModel: protectedProcedure
+    .input(z.object({ modelId: z.string().regex(/^localai_[a-f0-9]{32}$/) }).strict())
+    .mutation(async ({ ctx, input }) => {
+      try { return await deleteLocalAiModel(ctx.user.id, input.modelId); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Model deletion failed." }); }
     }),
   localAiRunBenchmark: protectedProcedure
     .input(z.object({ modelId: z.string().regex(/^localai_[a-f0-9]{32}$/) }))

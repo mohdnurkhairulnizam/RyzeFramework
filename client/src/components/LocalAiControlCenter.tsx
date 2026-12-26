@@ -10,10 +10,12 @@ import {
   ExternalLink,
   HardDrive,
   Loader2,
+  Pencil,
   RefreshCcw,
   Search,
   ShieldCheck,
   Square,
+  Trash2,
   Zap,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
@@ -94,7 +96,7 @@ export type LocalAiModelFiles = { repoId: string; revision: string; license: str
 export type LocalAiRuntimeRelease = { tag: string; assetName: "koboldcpp-nocuda.exe"; downloadUrl: string; sizeBytes: number; sha256: string; htmlUrl: string };
 export type LocalAiSetupState = { searchResults?: LocalAiModelSearchResult[]; modelDetails?: LocalAiModelFiles | null; runtimeRelease?: LocalAiRuntimeRelease | null; job?: LocalAiSetupJob | null; searching?: boolean; inspecting?: boolean; checkingRuntime?: boolean; startingJob?: boolean; errors?: { search?: string; files?: string; runtime?: string } };
 
-export type LocalAiOperation = "refresh" | "discoverModels" | "saveProfile" | "activateModel" | "stopRuntime" | "runBenchmark" | "runHybridTextTest" | "updatePreference";
+export type LocalAiOperation = "refresh" | "discoverModels" | "saveProfile" | "activateModel" | "renameModel" | "deleteModel" | "stopRuntime" | "runBenchmark" | "runHybridTextTest" | "updatePreference";
 export interface LocalAiControlCenterProps {
   snapshot?: LocalAiControlSnapshot;
   recommendation?: LocalAiRecommendation;
@@ -106,6 +108,8 @@ export interface LocalAiControlCenterProps {
   onDiscoverModels?: () => void | Promise<void>;
   onSaveProfile?: (profile: OperatingProfile) => void | Promise<void>;
   onActivateModel?: (modelId: string) => void | Promise<void>;
+  onRenameModel?: (modelId: string, filename: string) => void | Promise<void>;
+  onDeleteModel?: (modelId: string) => void | Promise<void>;
   onStopRuntime?: () => void | Promise<void>;
   onRunBenchmark?: (modelId: string) => void | Promise<void>;
   onRunHybridTextTest?: (prompt: string) => void | Promise<void>;
@@ -139,6 +143,8 @@ export default function LocalAiControlCenter({
   onDiscoverModels,
   onSaveProfile,
   onActivateModel,
+  onRenameModel,
+  onDeleteModel,
   onStopRuntime,
   onRunBenchmark,
   onRunHybridTextTest,
@@ -278,7 +284,7 @@ export default function LocalAiControlCenter({
             return <article key={model.modelId} className={`rounded-xl border p-3 ${selectedModelId === model.modelId ? "border-cyan-300/20 bg-cyan-300/[0.035]" : "border-white/[0.07] bg-black/15"}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold text-slate-100">{model.displayName}</p><p className="mt-1 break-all font-mono text-[10px] text-slate-500">{model.modelPath}</p><p className="mt-1 break-all font-mono text-[10px] text-slate-600">SHA-256 {model.fileSha256}</p><div className="mt-2 flex flex-wrap gap-2"><Badge className={statusClass(model.compatibilityStatus)}>{model.compatibilityStatus}</Badge><Badge className="border border-white/10 bg-white/[0.04] text-slate-300">{formatBytes(model.sizeBytes)}</Badge>{model.modelFamily ? <Badge className="border border-white/10 bg-white/[0.04] text-slate-300">{model.modelFamily}</Badge> : null}{isActive ? <Badge className="border border-emerald-300/25 bg-emerald-300/10 text-emerald-200">Active</Badge> : null}</div></div>
-                <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" aria-pressed={selectedModelId === model.modelId} onClick={() => setSelectedModelId(model.modelId)} className="h-8 border-white/10 px-2 text-[10px]">Select</Button><Button type="button" size="sm" onClick={() => { if (!activationEnabled) return; const confirmation = unverified ? `Verify ${model.displayName} using the temporary loopback KoboldCpp sidecar, then activate it on the main runtime?` : `Activate ${model.displayName}${activeModel && !isActive ? " and replace the currently active model" : ""}?`; if (!window.confirm(confirmation)) return; void onActivateModel?.(model.modelId); }} disabled={!onActivateModel || pending.activateModel || isActive || !activationEnabled} title={!managerEvidenceReady ? "Activation disabled: manager, installed runtime, or runtime SHA-256 evidence is unavailable" : !activationEligible ? "Activation disabled: model is marked incompatible" : !model.fileSha256 ? "Activation disabled: registered file identity is missing" : unverified ? "Explicitly run sidecar verification, then activate" : "Explicitly activate the verified model"} className="h-8 bg-cyan-400 px-2 text-[10px] text-slate-950 hover:bg-cyan-300">{pending.activateModel ? <Loader2 className="mr-1 size-3 animate-spin" /> : null}{activationLabel}</Button></div>
+                <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" aria-pressed={selectedModelId === model.modelId} onClick={() => setSelectedModelId(model.modelId)} className="h-8 border-white/10 px-2 text-[10px]">Select</Button><Button type="button" size="sm" onClick={() => { if (!activationEnabled) return; const confirmation = unverified ? `Verify ${model.displayName} using the temporary loopback KoboldCpp sidecar, then activate it on the main runtime?` : `Activate ${model.displayName}${activeModel && !isActive ? " and replace the currently active model" : ""}?`; if (!window.confirm(confirmation)) return; void onActivateModel?.(model.modelId); }} disabled={!onActivateModel || pending.activateModel || isActive || !activationEnabled} title={!managerEvidenceReady ? "Activation disabled: manager, installed runtime, or runtime SHA-256 evidence is unavailable" : !activationEligible ? "Activation disabled: model is marked incompatible" : !model.fileSha256 ? "Activation disabled: registered file identity is missing" : unverified ? "Explicitly run sidecar verification, then activate" : "Explicitly activate the verified model"} className="h-8 bg-cyan-400 px-2 text-[10px] text-slate-950 hover:bg-cyan-300">{pending.activateModel ? <Loader2 className="mr-1 size-3 animate-spin" /> : null}{activationLabel}</Button><Button type="button" size="sm" variant="outline" disabled={!onRenameModel || pending.renameModel || isActive} title={isActive ? "Stop or activate another model before renaming" : "Rename the managed GGUF file"} onClick={() => { const filename = window.prompt("New .gguf filename", model.modelPath.split(/[\\/]/).pop() ?? "model.gguf"); if (!filename || !window.confirm(`Rename this downloaded model to ${filename.trim()}?`)) return; void onRenameModel?.(model.modelId, filename.trim()); }} className="h-8 border-white/10 px-2 text-[10px]"><Pencil className="mr-1 size-3" />Rename</Button><Button type="button" size="sm" variant="outline" disabled={!onDeleteModel || pending.deleteModel || isActive} title={isActive ? "Stop or activate another model before deleting" : "Delete the downloaded GGUF and registry entry"} onClick={() => { if (!window.confirm(`Delete ${model.displayName} and its downloaded GGUF file? This also removes its benchmark history.`)) return; void onDeleteModel?.(model.modelId); }} className="h-8 border-red-300/20 px-2 text-[10px] text-red-200 hover:bg-red-300/10"><Trash2 className="mr-1 size-3" />Delete</Button></div>
               </div>
               <div className="mt-3 rounded-lg border border-white/[0.06] bg-black/20 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">Latest benchmark</p><p className="text-[10px] text-slate-500">{run ? `${run.status} · ${run.verified ? "verified" : "not verified"} · ${formatDate(run.startedAt)}` : "No benchmark run"}</p></div>{run?.verified ? <><MetricsLine value={run.metrics} verified /><p className="mt-2 text-[10px] text-slate-500">Overall score: {run.overallScore === null || run.overallScore === undefined ? "Not measured" : formatNumber(run.overallScore)}</p></> : <p className="mt-2 text-[10px] text-slate-500">{run ? "Metrics not shown: this run is not verified." : "Not measured."}</p>}</div>
             </article>;

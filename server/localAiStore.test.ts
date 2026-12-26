@@ -87,7 +87,7 @@ function runnerOutput(modelId: string, modelFileSha256: string, overrides: Parti
 
 beforeEach(() => {
   sqlite.exec("DELETE FROM ryze_local_ai_benchmark_runs; DELETE FROM ryze_local_ai_preferences; DELETE FROM ryze_local_ai_models;");
-  for (const name of ["test-model.gguf", ...Array.from({ length: sequence + 3 }, (_, i) => `model-${i + 1}.gguf`)]) {
+  for (const name of ["test-model.gguf", "renamed-model.gguf", ...Array.from({ length: sequence + 3 }, (_, i) => `model-${i + 1}.gguf`)]) {
     rmSync(path.join(managedModels, name), { force: true });
   }
 });
@@ -115,6 +115,23 @@ describe("owner-scoped local AI registry and preferences", () => {
     expect(store.getModel(2, registered.modelId)).toBeNull();
     expect(store.listModels(2)).toEqual([]);
     expect(store.listModels(1)).toHaveLength(1);
+  });
+
+  it("renames and deletes managed models without crossing owner or active-model boundaries", async () => {
+    const model = await registerDefault(1);
+    const originalBytes = readFileSync(model.modelPath);
+    const renamed = await store.renameModel(1, model.modelId, "renamed-model.gguf");
+    expect(renamed.modelPath).toBe(path.join(managedModels, "renamed-model.gguf"));
+    expect(readFileSync(renamed.modelPath)).toEqual(originalBytes);
+    await expect(store.renameModel(1, model.modelId, "renamed-model.gguf")).resolves.toMatchObject({ modelId: model.modelId });
+    await expect(store.renameModel(1, model.modelId, "bad-name.txt")).rejects.toThrow(/single \.gguf filename/);
+    store.updatePreferences(1, { selectedModelId: model.modelId });
+    await expect(store.deleteModel(1, model.modelId)).rejects.toThrow(/active model cannot be deleted/);
+    store.updatePreferences(1, { selectedModelId: null });
+    await expect(store.deleteModel(2, model.modelId)).rejects.toThrow(/does not belong to this owner/);
+    await expect(store.deleteModel(1, model.modelId)).resolves.toEqual({ modelId: model.modelId, filename: "renamed-model.gguf" });
+    expect(store.getModel(1, model.modelId)).toBeNull();
+    expect(() => readFileSync(path.join(managedModels, "renamed-model.gguf"))).toThrow();
   });
 
   it("rejects paths outside the configured directory, non-GGUF files, symlinks, and forged identity fields", async () => {

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { createReadStream, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import { rename as renameFile, unlink as unlinkFile } from "node:fs/promises";
 import path from "node:path";
 import type Database from "better-sqlite3";
 import { getSqliteDatabase } from "./db";
@@ -325,6 +326,53 @@ export class LocalAiStore implements LocalAiReadStore {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'GGUF', ?, ?, 'unverified', ?, ?, ?)`)
       .run(modelId, ownerId, displayName, modelFamily, parameterCount, quantization, identity.sizeBytes, contextCapacity, identity.modelPath, identity.fileSha256, knownLimitationsJson, now, now);
     return this.getModel(ownerId, modelId)!;
+  }
+
+  async renameModel(ownerIdInput: number, modelIdInput: string, filenameInput: string): Promise<LocalAiModel> {
+    const ownerId = requireOwnerId(ownerIdInput);
+    const modelId = validateId(modelIdInput, "Model ID");
+    const model = this.getModel(ownerId, modelId);
+    if (!model) throw new Error("The selected model does not belong to this owner.");
+    if (this.getPreferences(ownerId).selectedModelId === modelId) throw new Error("The active model cannot be renamed. Stop or activate another model first.");
+    const filename = normalizeText(filenameInput, "Model filename", 160)!;
+    if (filename !== path.basename(filename) || /[\\/\0]/.test(filename) || path.extname(filename).toLowerCase() !== ".gguf") {
+      throw new Error("Model filename must be a single .gguf filename without a directory path.");
+    }
+    const source = ensureWithinManagedDirectory(this.root, model.modelPath);
+    const target = path.join(this.root, filename);
+    if (path.resolve(target) === path.resolve(source)) return model;
+    try { lstatSync(target); throw new Error("A model with that filename already exists."); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    await renameFile(source, target);
+    try {
+      const identity = await identityFromDisk(this.root, target);
+      if (identity.fileSha256 !== model.fileSha256 || identity.sizeBytes !== model.sizeBytes) throw new Error("Renamed model identity changed unexpectedly.");
+      this.sqlite.prepare("UPDATE ryze_local_ai_models SET modelPath = ?, updatedAt = ? WHERE ownerId = ? AND modelId = ?").run(identity.modelPath, Date.now(), ownerId, modelId);
+      return this.getModel(ownerId, modelId)!;
+    } catch (error) {
+      try { await renameFile(target, source); } catch { /* preserve the original error */ }
+      throw error;
+    }
+  }
+
+  async deleteModel(ownerIdInput: number, modelIdInput: string): Promise<{ modelId: string; filename: string }> {
+    const ownerId = requireOwnerId(ownerIdInput);
+    const modelId = validateId(modelIdInput, "Model ID");
+    const model = this.getModel(ownerId, modelId);
+    if (!model) throw new Error("The selected model does not belong to this owner.");
+    if (this.getPreferences(ownerId).selectedModelId === modelId) throw new Error("The active model cannot be deleted. Stop or activate another model first.");
+    const source = ensureWithinManagedDirectory(this.root, model.modelPath);
+    await unlinkFile(source);
+    try {
+      const transaction = this.sqlite.transaction(() => {
+        this.sqlite.prepare("DELETE FROM ryze_local_ai_benchmark_runs WHERE ownerId = ? AND modelId = ?").run(ownerId, modelId);
+        this.sqlite.prepare("DELETE FROM ryze_local_ai_preferences WHERE ownerId = ? AND selectedModelId = ?").run(ownerId, modelId);
+        this.sqlite.prepare("DELETE FROM ryze_local_ai_models WHERE ownerId = ? AND modelId = ?").run(ownerId, modelId);
+      });
+      transaction();
+    } catch (error) {
+      throw new Error(`Model file was deleted, but its registry cleanup failed: ${error instanceof Error ? error.message : "unknown database error"}`);
+    }
+    return { modelId, filename: path.basename(source) };
   }
 
   getModel(ownerIdInput: number, modelIdInput: string): LocalAiModel | null {

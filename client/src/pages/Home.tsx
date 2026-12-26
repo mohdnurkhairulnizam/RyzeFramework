@@ -274,6 +274,14 @@ export default function Home() {
     onSuccess: async () => { await refreshLocalAi(); toast.success("Model activation completed and verified."); },
     onError: error => toast.error(error.message),
   });
+  const localAiRenameModel = trpc.ryze.localAiRenameModel.useMutation({
+    onSuccess: async result => { await refreshLocalAi(); toast.success(`Model renamed to ${result.displayName}.`); },
+    onError: error => toast.error(error.message),
+  });
+  const localAiDeleteModel = trpc.ryze.localAiDeleteModel.useMutation({
+    onSuccess: async result => { await refreshLocalAi(); toast.success(`Deleted ${result.filename}.`); },
+    onError: error => toast.error(error.message),
+  });
   const localAiStopModel = trpc.ryze.localAiStopModel.useMutation({
     onSuccess: async result => { await refreshLocalAi(); toast.success(result.stopped ? "KoboldCpp runtime stop verified." : "Stop request returned."); },
     onError: error => toast.error(error.message),
@@ -833,6 +841,8 @@ export default function Home() {
             discoverModels: localAiDiscoverModels.isPending,
             saveProfile: localAiUpdatePreferences.isPending,
             activateModel: localAiActivateModel.isPending,
+            renameModel: localAiRenameModel.isPending,
+            deleteModel: localAiDeleteModel.isPending,
             stopRuntime: localAiStopModel.isPending,
             runBenchmark: localAiBenchmark.isPending,
             runHybridTextTest: localAiHybridTest.isPending,
@@ -842,6 +852,8 @@ export default function Home() {
             refresh: localAiControl.error?.message || localAiRecommendation.error?.message,
             saveProfile: localAiUpdatePreferences.error?.message,
             activateModel: localAiActivateModel.error?.message,
+            renameModel: localAiRenameModel.error?.message,
+            deleteModel: localAiDeleteModel.error?.message,
             stopRuntime: localAiStopModel.error?.message,
             runBenchmark: localAiBenchmarkError || undefined,
             runHybridTextTest: localAiHybridTest.error?.message,
@@ -852,6 +864,8 @@ export default function Home() {
           onDiscoverModels={() => localAiDiscoverModels.mutate()}
           onSaveProfile={saveLocalAiProfile}
           onActivateModel={modelId => localAiActivateModel.mutate({ modelId })}
+          onRenameModel={(modelId, filename) => localAiRenameModel.mutate({ modelId, filename })}
+          onDeleteModel={modelId => localAiDeleteModel.mutate({ modelId })}
           onStopRuntime={() => localAiStopModel.mutate()}
           onRunBenchmark={runLocalAiBenchmark}
           onRunHybridTextTest={value => localAiHybridTest.mutate({ prompt: value })}

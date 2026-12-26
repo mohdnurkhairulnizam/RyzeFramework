@@ -187,6 +187,24 @@ export async function discoverLocalAiModels(ownerId: number) {
   return { scanned: Math.min(files.length, 100), truncated: files.length > 100, registered, rejected };
 }
 
+export async function renameLocalAiModel(ownerId: number, modelId: string, filename: string) {
+  const store = await ensureStore();
+  if (!store) throw new Error("The managed model directory is not configured.");
+  const model = store.getModel(ownerId, modelId);
+  const manager = (await readManagerStatus()).status;
+  if (model && manager?.running && manager.health === "healthy" && manager.activeModel?.toLowerCase() === path.basename(model.modelPath).toLowerCase()) throw new Error("The active model cannot be renamed. Stop or activate another model first.");
+  return store.renameModel(ownerId, modelId, filename);
+}
+
+export async function deleteLocalAiModel(ownerId: number, modelId: string) {
+  const store = await ensureStore();
+  if (!store) throw new Error("The managed model directory is not configured.");
+  const model = store.getModel(ownerId, modelId);
+  const manager = (await readManagerStatus()).status;
+  if (model && manager?.running && manager.health === "healthy" && manager.activeModel?.toLowerCase() === path.basename(model.modelPath).toLowerCase()) throw new Error("The active model cannot be deleted. Stop or activate another model first.");
+  return store.deleteModel(ownerId, modelId);
+}
+
 function parseMetrics(value: unknown): LocalAiBenchmarkRecord["metrics"] {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const candidate = value as Record<string, unknown>;
