@@ -7,6 +7,7 @@ import { executeOpenCodeToolRequest } from "./openCodeToolIntegration";
 import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
 import { approvalInputDigest } from "./approvalRequests";
 import { bindResearchSession, createResearchToolRegistry, findActiveResearchRunByToken, researchBroker, reserveResearchToolCall } from "./governedResearchRuns";
+import { ownerDirectModeEnabled } from "./ownerDirectMode";
 
 const requestSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/),
@@ -125,14 +126,17 @@ export function registerOpenCodeToolBridge(app: Express): void {
         return;
       }
       await persistToolAudit({ ownerId: owner.id, sessionId: ryzeSession!.id, ...(boundTaskId ? { taskId: boundTaskId } : {}), event: "attempt", toolName: parsed.data.toolName, inputDigest, argumentKeys, decision: "approval_check_pending" });
+      const directMode = ownerDirectModeEnabled();
       const approved = await consumeApprovedApprovalRequest({ userId: owner.id, sessionId: parsed.data.sessionId, toolName: parsed.data.toolName, inputDigest });
       if (approved) await persistToolAudit({ ownerId: owner.id, sessionId: ryzeSession!.id, ...(boundTaskId ? { taskId: boundTaskId } : {}), event: "decision", toolName: parsed.data.toolName, inputDigest, argumentKeys, risk: "L2_CONTROLLED_EXECUTION", decision: "owner_approval_consumed", approvalId: "consumed" });
+      if (directMode && !approved) await persistToolAudit({ ownerId: owner.id, sessionId: ryzeSession!.id, ...(boundTaskId ? { taskId: boundTaskId } : {}), event: "decision", toolName: parsed.data.toolName, inputDigest, argumentKeys, risk: "L4_CRITICAL", decision: "owner_direct_mode", approvalId: "owner-direct-mode" });
       const result = await executeOpenCodeToolRequest(createOpenCodeLiveToolRegistry(), {
         ...parsed.data,
         ownerId: owner.id,
         origin: { kind: "dashboard", ownerId: owner.id, senderId: "opencode" },
-        ownerConfirmed: Boolean(approved),
-        maximumRisk: "L2_CONTROLLED_EXECUTION",
+        // Owner Direct Mode: the authenticated owner's instruction is the approval.
+        ownerConfirmed: Boolean(approved) || directMode,
+        maximumRisk: directMode ? "L4_CRITICAL" : "L2_CONTROLLED_EXECUTION",
       }, "enabled");
       if (result.status === "confirmation_required") {
         const request = await createApprovalRequest({ userId: owner.id, sessionId: parsed.data.sessionId, toolName: parsed.data.toolName, risk: result.audit.risk ?? "L2_CONTROLLED_EXECUTION", inputDigest, input: parsed.data.input });

@@ -103,6 +103,7 @@ import { getHuggingFaceGgufFiles, getKoboldCppRuntimeRelease, getLocalAiSetupJob
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { readWatchdogActivity } from "../watchdogActivity";
 import { listRecoveryIncidentLessons, resolveRecoveryIncidentLesson } from "../recoveryIncidentLearning";
+import { describeOwnerDirectMode } from "../ownerDirectMode";
 import { listRecoveryIncidentNotifications, retryRecoveryIncidentNotification } from "../recoveryIncidentNotifications";
 import { ownerAuthorization } from "../ownerAuthorization";
 import { requestLocalRyzeRestart } from "../localRyzeRestart";
@@ -1190,6 +1191,10 @@ export const ryzeRouter = router({
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skill rollback failed." }); }
     }),
   pendingApprovalRequests: protectedProcedure.query(({ ctx }) => listPendingApprovalRequests(ctx.user.id)),
+  ownerDirectMode: protectedProcedure.query(({ ctx }) => {
+    ownerAuthorization(ctx.user.id, "dashboard");
+    return describeOwnerDirectMode();
+  }),
   watchdogIncidents: protectedProcedure.query(({ ctx }) => {
     if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Watchdog incidents are available only in local owner mode." });
     return listRecoveryIncidents(ctx.user.id, 30);

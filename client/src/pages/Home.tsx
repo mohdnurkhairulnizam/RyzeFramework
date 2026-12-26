@@ -330,6 +330,10 @@ export default function Home() {
     enabled: isAuthenticated,
     refetchInterval: 15000,
   });
+  const ownerDirectMode = trpc.ryze.ownerDirectMode.useQuery(undefined, {
+    enabled: localBuild && isAuthenticated,
+    refetchInterval: 30000,
+  });
   const pendingApprovals = trpc.ryze.pendingApprovalRequests.useQuery(undefined, {
     enabled: localBuild && isAuthenticated,
     refetchInterval: 1500,
@@ -975,9 +979,22 @@ export default function Home() {
           privateRestoreRunning={privateRestore.isPending}
         />
       )}
-      {activeView === "settings" && localBuild ? <><WatchdogActivityPanel activity={watchdogActivity.data} /><WatchdogRecoveryPanel incidents={watchdogIncidents.data ?? []} /></> : null}
+      {activeView === "settings" && localBuild ? <><OwnerDirectModeBanner mode={ownerDirectMode.data} /><WatchdogActivityPanel activity={watchdogActivity.data} /><WatchdogRecoveryPanel incidents={watchdogIncidents.data ?? []} /></> : null}
       </div>
     </DashboardLayout>
+  );
+}
+
+function OwnerDirectModeBanner({ mode }: { mode?: { enabled: boolean; policy: string; source: string; detail: string } }) {
+  if (!mode) return null;
+  return (
+    <div className={`rounded-xl border px-4 py-3 text-sm ${mode.enabled ? "border-amber-300/30 bg-amber-300/10 text-amber-100" : "border-slate-300/20 bg-slate-300/5 text-slate-200"}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold">Owner Direct Mode: {mode.enabled ? "ON" : "OFF"}</span>
+        <span className="text-xs opacity-80">policy {mode.policy} · source {mode.source}</span>
+      </div>
+      <p className="mt-1 text-xs opacity-80">{mode.detail}</p>
+    </div>
   );
 }
 

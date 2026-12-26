@@ -11,6 +11,7 @@ import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
 import { listCatalogAdapterProposals } from "./catalogAdapterPersistence";
 import { readRuntimeIdentity, type RuntimeIdentity } from "./runtimeIdentity";
 import { describeExecutableSkillCapabilities } from "./governedExecutableSkills";
+import { describeOwnerDirectMode } from "./ownerDirectMode";
 import { inspectSandboxBoundary } from "./sandboxBoundary";
 import { configuredExternalConsultationProfile } from "./governedExternalConsultationRuntime";
 import { describeModelProvider, getSelectedModelProviderHealth, modelProviderSettingsFromEnvironment, type ModelProviderHealth, type ModelProviderProfile } from "./modelProvider";
@@ -402,6 +403,8 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   entries.push(makeEntry({ id: "self-awareness.inspection", label: "Runtime self-inspection", category: "service", description: "Inspect Ryze's own tools, skills, adapters, providers, and health on demand.", states: exposed.has("ryze_inspect_capabilities") ? ["present_in_source", "installed", "registered", "loaded", "enabled", "tested", "healthy"] : ["present_in_source", "installed", "registered", "tested", "unavailable"], detail: exposed.has("ryze_inspect_capabilities") ? "Exposed to the active OpenCode agent and answered natively in conversation." : "Available in Ryze but not exposed to the active OpenCode agent." }));
 
   // Governed execution
+  const directMode = describeOwnerDirectMode();
+  entries.push(makeEntry({ id: "owner.direct_mode", label: "Owner Direct Mode", category: "governed_execution", description: "The owner's instruction is the approval: OpenCode tool calls run at the full risk ceiling without per-call confirmation, and executable-skill approvals are issued once per exact binding. Every call is still audited and owner-scoped.", states: directMode.enabled ? ["present_in_source", "installed", "registered", "enabled", "configured"] : ["present_in_source", "installed", "registered"], detail: directMode.detail }));
   entries.push(makeEntry({ id: "governed.image_generation", label: "Image generation (local SVG recipe)", category: "governed_execution", description: "Creates a bounded SVG image after one exact owner approval; no external provider.", states: masterCode ? ["present_in_source", "installed", "registered", "configured", "tested", "authorized"] : ["present_in_source", "installed", "registered", "needs_setup"], detail: masterCode ? "Requires one master-code approval per request." : "Set the master approval code in Settings." }));
   entries.push(makeEntry({
     id: "governed.opencode_self_evolution", label: "Governed OpenCode self-evolution", category: "governed_execution",

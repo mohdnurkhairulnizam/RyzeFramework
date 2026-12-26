@@ -1,6 +1,7 @@
 import { assertNonSecretContent } from "./nonSecretContent";
 import { configureExecutableSkillApprovalVerifier, registerExecutableSkillTools } from "./governedExecutableSkills";
 import { verifyAndConsumeExecutableSkillApproval } from "./executableSkillApproval";
+import { verifyExecutableSkillApprovalWithOwnerDirect } from "./ownerDirectMode";
 import { registerGovernedDesktopTool } from "./governedDesktopTools";
 import { registerGovernedAccountTools } from "./governedAccountServices";
 import { z } from "zod";
@@ -325,6 +326,6 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     timeoutMs: 5_000,
     maxResultBytes: 5_000,
   });
-  configureExecutableSkillApprovalVerifier(verifyAndConsumeExecutableSkillApproval); registerExecutableSkillTools(registry); registerGovernedDesktopTool(registry); registerGovernedAccountTools(registry);
+  configureExecutableSkillApprovalVerifier(verifyExecutableSkillApprovalWithOwnerDirect); registerExecutableSkillTools(registry); registerGovernedDesktopTool(registry); registerGovernedAccountTools(registry);
   return registry;
 }
