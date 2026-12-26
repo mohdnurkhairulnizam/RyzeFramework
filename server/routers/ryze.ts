@@ -105,6 +105,7 @@ import { readWatchdogActivity } from "../watchdogActivity";
 import { listRecoveryIncidentLessons, resolveRecoveryIncidentLesson } from "../recoveryIncidentLearning";
 import { describeOwnerDirectMode } from "../ownerDirectMode";
 import { createOwnerAutomation, deleteOwnerAutomation, listOwnerAutomations, setOwnerAutomationStatus } from "../ownerAutomations";
+import { listOwnerSubagents, spawnOwnerSubagent } from "../ownerSubagents";
 import { listRecoveryIncidentNotifications, retryRecoveryIncidentNotification } from "../recoveryIncidentNotifications";
 import { ownerAuthorization } from "../ownerAuthorization";
 import { requestLocalRyzeRestart } from "../localRyzeRestart";
@@ -1219,6 +1220,22 @@ export const ryzeRouter = router({
     .mutation(async ({ ctx, input }) => {
       ownerAuthorization(ctx.user.id, "dashboard");
       return { deleted: await deleteOwnerAutomation(ctx.user.id, input.automationId) };
+    }),
+  subagents: protectedProcedure
+    .input(z.object({ parentTaskId: z.string().max(100).optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      return listOwnerSubagents(ctx.user.id, { limit: 30, ...(input?.parentTaskId ? { parentTaskId: input.parentTaskId } : {}) });
+    }),
+  spawnSubagent: protectedProcedure
+    .input(z.object({ goal: z.string().trim().min(8).max(2000), context: z.string().max(4000).optional(), parentTaskId: z.string().max(100).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try {
+        const spawned = await spawnOwnerSubagent({ ownerId: ctx.user.id, goal: input.goal, ...(input.context ? { context: input.context } : {}), ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}) });
+        void spawned.done.catch(() => undefined);
+        return { subagentId: spawned.subagentId, childTaskId: spawned.childTaskId, status: spawned.status };
+      } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Sub-agent could not be spawned." }); }
     }),
   watchdogIncidents: protectedProcedure.query(({ ctx }) => {
     if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Watchdog incidents are available only in local owner mode." });

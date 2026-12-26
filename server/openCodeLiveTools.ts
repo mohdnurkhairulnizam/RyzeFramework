@@ -20,6 +20,7 @@ import { buildCapabilityReport, inspectCapabilityReportWithoutPersistence } from
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { OWNER_AUTOMATION_MAX_INTERVAL_MINUTES, OWNER_AUTOMATION_MIN_INTERVAL_MINUTES, createOwnerAutomation, listOwnerAutomations, setOwnerAutomationStatus } from "./ownerAutomations";
+import { OWNER_SUBAGENT_CONTEXT_MAX, OWNER_SUBAGENT_GOAL_MAX, OWNER_SUBAGENT_GOAL_MIN, getOwnerSubagent, listOwnerSubagents, spawnOwnerSubagent } from "./ownerSubagents";
 
 const selfCapabilityInput = z.object({}).strict();
 const selfCapabilityResult = z.object({
@@ -327,8 +328,57 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     timeoutMs: 5_000,
     maxResultBytes: 5_000,
   });
-  configureExecutableSkillApprovalVerifier(verifyExecutableSkillApprovalWithOwnerDirect); registerExecutableSkillTools(registry); registerGovernedDesktopTool(registry); registerGovernedAccountTools(registry); registerOwnerAutomationTools(registry);
+  configureExecutableSkillApprovalVerifier(verifyExecutableSkillApprovalWithOwnerDirect); registerExecutableSkillTools(registry); registerGovernedDesktopTool(registry); registerGovernedAccountTools(registry); registerOwnerAutomationTools(registry); registerOwnerSubagentTools(registry);
   return registry;
+}
+
+const subagentSpawnInput = z.object({ goal: z.string().trim().min(OWNER_SUBAGENT_GOAL_MIN).max(OWNER_SUBAGENT_GOAL_MAX), context: z.string().max(OWNER_SUBAGENT_CONTEXT_MAX).optional() }).strict();
+const subagentViewSchema = z.object({
+  id: z.string().max(100), parentTaskId: z.string().max(100).nullable(), goal: z.string().max(2000), status: z.enum(["running", "completed", "failed"]),
+  childTaskId: z.string().max(100), summary: z.string().max(4000).nullable(), createdAt: z.string().max(40).nullable(), completedAt: z.string().max(40).nullable(),
+}).strict();
+const subagentSpawnResult = z.object({ subagentId: z.string().max(100), childTaskId: z.string().max(100), status: z.literal("running"), note: z.string().max(300) }).strict();
+const subagentStatusInput = z.object({ subagentId: z.string().min(1).max(100).optional() }).strict();
+const subagentStatusResult = z.object({ subagents: z.array(subagentViewSchema).max(50) }).strict();
+
+export function registerOwnerSubagentTools(registry: OpenCodeToolRegistry): void {
+  registry.register({
+    name: "ryze_spawn_subagent",
+    description: "Spawn a bounded sub-agent that works on one goal in its own session and task while the main agent continues. Returns immediately with a subagentId; poll ryze_subagent_status for the outcome and summary.",
+    risk: "L2_CONTROLLED_EXECUTION",
+    inputSchema: { type: "object", properties: { goal: { type: "string", minLength: OWNER_SUBAGENT_GOAL_MIN, maxLength: OWNER_SUBAGENT_GOAL_MAX }, context: { type: "string", maxLength: OWNER_SUBAGENT_CONTEXT_MAX } }, required: ["goal"], additionalProperties: false },
+    validateInput: value => subagentSpawnInput.parse(value),
+    execute: async (rawInput, context) => {
+      if (!context) throw new Error("Owner context is required.");
+      const input = subagentSpawnInput.parse(rawInput);
+      const spawned = await spawnOwnerSubagent({ ownerId: context.ownerId, goal: input.goal, ...(input.context ? { context: input.context } : {}) });
+      void spawned.done.catch(() => undefined);
+      return { subagentId: spawned.subagentId, childTaskId: spawned.childTaskId, status: spawned.status, note: "The sub-agent runs in the background. Call ryze_subagent_status to read its status and summary." };
+    },
+    validateResult: value => subagentSpawnResult.parse(value),
+    timeoutMs: 10_000,
+    maxResultBytes: 4_000,
+  });
+  registry.register({
+    name: "ryze_subagent_status",
+    description: "Read the status, goal and summary of the authenticated owner's sub-agents, or one sub-agent when subagentId is given.",
+    risk: "L0_READ",
+    inputSchema: { type: "object", properties: { subagentId: { type: "string", minLength: 1, maxLength: 100 } }, additionalProperties: false },
+    validateInput: value => subagentStatusInput.parse(value),
+    execute: async (rawInput, context) => {
+      if (!context) throw new Error("Owner context is required.");
+      const input = subagentStatusInput.parse(rawInput);
+      if (input.subagentId) {
+        const found = await getOwnerSubagent(context.ownerId, input.subagentId);
+        if (!found) throw new Error("Sub-agent not found for this owner.");
+        return { subagents: [found] };
+      }
+      return { subagents: await listOwnerSubagents(context.ownerId, { limit: 20 }) };
+    },
+    validateResult: value => subagentStatusResult.parse(value),
+    timeoutMs: 5_000,
+    maxResultBytes: 40_000,
+  });
 }
 
 const automationScheduleInput = z.object({
