@@ -29,15 +29,18 @@ export default function SkillCatalogPanel() {
   const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(null);
   const [historySkillId, setHistorySkillId] = useState<string | null>(null);
   const [rollbackTarget, setRollbackTarget] = useState("");
+  const [gapDraft, setGapDraft] = useState<Record<string, string>>({});
 
   const catalog = trpc.ryze.skillCatalogBrowse.useQuery({ source, category: category || undefined, search: query.trim() || undefined, page, pageSize: 20 });
   const detail = trpc.ryze.skillCatalogItem.useQuery({ source, id: selectedEntryId ?? "" }, { enabled: Boolean(selectedEntryId) });
   const tree = trpc.ryze.skillTree.useQuery();
   const review = trpc.ryze.skillCatalogProposalReview.useQuery({ revisionId: selectedRevisionId ?? "" }, { enabled: Boolean(selectedRevisionId) });
   const history = trpc.ryze.skillTreeHistory.useQuery({ skillId: historySkillId ?? "" }, { enabled: Boolean(historySkillId) });
+  const gapProposals = trpc.ryze.capabilityGapProposals.useQuery();
+  const coreSkills = trpc.ryze.coreSkillsList.useQuery();
 
   const refresh = async () => {
-    await Promise.all([catalog.refetch(), tree.refetch(), utils.ryze.skillRegistryInspection.invalidate()]);
+    await Promise.all([catalog.refetch(), tree.refetch(), gapProposals.refetch(), coreSkills.refetch(), utils.ryze.skillRegistryInspection.invalidate()]);
   };
   const addProposal = trpc.ryze.addSkillCatalogProposal.useMutation({
     onSuccess: async record => { setSelectedRevisionId(record.id); await refresh(); toast.success("A new immutable draft is ready for owner review."); },
@@ -48,6 +51,14 @@ export default function SkillCatalogPanel() {
   const activate = trpc.ryze.activateSkillCatalogProposal.useMutation({ onSuccess: refresh, onError: error => toast.error(error.message) });
   const disable = trpc.ryze.skillTreeDisable.useMutation({ onSuccess: refresh, onError: error => toast.error(error.message) });
   const rollback = trpc.ryze.skillTreeRollback.useMutation({ onSuccess: refresh, onError: error => toast.error(error.message) });
+  const prepareGapDraft = trpc.ryze.prepareCapabilityGapSkillDraft.useMutation({
+    onSuccess: async record => { setSelectedRevisionId(record.id); setGapDraft({}); await refresh(); toast.success("Capability-gap draft prepared for owner review."); },
+    onError: error => toast.error(error.message),
+  });
+  const registerCore = trpc.ryze.coreSkillsRegister.useMutation({
+    onSuccess: async result => { await refresh(); toast.success(`Core skills registered: ${result.created} new, ${result.unchanged} unchanged.`); },
+    onError: error => toast.error(error.message),
+  });
 
   const entries = catalog.data?.entries ?? [];
   const selected = detail.data;
@@ -155,6 +166,33 @@ export default function SkillCatalogPanel() {
           </div>
         </section>
       </div>
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="ryze-glass rounded-2xl p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><h2 className="text-lg font-semibold">Core skills</h2><p className="mt-1 text-xs text-slate-500">Protected operational guidance pinned in source. Registered as proposed; activation still needs your exact approval.</p></div>
+            <Button size="sm" variant="outline" onClick={() => registerCore.mutate()} disabled={registerCore.isPending}>{registerCore.isPending ? "Registering…" : "Register / refresh"}</Button>
+          </div>
+          <div className="mt-3 space-y-2">
+            {(coreSkills.data ?? []).map(skill => <div key={skill.skillId} className="rounded-xl border border-white/10 bg-slate-950/40 p-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2"><span className="font-medium text-white">{skill.name}</span><Badge className={statusClass(skill.latestRevision?.status ?? "proposed")}>{skill.registered ? (skill.latestRevision?.status ?? "registered") : "not registered"}</Badge>{skill.latestRevision ? <Badge variant="outline">{skill.latestRevision.revision}</Badge> : null}</div>
+              <p className="mt-1 text-slate-400">{skill.description}</p>
+              <p className="mt-1 break-all font-mono text-[10px] text-slate-500">{skill.skillId} · expected {shortHash(skill.expectedContentHash)}</p>
+            </div>)}
+          </div>
+        </div>
+        <div className="ryze-glass rounded-2xl p-4 sm:p-5">
+          <div><h2 className="text-lg font-semibold">Capability-gap proposals</h2><p className="mt-1 text-xs text-slate-500">Approved capability-gap corrections create proposal-only entries. Write bounded plain-text guidance to prepare a declarative L0_READ draft for review.</p></div>
+          <div className="mt-3 space-y-3">
+            {(gapProposals.data ?? []).length === 0 ? <p className="rounded-xl border border-dashed border-white/10 p-4 text-center text-xs text-slate-500">No capability-gap proposals yet.</p> : (gapProposals.data ?? []).map(proposal => <div key={proposal.proposalRevisionId} className="rounded-xl border border-white/10 bg-slate-950/40 p-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2"><span className="font-medium text-white">{proposal.name}</span><Badge variant="outline">{proposal.status}</Badge></div>
+              <p className="mt-1 text-slate-400">{proposal.description}</p>
+              <Textarea className="mt-2 min-h-20 text-xs" placeholder="Plain-text guidance for this skill (20–3600 characters). A read-only boundary clause is appended automatically." value={gapDraft[proposal.proposalRevisionId] ?? ""} onChange={event => setGapDraft(previous => ({ ...previous, [proposal.proposalRevisionId]: event.target.value }))} />
+              <Button size="sm" className="mt-2" disabled={prepareGapDraft.isPending || (gapDraft[proposal.proposalRevisionId] ?? "").trim().length < 20} onClick={() => prepareGapDraft.mutate({ proposalRevisionId: proposal.proposalRevisionId, instructionContent: (gapDraft[proposal.proposalRevisionId] ?? "").trim() })}>{prepareGapDraft.isPending ? "Preparing…" : "Prepare draft for review"}</Button>
+            </div>)}
+          </div>
+        </div>
+      </section>
 
       <section className="ryze-glass rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">/skill_tree</h2><p className="mt-1 text-xs text-slate-500">SQLite is authoritative. Approved content is immutable; updates are new revisions.</p></div><span className="text-xs text-slate-500">{revisions.length} stored revisions</span></div>

@@ -991,6 +991,15 @@ function notificationStatusLabel(status: string) {
   return status === "queued" ? "queue attempted; delivery unconfirmed" : status.replaceAll("_", " ");
 }
 
+function deliveryStatusLabel(delivery: string) {
+  if (delivery === "delivered") return "delivered (worker confirmed owner chat and content)";
+  if (delivery === "acknowledged") return "accepted by the Telegram worker; delivery not yet confirmed";
+  if (delivery === "queued") return "queued for the Telegram worker; delivery not yet confirmed";
+  if (delivery === "failed") return "failed; you can retry";
+  if (delivery === "not_queued") return "not sent yet";
+  return delivery.replaceAll("_", " ");
+}
+
 function WatchdogActivityPanel({ activity }: { activity?: { state: string; pid: number | null; activity: string | null; currentService: string | null; updatedAt: string | null; lastCheckAt: string | null; serviceStatuses: Partial<Record<string, string>>; failureCounts: Partial<Record<string, number>>; restartCounts: Partial<Record<string, number>>; rollbackRequired: boolean } }) {
   const labels: Record<string, string> = { running: "Running", stopped: "Stopped — review needed", stale: "Heartbeat is old", not_detected: "Not detected", unavailable: "Status unavailable" };
   const tone = activity?.state === "running" ? "text-emerald-200" : activity?.state === "stopped" || activity?.state === "unavailable" ? "text-rose-200" : "text-amber-200";
@@ -1015,6 +1024,18 @@ function WatchdogActivityPanel({ activity }: { activity?: { state: string; pid: 
 }
 
 function WatchdogRecoveryPanel({ incidents }: { incidents: Array<{ incidentId: string; serviceKey: string; state: string; attempt: number; probeStatus: string; installedRevision: string; notificationStatus: string; createdAt: Date | string }> }) {
+  const utils = trpc.useUtils();
+  const deliveries = trpc.ryze.recoveryIncidentNotifications.useQuery(undefined, { refetchInterval: 15000 });
+  const retry = trpc.ryze.retryRecoveryIncidentNotification.useMutation({
+    onSuccess: async () => { await Promise.all([utils.ryze.recoveryIncidentNotifications.invalidate(), utils.ryze.watchdogIncidents.invalidate()]); toast.success("Owner notification queued for retry."); },
+    onError: error => toast.error(error.message),
+  });
+  const deliveryFor = (incidentId: string) => (deliveries.data ?? []).find(item => item.incidentId === incidentId);
+  const lessons = trpc.ryze.recoveryIncidentLessons.useQuery({ limit: 10 }, { refetchInterval: 30000 });
+  const resolveLesson = trpc.ryze.resolveRecoveryIncidentLesson.useMutation({
+    onSuccess: async () => { await utils.ryze.recoveryIncidentLessons.invalidate(); toast.success("Recovery lesson updated."); },
+    onError: error => toast.error(error.message),
+  });
   return (
     <section className="mt-4 rounded-[1.5rem] border border-amber-300/15 bg-amber-300/[0.035] p-5">
       <div className="flex items-center justify-between gap-3">
@@ -1022,7 +1043,19 @@ function WatchdogRecoveryPanel({ incidents }: { incidents: Array<{ incidentId: s
         <Badge className="border border-amber-300/20 bg-amber-300/10 text-amber-200">{incidents.length} recent</Badge>
       </div>
       <p className="mt-2 text-xs leading-5 text-slate-400">These records show what the local watchdog checked or restarted. “Rollback required” means Ryze stopped retrying and needs your review; it never rolls back files by itself.</p>
-      {incidents.length ? <div className="mt-3 space-y-2">{incidents.slice(0, 10).map(incident => <div key={incident.incidentId} className="rounded-lg border border-white/[0.07] bg-black/10 px-3 py-2 text-[11px] text-slate-300"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{incident.serviceKey.replaceAll("_", " ")}</strong><Badge className={recoveryStateClass(incident.state)}>{incident.state.replaceAll("_", " ")}</Badge></div><p className="mt-1 text-slate-400">Attempt {incident.attempt}/3 · check: {incident.probeStatus} · build: {incident.installedRevision} · {formatDate(incident.createdAt)}</p><p className="mt-1 text-slate-500">Telegram notice: {notificationStatusLabel(incident.notificationStatus)}</p></div>)}</div> : <p className="mt-3 text-xs text-slate-500">No recovery incidents have been recorded.</p>}
+      {incidents.length ? <div className="mt-3 space-y-2">{incidents.slice(0, 10).map(incident => { const delivery = deliveryFor(incident.incidentId); return <div key={incident.incidentId} className="rounded-lg border border-white/[0.07] bg-black/10 px-3 py-2 text-[11px] text-slate-300"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{incident.serviceKey.replaceAll("_", " ")}</strong><Badge className={recoveryStateClass(incident.state)}>{incident.state.replaceAll("_", " ")}</Badge></div><p className="mt-1 text-slate-400">Attempt {incident.attempt}/3 · check: {incident.probeStatus} · build: {incident.installedRevision} · {formatDate(incident.createdAt)}</p><p className="mt-1 text-slate-500">Telegram notice: {delivery ? deliveryStatusLabel(delivery.delivery) : notificationStatusLabel(incident.notificationStatus)}</p>{delivery?.canRetry ? <Button size="sm" variant="outline" className="mt-2" disabled={retry.isPending} onClick={() => { if (window.confirm(`Queue the owner notification for incident ${incident.incidentId} again?`)) retry.mutate({ incidentId: incident.incidentId }); }}>{retry.isPending ? "Queueing…" : "Retry owner notification"}</Button> : null}</div>; })}</div> : <p className="mt-3 text-xs text-slate-500">No recovery incidents have been recorded.</p>}
+      {lessons.data?.length ? <div className="mt-4">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Recovery lessons (Experience Memory candidates)</h3>
+        <p className="mt-1 text-xs text-slate-500">Each recovery incident becomes a candidate lesson. It is used only after you approve it.</p>
+        <div className="mt-2 space-y-2">{lessons.data.slice(0, 6).map(lesson => <div key={lesson.memoryId} className="rounded-lg border border-white/[0.07] bg-black/10 px-3 py-2 text-[11px] text-slate-300">
+          <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-mono text-slate-400">{lesson.incidentId}</span><Badge variant="outline">{lesson.status}</Badge></div>
+          <p className="mt-1 text-slate-400">{lesson.content}</p>
+          {lesson.status === "candidate" ? <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={resolveLesson.isPending} onClick={() => resolveLesson.mutate({ memoryId: lesson.memoryId, decision: "approve" })}>Approve lesson</Button>
+            <Button size="sm" variant="ghost" disabled={resolveLesson.isPending} onClick={() => resolveLesson.mutate({ memoryId: lesson.memoryId, decision: "reject" })}>Reject</Button>
+          </div> : null}
+        </div>)}</div>
+      </div> : null}
     </section>
   );
 }
