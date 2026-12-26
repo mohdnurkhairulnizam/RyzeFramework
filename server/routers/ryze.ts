@@ -107,6 +107,7 @@ import { ownerAuthorization } from "../ownerAuthorization";
 import { requestLocalRyzeRestart } from "../localRyzeRestart";
 import { browseSkillCatalog, getSkillCatalogEntry } from "../skillCatalog";
 import { activateSkillCatalogProposal, approveSkillCatalogProposal, createSkillCatalogProposal, disableSkillTreeEntry, reviewSkillCatalogProposal, rollbackSkillTreeEntry, validateSkillCatalogProposal } from "../skillCatalogGovernance";
+import { activateCapabilityGapSkillDraft, approveCapabilityGapSkillDraft, disableCapabilityGapSkill, listCapabilityGapProposals, prepareCapabilityGapSkillDraft, reviewCapabilityGapSkillDraft, rollbackCapabilityGapSkill, validateCapabilityGapSkillDraft } from "../capabilityGapSkillDraft";
 import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
 import { createCatalogAdapterProposal } from "../catalogAdapterEvolution";
 import { approveCatalogAdapterProposal, blockCatalogAdapterProposal, editCatalogAdapterProposal, getCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, restoreCatalogAdapterProposal, retryBlockedCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
@@ -1075,6 +1076,64 @@ export const ryzeRouter = router({
     .mutation(async ({ ctx, input }) => {
       ownerAuthorization(ctx.user.id, "dashboard");
       try { return await rollbackSkillTreeEntry(ctx.user.id, input.skillId, input.targetRevision); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill rollback failed." }); }
+    }),
+  capabilityGapProposals: adminProcedure.query(({ ctx }) => {
+    ownerAuthorization(ctx.user.id, "dashboard");
+    return listCapabilityGapProposals(ctx.user.id);
+  }),
+  prepareCapabilityGapSkillDraft: adminProcedure
+    .input(z.object({
+      proposalRevisionId: z.string().trim().regex(/^skillprop_[A-Za-z0-9_-]{10,30}$/),
+      instructionContent: z.string().trim().min(20).max(3600),
+      name: z.string().trim().min(1).max(160).optional(),
+      description: z.string().trim().min(1).max(2000).optional(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await prepareCapabilityGapSkillDraft(ctx.user.id, input); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Capability-gap skill draft could not be prepared." }); }
+    }),
+  capabilityGapSkillDraftReview: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/) }))
+    .query(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await reviewCapabilityGapSkillDraft(ctx.user.id, input.revisionId); }
+      catch (error) { throw new TRPCError({ code: "NOT_FOUND", message: error instanceof Error ? error.message : "Capability-gap skill draft was not found." }); }
+    }),
+  validateCapabilityGapSkillDraft: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await validateCapabilityGapSkillDraft(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill draft validation failed." }); }
+    }),
+  approveCapabilityGapSkillDraft: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await approveCapabilityGapSkillDraft(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill draft approval failed." }); }
+    }),
+  activateCapabilityGapSkillDraft: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await activateCapabilityGapSkillDraft(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill draft activation failed." }); }
+    }),
+  disableCapabilityGapSkill: adminProcedure
+    .input(z.object({ skillId: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await disableCapabilityGapSkill(ctx.user.id, input.skillId); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill could not be disabled." }); }
+    }),
+  rollbackCapabilityGapSkill: adminProcedure
+    .input(z.object({ skillId: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80), targetRevision: z.string().trim().regex(/^(?:v?[1-9]\d*(?:\.\d+){0,2})$/i).max(40) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await rollbackCapabilityGapSkill(ctx.user.id, input.skillId, input.targetRevision); }
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill rollback failed." }); }
     }),
   pendingApprovalRequests: protectedProcedure.query(({ ctx }) => listPendingApprovalRequests(ctx.user.id)),
