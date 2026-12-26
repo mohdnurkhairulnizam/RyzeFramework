@@ -48,6 +48,26 @@ Get-Content (Join-Path $env:LOCALAPPDATA 'Programs\RyzeFramework\ryze-source-rev
 
 **PASS**: status code `200` and revision `6bc06902b43dd7c5d5e853e6f1170446e22c35f8`. Open `http://127.0.0.1:3777/` in the browser and log in with your owner password.
 
+## Provider prerequisite — complete before rerunning Steps 3–7
+
+Steps 3–7 are dashboard-chat tests, so they require a working planning model in addition to the Ryze server and OpenCode bridge. In **Settings**, check the selected FreeLLMAPI profile and its models/health status, then send one ordinary short chat message. The status endpoint alone is not sufficient: a provider can report a catalog while rejecting completions because of quota, rate limit, invalid model selection, or an upstream outage.
+
+**PASS**: the provider is configured and an ordinary chat receives a model reply. **FAIL/remediation**: if the activity entry says `OpenCode reported a provider/model rate limit` or `OpenCode reported a model/provider error`, do not interpret that as a direct-mode failure and do not repeatedly replay automation or sub-agent prompts. Wait for the provider quota window, repair the selected FreeLLMAPI profile/model, or select a reachable local provider supported by this installation, restart Ryze, and verify one ordinary chat reply first. The exact provider error, provider key, and private response body must not be pasted.
+
+For a provider-only failure, an owner may use this non-secret loopback check from PowerShell (it prints status and response headers, not the response body):
+
+```powershell
+$base = 'http://127.0.0.1:31415/v1'
+$key = (Get-Content (Join-Path $env:LOCALAPPDATA 'Programs\RyzeFramework\.env') | Where-Object { $_ -match '^RYZE_FREELLMAPI_API_KEY=' } | Select-Object -Last 1)
+if ($key -match '^RYZE_FREELLMAPI_API_KEY="(.*)"$') { $token = $Matches[1] } else { $token = '' }
+if ([string]::IsNullOrWhiteSpace($token)) { throw 'FreeLLMAPI key is not configured; use Settings to configure the selected provider.' }
+$r = Invoke-WebRequest -UseBasicParsing -Uri "$base/models" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 10
+"Provider models status: $($r.StatusCode)"
+"Provider remaining quota header: $($r.Headers['X-RateLimit-Remaining'])"
+```
+
+This check is only a prerequisite. A `200` response does not prove a chat completion works; send the short ordinary chat and wait for a real answer before continuing.
+
 ## Step 3 — T2 Owner Direct Mode is ON (dashboard + prompt)
 
 Open **Settings** in the dashboard. A banner appears at the top of the local settings panels:
@@ -75,7 +95,7 @@ Use ryze_simulate_controlled_script with scriptName owner-direct-test.ps1, scrip
 - Ryze does **not** stop and ask for a confirmation, and no new row appears in the dashboard's pending approvals list.
 - The task activity log contains a decision entry with `"decision":"owner_direct_mode"`.
 
-**FAIL**: Ryze replies that owner confirmation is required, or a 409/confirmation request appears. That means direct mode is off — check that `.env` in `%LOCALAPPDATA%\Programs\RyzeFramework` does not contain `RYZE_OWNER_DIRECT_MODE=0`.
+**FAIL**: Ryze replies that owner confirmation is required, or a 409/confirmation request appears. That means direct mode is off — check that `.env` in `%LOCALAPPDATA%\Programs\RyzeFramework` does not contain `RYZE_OWNER_DIRECT_MODE=0`. If the activity instead says `OpenCode reported a provider/model rate limit` or `OpenCode reported a model/provider error`, the tool was not reached; complete the provider prerequisite above and rerun this prompt once.
 
 ## Step 5 — T4 automation loop (chat prompt)
 
@@ -116,7 +136,7 @@ Spawn a sub-agent with ryze_spawn_subagent. Goal: "List the files in the owner's
 - A later `ryze_subagent_status` shows that id with `status: "completed"` and a non-empty summary.
 - A separate session named `Sub-agent ...` exists with a completed task.
 
-**FAIL**: the spawn call errors, or the sub-agent stays `running` for more than ~5 minutes with no model output (check the Ryze console / OpenCode is running and FreeLLMAPI is reachable).
+**FAIL**: the spawn call errors, or the sub-agent stays `running` for more than ~5 minutes with no model output (check the Ryze console / OpenCode is running and the provider prerequisite above is PASS). A provider rate-limit/model error is not evidence that spawning or automation authorization failed; repair the provider before retrying, and inspect the preserved partial evidence first if the activity entry reports it.
 
 ## Step 7 — T6 GitHub skill acquired as Ryze's own executable ability (chat prompt)
 
@@ -136,19 +156,28 @@ Use ryze_skill_acquire_github_revision with repository "<owner>/<repo>", ref "ma
 
 **Expected on a VM without Hyper-V**: the evidence names the provider `unsafe-host` and boundary `authorized-unsafe` (owner-authorized direct host execution, default on Windows). If activation instead fails closed with a sandbox-provider message, paste the exact message back — that is the WS2 containment gate, not a direct-mode failure.
 
-**FAIL**: any step returns `confirmation_required` (direct mode off), a digest/binding mismatch (re-run the previous step and reuse the approvalId it returned), or the acquire step rejects the repository/commit.
+**FAIL**: any step returns `confirmation_required` (direct mode off), a digest/binding mismatch (re-run the previous step and reuse the approvalId it returned), or the acquire step rejects the repository/commit. If the whole prompt is blocked before the first tool result by a provider/model error, this is an untested provider failure, not a GitHub-skill result; repair the provider and rerun once.
 
-## Step 8 — T7 migration: private backup and restore (dashboard)
+## Step 8 — T7 migration: dashboard migration controls (dashboard)
 
-In **Settings → Private backup**: create a private backup, confirm it appears in the list with a verified status. The **restore** button applies a selected backup on the next start ("Migrate from this Ryze backup"). This is the existing owner-facing migration path (backup → restore/move to another install); it was not changed in this package.
+In **Settings**, use the panel headed **Target Windows computer baseline**. Its **Run operational baseline** action is a safe diagnostic rehearsal: it writes a protected baseline and tests a temporary copy without replacing live data. It is not a migration package and cannot be restored from the migration controls.
 
-**PASS**: a new backup appears in the list and reports verified. Do not run a restore unless you intend to replace this installation's data.
+The portable migration controls in the same panel are:
 
-## Step 9 — T8 boundaries to be aware of (no test needed)
+- **Create full Ryze migration snapshot** — creates the secret-bearing portable migration ZIP from current Ryze state. Protect it during transfer.
+- **Migrate from a backup** — selects a discovered snapshot, with the newest backup selected by default.
+- **Migrate from selected backup** — queues a replacement restore for the next start and creates a protected rollback copy first. This is the destructive/replacement action; do not run it during a rehearsal.
+- **Computer migration** → **Export portable JSON** — exports database-backed sessions, tasks, logs, memory, skills, settings and a file manifest. Reconfigure secrets locally after migration; this is an export, not a full secret-bearing ZIP restore.
+
+**PASS (safe rehearsal)**: `Run operational baseline` completes, or an existing snapshot is listed with its name and timestamp. Do not run **Migrate from selected backup** unless you intend to replace this installation's portable Ryze state on the next start. A migration snapshot contains secrets and provider keys when present; do not paste its contents or path if it exposes private data.
+
+## Step 9 — T8 boundaries (not tested in the previous run)
 
 - Ryze will not add fingerprint spoofing, stealth, or CAPTCHA/anti-bot bypass. When a site shows a CAPTCHA or access restriction, Ryze stops and reports it.
 - Interactive browser control uses Browser Use MCP when installed (`Setup-BrowserUse.cmd`); desktop control in the live tool registry is still limited to `ryze_desktop_list_windows` (visible-window metadata). Mouse/keyboard injection and screen capture are not implemented.
 - Sub-agents and automations run while Ryze is running; automations do not fire while Ryze is stopped.
+
+This step remains **not tested**. Do not mark Stage 3 complete from the previous Windows run. If you choose to test it later, record only the observed browser/desktop boundary behavior and stop at any CAPTCHA or anti-bot restriction.
 
 ## Step 10 — What to paste back
 
