@@ -76,7 +76,7 @@ export default function DashboardLayout({ children, sidebar, contentClassName = 
         </SidebarFooter>
       </Sidebar>
       <SidebarInset className="min-h-screen bg-background text-foreground">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-white/8 bg-[#090d16]/80 px-4 backdrop-blur-xl md:hidden">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-white/8 bg-background/90 px-4 backdrop-blur-xl md:hidden">
           <SidebarTrigger className="text-slate-200 hover:bg-white/[0.08]" />
           <span className="text-sm font-semibold text-white">PROJECT RYZE Sandbox</span>
         </header>
