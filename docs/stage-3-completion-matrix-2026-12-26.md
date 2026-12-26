@@ -2,7 +2,7 @@
 
 **Branch:** `feature/stage3-koboldcpp-hybrid`
 **Handoff commit:** `13870a81cbe9cfafd48c0928d1e02cdfca460fdf`
-**Commits added in this continuation:** `f10ffd6` (recovery incidents → Experience Memory candidates), `ad12978` (capability-gap proposals → evolving skill drafts), `cea463d` (protected core skills registration), `9e321a2` (notification delivery derived from worker acks + owner retry)
+**Commits added in this continuation:** `f10ffd6` (recovery incidents → Experience Memory candidates), `ad12978` (capability-gap proposals → evolving skill drafts), `cea463d` (protected core skills registration), `9e321a2` (notification delivery derived from worker acks + owner retry), `1044608` (this matrix and memory entries), `8c72da9` (dashboard wiring for the new owner actions)
 **Evidence classes used below:** repository/sandbox (Linux, synthetic temp SQLite), owner-reported (owner-side Windows evidence already in the ledger), target-environment (not performed here).
 
 ## Status statement
@@ -34,6 +34,7 @@
 | `ad12978` | WP-6: approved capability-gap proposal → bounded declarative evolving-skill draft (L0_READ only, boundary clause appended, hash-bound), with follow-up revisions, rollback, disable | `server/capabilityGapSkillDraft.ts`, `server/routers/ryze.ts`, tests | 6 new; 35 focused passed with adjacent skill suites |
 | `cea463d` | Criterion 1: protected core skills registered (8 pinned definitions, tier `core`, startup registration, reserved IDs), same owner lifecycle | `server/coreSkills.ts`, `server/_core/index.ts`, `server/db.ts`, `server/routers/ryze.ts`, tests | 5 new; 24 focused passed with adjacent skill suites |
 | `9e321a2` | Criterion 11: notification delivery derived from worker acks; owner retry with distinct reply key; worker-online guard | `server/recoveryIncidentNotifications.ts`, `server/watchdogApi.ts`, `server/db.ts`, `server/routers/ryze.ts`, tests | 6 new; 19 focused passed with watchdog suites |
+| `8c72da9` | Dashboard wiring: core skills list + register/refresh, capability-gap guidance textarea + prepare-draft action, recovery lesson approve/reject, notification delivery state + retry button | `client/src/components/SkillCatalogPanel.tsx`, `client/src/pages/Home.tsx` | `pnpm check` and `pnpm build:local` PASS; full Vitest 151 files / 958 tests passed. No browser or UI interaction test was run in the sandbox |
 
 Full validation after the last commit: `pnpm check` PASS; `pnpm test` 151 files passed / 7 skipped, 958 tests passed / 23 skipped; `pnpm worker:test` 27/27; `pnpm build:local` PASS (non-fatal bundle-size warning only); `python3 -m unittest discover -s tests -p 'test_*.py'` 15/15; `git diff --check` clean.
 
@@ -56,7 +57,7 @@ Full validation after the last commit: `pnpm check` PASS; `pnpm test` 151 files 
 
 1. **Target-Windows watchdog and notification acceptance (criteria 7–12):** run the current package on the intended Windows installation, trigger a bounded recovery, confirm the incident record, the owner Telegram notification delivery (now observable as `delivered`), and diagnostic preservation. No `pwsh`, Hyper-V, Telegram worker, or KoboldCpp runtime exists in this sandbox.
 2. **WS2 executable-skill containment (criteria 1–2, 5–6):** verified Hyper-V VM / OS containment evidence on the owner device. Direct-host execution remains uncontained and is not WS2 security acceptance.
-3. **Owner dashboard UX for the new procedures:** the 26 Dec procedures (`coreSkills*`, `capabilityGap*`, `recoveryIncidentLessons`, `resolveRecoveryIncidentLesson`, `recoveryIncidentNotifications`, `retryRecoveryIncidentNotification`) are owner-authorized tRPC endpoints like the existing skill-tree procedures; the React dashboard panels do not yet render controls for them. This is repository work that remains open, not an owner-only gate.
+3. **Owner dashboard UX acceptance:** the 26 Dec procedures (`coreSkills*`, `capabilityGap*`, `recoveryIncidentLessons`, `resolveRecoveryIncidentLesson`, `recoveryIncidentNotifications`, `retryRecoveryIncidentNotification`) are wired into the skill panel (`SkillCatalogPanel.tsx`) and the recovery panel in `Home.tsx` (commit `8c72da9`); the existing skill-tree review section operates on any owner-scoped revision, including core skills and capability-gap drafts. Type-check and local build pass, but no browser or UI interaction was tested in this sandbox, and the owner has not yet exercised these controls on Windows.
 4. **Separate external incident:** the Telegram Browser Use / FreeLLMAPI provider failure remains unresolved unless new verifiable evidence appears; it was not replayed.
 
 ## 5. What would change the Stage 3 status
