@@ -134,23 +134,23 @@ Spawn a sub-agent with ryze_spawn_subagent. Goal: "List the files in the owner's
 
 ## Step 7 — T6 GitHub skill acquired as Ryze's own executable ability (chat prompt)
 
-Prerequisite: a **public** GitHub repository you control that contains `skill.json`, `index.mjs` and `test.mjs` at its root (the files in `docs/ws2-live-fixture` of this repository are a known-good fixture), and its full 40-character commit SHA. Acquisition requires the exact commit, not a branch name.
+Prerequisite: a **public** GitHub repository you control that contains `skill.json`, `index.mjs` and `test.mjs` at its root (the files in `docs/ws2-live-fixture` of this repository are a known-good fixture). Give Ryze either `owner/repository` or the public GitHub URL. The ref is optional and defaults to `main`; the acquisition tool resolves it to a full 40-character commit SHA and records that immutable provenance before testing.
 
-Paste (replace the three placeholders):
+Paste this prompt, replacing the repository placeholder. You do not need to provide a commit SHA:
 
 ```text
-Use ryze_skill_acquire_github_revision with repository "<owner>/<repo>", ref "main", commit "<40-character-commit-sha>". Show me the returned revisionId, status and the approvalId in approvalRequirement. Then call ryze_skill_test_github_revision with that revisionId and approvalId, show me its status and evidence digest. Then call ryze_skill_activate_executable with the same revisionId and approvalId, and finally run it with ryze_skill_run_executable using skillId "bounded-math" and input {"value": 21}. Show every tool result.
+Use the public GitHub repository "<owner>/<repo>". Acquire its default branch as Ryze's own executable ability, resolve and report the exact immutable commit SHA, revisionId, status and approvalId in approvalRequirement. Then call ryze_skill_test_github_revision with that revisionId and approvalId, show its status and evidence digest. Then call ryze_skill_activate_executable with the same revisionId and approvalId, and finally run it with ryze_skill_run_executable using skillId "bounded-math" and input {"value": 21}. Translate this ordinary-language request into the required bounded tool workflow; do not ask me to calculate or supply the commit SHA unless acquisition cannot resolve the public ref. Show every tool result.
 ```
 
 **PASS**:
-- `ryze_skill_acquire_github_revision` returns a `revisionId` starting with `skill_revision_` and an `approvalRequirement.approvalId`.
+- `ryze_skill_acquire_github_revision` returns a `revisionId` starting with `skill_revision_`, an `approvalRequirement.approvalId`, and the resolved exact commit in its recorded GitHub provenance.
 - `ryze_skill_test_github_revision` returns `TESTED` with an evidence digest and **no** confirmation prompt (Owner Direct Mode issues and consumes the single-use approval for that exact binding).
 - `ryze_skill_activate_executable` returns `ACTIVE`.
 - `ryze_skill_run_executable` returns a completed result whose output contains `sum: 42` (the fixture writes `{"sum": input.value * 2}`).
 
 **Expected on a VM without Hyper-V**: the evidence names the provider `unsafe-host` and boundary `authorized-unsafe` (owner-authorized direct host execution, default on Windows). If activation instead fails closed with a sandbox-provider message, paste the exact message back — that is the WS2 containment gate, not a direct-mode failure.
 
-**FAIL**: any step returns `confirmation_required` (direct mode off), a digest/binding mismatch (re-run the previous step and reuse the approvalId it returned), or the acquire step rejects the repository/commit. If the whole prompt is blocked before the first tool result by a provider/model error, this is an untested provider failure, not a GitHub-skill result; repair the provider and rerun once.
+**FAIL**: any step returns `confirmation_required` (direct mode off), a digest/binding mismatch (re-run the previous step and reuse the approvalId it returned), or the acquire step cannot resolve the public repository/ref. If the whole prompt is blocked before the first tool result by a provider/model error, this is an untested provider failure, not a GitHub-skill result; repair the provider and rerun once.
 
 ## Step 8 — T7 migration: the two owner migration actions (dashboard)
 
