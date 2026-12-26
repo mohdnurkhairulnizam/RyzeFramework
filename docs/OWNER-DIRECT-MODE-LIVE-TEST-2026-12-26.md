@@ -54,19 +54,13 @@ Steps 3–7 are dashboard-chat tests, so they require a working planning model i
 
 **PASS**: the provider is configured and an ordinary chat receives a model reply. **FAIL/remediation**: if the activity entry says `OpenCode reported a provider/model rate limit` or `OpenCode reported a model/provider error`, do not interpret that as a direct-mode failure and do not repeatedly replay automation or sub-agent prompts. Wait for the provider quota window, repair the selected FreeLLMAPI profile/model, or select a reachable local provider supported by this installation, restart Ryze, and verify one ordinary chat reply first. The exact provider error, provider key, and private response body must not be pasted.
 
-For a provider-only failure, an owner may use this non-secret loopback check from PowerShell (it prints status and response headers, not the response body):
+Do **not** read or paste the `.env` file. A FreeLLMAPI profile configured in the dashboard is stored through Ryze's encrypted owner-scoped profile path and may not appear as a readable `RYZE_FREELLMAPI_API_KEY` line in `.env`; an empty-token request will produce `Invalid API key` and is not useful evidence. Verify the provider only through **Settings** and the dashboard's masked profile/status display, then send this ordinary chat message:
 
-```powershell
-$base = 'http://127.0.0.1:31415/v1'
-$key = (Get-Content (Join-Path $env:LOCALAPPDATA 'Programs\RyzeFramework\.env') | Where-Object { $_ -match '^RYZE_FREELLMAPI_API_KEY=' } | Select-Object -Last 1)
-if ($key -match '^RYZE_FREELLMAPI_API_KEY="(.*)"$') { $token = $Matches[1] } else { $token = '' }
-if ([string]::IsNullOrWhiteSpace($token)) { throw 'FreeLLMAPI key is not configured; use Settings to configure the selected provider.' }
-$r = Invoke-WebRequest -UseBasicParsing -Uri "$base/models" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 10
-"Provider models status: $($r.StatusCode)"
-"Provider remaining quota header: $($r.Headers['X-RateLimit-Remaining'])"
+```text
+Reply with exactly: provider smoke test passed.
 ```
 
-This check is only a prerequisite. A `200` response does not prove a chat completion works; send the short ordinary chat and wait for a real answer before continuing.
+**PASS**: the dashboard shows an active configured profile and the chat returns the expected model reply. **FAIL**: copy the **Master diagnostic console** from Settings. If the profile is missing or invalid, use **Settings → FreeLLMAPI → Save and use profile**, restart Ryze, and repeat the smoke test. Never paste the API key or raw provider response.
 
 ## Step 3 — T2 Owner Direct Mode is ON (dashboard + prompt)
 
