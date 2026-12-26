@@ -106,6 +106,9 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_account_execute_prepared_action",
         "ryze_account_read",
         "ryze_account_revoke",
+        "ryze_schedule_automation",
+        "ryze_list_automations",
+        "ryze_set_automation_status",
       ]);
       expect(tools.some(tool => tool.name === "ryze_browser_bridge_browse" || tool.name.startsWith("ryze_browser_"))).toBe(false);
       expect(tools.some(tool => tool.name === "ryze_desktop_list_windows")).toBe(true);

@@ -5,6 +5,7 @@ import { ryzeSelfModificationProposals, ryzeTasks, users } from "../drizzle/sche
 import { recoverGovernedOpenCodeStartup } from "./governedOpenCodeRecovery";
 import { reconcileGovernedDispatchJobs } from "./governedTaskDispatcher";
 import { reconcileSpecialistAssignments } from "./specialistAssignments";
+import { runDueOwnerAutomations } from "./ownerAutomations";
 import { claimExpiredGroupListening, GROUP_LISTENING_EXPIRY_NOTICE, listeningReplyKey, releaseExpiredGroupListeningClaim } from "./groupListening";
 import crypto from "node:crypto";
 
@@ -143,6 +144,8 @@ export async function runApprovedWorkWake(now = new Date()): Promise<WakeResult>
         completedAt: new Date(checkedAt.epochMs),
       });
     }
+    let automationsDue = 0;
+    try { automationsDue = (await runDueOwnerAutomations(new Date(checkedAt.epochMs))).due; } catch { errors += 1; }
     const nowMs = checkedAt.epochMs;
     const imageTasks = await db.select({ id: ryzeTasks.id, userId: ryzeTasks.userId, createdAt: ryzeTasks.createdAt })
       .from(ryzeTasks)
@@ -160,7 +163,7 @@ export async function runApprovedWorkWake(now = new Date()): Promise<WakeResult>
         completedAt: new Date(nowMs),
       });
     }
-    return { checkedAt, checked: rows.length + dueTimers.length, executed: executed + dueTimers.length, skipped: Math.max(0, rows.length + dueTimers.length - executed - dueTimers.length - errors), errors };
+    return { checkedAt, checked: rows.length + dueTimers.length + automationsDue, executed: executed + dueTimers.length + automationsDue, skipped: Math.max(0, rows.length - executed - errors), errors };
   } finally {
     wakeInProgress = false;
   }

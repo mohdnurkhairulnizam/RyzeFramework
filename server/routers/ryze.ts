@@ -104,6 +104,7 @@ import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { readWatchdogActivity } from "../watchdogActivity";
 import { listRecoveryIncidentLessons, resolveRecoveryIncidentLesson } from "../recoveryIncidentLearning";
 import { describeOwnerDirectMode } from "../ownerDirectMode";
+import { createOwnerAutomation, deleteOwnerAutomation, listOwnerAutomations, setOwnerAutomationStatus } from "../ownerAutomations";
 import { listRecoveryIncidentNotifications, retryRecoveryIncidentNotification } from "../recoveryIncidentNotifications";
 import { ownerAuthorization } from "../ownerAuthorization";
 import { requestLocalRyzeRestart } from "../localRyzeRestart";
@@ -1195,6 +1196,30 @@ export const ryzeRouter = router({
     ownerAuthorization(ctx.user.id, "dashboard");
     return describeOwnerDirectMode();
   }),
+  automations: protectedProcedure.query(async ({ ctx }) => {
+    ownerAuthorization(ctx.user.id, "dashboard");
+    return listOwnerAutomations(ctx.user.id);
+  }),
+  createAutomation: protectedProcedure
+    .input(z.object({ name: z.string().trim().min(1).max(120), instruction: z.string().trim().min(1).max(4000), intervalMinutes: z.number().int().min(1).max(525600), firstRunInMinutes: z.number().int().min(0).max(525600).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await createOwnerAutomation({ ownerId: ctx.user.id, ...input }); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Automation could not be created." }); }
+    }),
+  setAutomationStatus: protectedProcedure
+    .input(z.object({ automationId: z.string().min(1).max(100), status: z.enum(["active", "paused"]) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await setOwnerAutomationStatus(ctx.user.id, input.automationId, input.status); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Automation could not be updated." }); }
+    }),
+  deleteAutomation: protectedProcedure
+    .input(z.object({ automationId: z.string().min(1).max(100) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      return { deleted: await deleteOwnerAutomation(ctx.user.id, input.automationId) };
+    }),
   watchdogIncidents: protectedProcedure.query(({ ctx }) => {
     if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Watchdog incidents are available only in local owner mode." });
     return listRecoveryIncidents(ctx.user.id, 30);

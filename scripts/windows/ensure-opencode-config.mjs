@@ -364,6 +364,82 @@ export default {
         options: { codemode: false },
         execute: (input, context) => callRyze("ryze_account_revoke", input, context),
       });
+      editor.add({
+        name: "ryze_schedule_automation",
+        description: "Create a recurring owner automation: an instruction Ryze re-runs on a fixed interval (minutes) while it is running. Each run is a normal owner task executed through the same agent pipeline and audited.",
+        input: {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "instruction": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "intervalMinutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 525600
+            },
+            "firstRunInMinutes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 525600
+            }
+          },
+          "required": [
+            "name",
+            "instruction",
+            "intervalMinutes"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_schedule_automation", input, context),
+      });
+      editor.add({
+        name: "ryze_list_automations",
+        description: "List the authenticated owner's recurring automations with status, interval, next run time, run count and last outcome.",
+        input: {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_list_automations", input, context),
+      });
+      editor.add({
+        name: "ryze_set_automation_status",
+        description: "Pause or resume one of the authenticated owner's recurring automations. Resuming schedules the next run immediately.",
+        input: {
+          "type": "object",
+          "properties": {
+            "automationId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "active",
+                "paused"
+              ]
+            }
+          },
+          "required": [
+            "automationId",
+            "status"
+          ],
+          "additionalProperties": false
+        },
+        options: { codemode: false },
+        execute: (input, context) => callRyze("ryze_set_automation_status", input, context),
+      });
     });
   },
 };
@@ -398,6 +474,9 @@ const toolPermissions = [
   { action: "ryze_account_execute_prepared_action", resource: "*", effect: "allow" },
   { action: "ryze_account_read", resource: "*", effect: "allow" },
   { action: "ryze_account_revoke", resource: "*", effect: "allow" },
+  { action: "ryze_schedule_automation", resource: "*", effect: "allow" },
+  { action: "ryze_list_automations", resource: "*", effect: "allow" },
+  { action: "ryze_set_automation_status", resource: "*", effect: "allow" },
   ...(browserUseInstalled ? [{ action: "browser_use_*", resource: "*", effect: "allow" }] : []),
 ];
 const selectedModel = gatewayConfigured

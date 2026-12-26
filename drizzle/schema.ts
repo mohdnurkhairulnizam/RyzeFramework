@@ -835,4 +835,23 @@ export const ryzeCapabilitySnapshots = sqliteTable("ryze_capability_snapshots", 
   index("ryze_capability_snapshots_owner_idx").on(table.userId, table.createdAt),
 ]);
 
+export const ryzeAutomations = sqliteTable("ryze_automations", {
+  id: text("id").primaryKey(),
+  userId: integer("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  instruction: text("instruction").notNull(),
+  intervalMinutes: integer("intervalMinutes").notNull(),
+  status: text("status", { enum: ["active", "paused"] }).notNull().default("active"),
+  nextRunAt: integer("nextRunAt", { mode: "timestamp_ms" }).notNull(),
+  lastRunAt: integer("lastRunAt", { mode: "timestamp_ms" }),
+  lastTaskId: text("lastTaskId"),
+  lastSessionId: text("lastSessionId"),
+  lastOutcome: text("lastOutcome", { enum: ["completed", "failed"] }),
+  runCount: integer("runCount").notNull().default(0),
+  createdAt: timestampMs("createdAt"),
+  updatedAt: timestampMs("updatedAt"),
+}, (table) => [
+  index("ryze_automations_due_idx").on(table.status, table.nextRunAt),
+]);
+
 export type User = typeof users.$inferSelect;

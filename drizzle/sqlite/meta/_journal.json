@@ -253,6 +253,13 @@
       "when": 1798256040142,
       "tag": "0035_local_ai_registry_and_benchmarks",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798329600000,
+      "tag": "0036_owner_automations",
+      "breakpoints": true
     }
   ]
 }

@@ -28,6 +28,9 @@ describe("live OpenCode Ryze tool registry", () => {
       "ryze_account_execute_prepared_action",
       "ryze_account_read",
       "ryze_account_revoke",
+      "ryze_schedule_automation",
+      "ryze_list_automations",
+      "ryze_set_automation_status",
     ]);
     expect(definitions.map(definition => definition.name).filter(name => name === "ryze_browser_bridge_browse" || name.startsWith("ryze_browser_"))).toEqual([]);
     expect(definitions.map(definition => definition.risk)).toEqual([
@@ -36,6 +39,7 @@ describe("live OpenCode Ryze tool registry", () => {
       "L0_READ", "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION",
       "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION", "L2_CONTROLLED_EXECUTION", "L0_READ",
       "L0_READ", "L1_LOCAL_WRITE", "L2_CONTROLLED_EXECUTION", "L0_READ", "L1_LOCAL_WRITE",
+      "L1_LOCAL_WRITE", "L0_READ", "L1_LOCAL_WRITE",
     ]);
   });
 
