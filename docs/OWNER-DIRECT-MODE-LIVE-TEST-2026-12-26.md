@@ -2,9 +2,9 @@
 
 Date: 26 December 2026
 Branch: `feature/stage3-koboldcpp-hybrid`
-Package revision: `8510eceea29fdf36626ceef791542ba5bf91f835` (`8510ece`)
-Package: `RyzeFramework-Windows-x64-UpdatePackage-8510ece.zip` (790 files)
-SHA-256: `d26aa1d11f0b56a31565272ce267378c288b01412f6c26fa22f0ed85fc9a9fdf`
+Source revision: `420b97fda60cebd44b40f15bbfae3e319a1365b1` (`420b97f`)
+The package filename and SHA-256 are provided with the download artifact.
+
 
 This is an **existing-install source-update package**. It contains application source, scripts and migrations; it does not contain Node, OpenCode, FreeLLMAPI or model weights, and it does not touch your data. Run each step in order. If a step fails, stop and paste the output back; do not continue.
 
@@ -17,11 +17,11 @@ Evidence levels used below: **sandbox-tested** = covered by automated tests in t
 Save the ZIP to your Downloads folder, then paste this whole block into PowerShell:
 
 ```powershell
-$zip = Join-Path $env:USERPROFILE 'Downloads\RyzeFramework-Windows-x64-UpdatePackage-8510ece.zip'
+$zip = Join-Path $env:USERPROFILE 'Downloads\RyzeFramework-Windows-x64-UpdatePackage-420b97f.zip'
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "Downloaded SHA256: $hash"
-if ($hash -ne 'd26aa1d11f0b56a31565272ce267378c288b01412f6c26fa22f0ed85fc9a9fdf') { throw 'SHA-256 mismatch. Re-download the ZIP; do not edit or re-zip it.' }
-$dest = Join-Path $env:TEMP 'RyzeUpdate-8510ece'
+if ($hash -ne 'b033fb86be832e6ae5d8426248f0bdc30ed0c93bea6789f04306ee333abb8924') { throw 'SHA-256 mismatch. Re-download the ZIP; do not edit or re-zip it.' }
+$dest = Join-Path $env:TEMP 'RyzeUpdate-420b97f'
 if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
 Expand-Archive -LiteralPath $zip -DestinationPath $dest
 Get-Content (Join-Path $dest 'RyzeFramework\ryze-source-revision.txt')
