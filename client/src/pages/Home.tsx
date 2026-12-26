@@ -79,6 +79,25 @@ function formatDate(value: Date | string | null | undefined) {
   });
 }
 
+function buildMasterDiagnosticLog(tasks: any[], logs: any[]) {
+  const taskById = new Map(tasks.map(task => [task.id, task]));
+  const lines = [
+    "RYZE MASTER DIAGNOSTIC LOG",
+    `Generated: ${new Date().toISOString()}`,
+    "Scope: owner task activity only; credentials, prompts, raw provider bodies and private file contents are excluded.",
+    "",
+  ];
+  const ordered = [...logs].sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
+  for (const log of ordered.slice(0, 360)) {
+    const task = taskById.get(log.taskId);
+    const taskLabel = task ? `${task.action ?? "task"} ${task.status ?? "unknown"}${task.lifecycleState ? `/${task.lifecycleState}` : ""}` : "task unavailable";
+    const message = String(log.message ?? "").replace(/[\r\n]+/g, " ").slice(0, 2000);
+    lines.push(`[${new Date(log.createdAt ?? 0).toISOString()}] [${String(log.level ?? "info").toUpperCase()}] [${log.actor ?? "system"}] [${taskLabel}] ${message}`);
+  }
+  if (!ordered.length) lines.push("No task activity has been recorded yet.");
+  return lines.join("\n");
+}
+
 function statusTone(status: string) {
   if (status === "COMPLETED")
     return "border-emerald-400/25 bg-emerald-400/10 text-emerald-300";
@@ -967,6 +986,7 @@ export default function Home() {
           runBaseline={() => operationalBaseline.mutate()}
           baselineRunning={operationalBaseline.isPending}
           baselineConsole={baselineConsole}
+          masterLog={buildMasterDiagnosticLog(data?.tasks ?? [], data?.logs ?? [])}
           runPrivateBackup={() => privateBackup.mutate()}
           privateBackupRunning={privateBackup.isPending}
           privateBackups={privateBackups.data ?? []}
@@ -2050,6 +2070,7 @@ function SettingsView({
   runBaseline,
   baselineRunning,
   baselineConsole,
+  masterLog,
   runPrivateBackup,
   privateBackupRunning,
   privateBackups,
@@ -2129,6 +2150,7 @@ function SettingsView({
   runBaseline: () => void;
   baselineRunning: boolean;
   baselineConsole: string;
+  masterLog: string;
   runPrivateBackup: () => void;
   privateBackupRunning: boolean;
   privateBackups: { name: string; backupPath: string; modifiedAt: string; kind: string }[];
@@ -2408,6 +2430,29 @@ function SettingsView({
                 {!privateBackups.length ? <p className="mt-2 text-[11px] text-slate-500">No protected Ryze backups were found under Documents\RyzeFramework-backups.</p> : null}
               </div>
             </div>
+          </section>
+          <section className="rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.04] p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100">
+                <TerminalSquare className="size-4 text-cyan-300" /> Master diagnostic console
+              </div>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  void navigator.clipboard.writeText(masterLog);
+                  toast.success("Master diagnostic log copied to clipboard.");
+                }}
+                className="h-8 rounded-lg border-white/10 px-2 text-xs text-slate-200"
+              >
+                <Copy className="mr-1.5 size-3.5" /> Copy log
+              </Button>
+            </div>
+            <p className="mt-2 text-[11px] leading-5 text-slate-400">
+              This is the single copy-paste diagnostic view for Ryze task activity. It refreshes automatically and excludes credentials, prompts, raw provider response bodies and private file contents. Copy it after a failure and send the text for diagnosis.
+            </p>
+            <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-white/[0.06] bg-[#05070d] p-3 text-[11px] leading-5 text-slate-400">
+              {masterLog}
+            </pre>
           </section>
           {baselineConsole ? (
             <section className="rounded-[1.5rem] border border-white/[0.08] bg-black/30 p-5">

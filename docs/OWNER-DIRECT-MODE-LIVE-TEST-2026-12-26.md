@@ -181,7 +181,7 @@ This step remains **not tested**. Do not mark Stage 3 complete from the previous
 
 ## Step 10 — What to paste back
 
-For each step, paste: the step number, PASS or FAIL, and the console/chat output lines named in the PASS criteria above (trim secrets; never paste `.env`, API keys or passwords). If something fails, paste the full error text and the last ~30 lines of the Ryze console.
+For each step, paste: the step number, PASS or FAIL, and the console/chat output lines named in the PASS criteria above (trim secrets; never paste `.env`, API keys or passwords). If something fails, open **Settings → Master diagnostic console**, click **Copy log**, and paste that complete redacted log here. It refreshes automatically and correlates the recorded Ryze action, task status, actor, severity, timestamp and failure message. Do not paste raw `server.log`, `opencode.log`, `.env`, API keys, provider response bodies, passwords, migration ZIP contents or private file contents; if the master log is unexpectedly showing sensitive text, stop and report that before sharing it.
 
 ## Rollback to strict confirmations
 
