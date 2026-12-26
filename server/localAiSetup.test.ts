@@ -8,11 +8,18 @@ import {
   parseHuggingFaceModelInfo,
   parseHuggingFaceSearch,
   parseKoboldCppRelease,
+  safeModelBasename,
 } from "./localAiSetup";
 
 const root = path.resolve(import.meta.dirname, "..");
 const sha = "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897";
 const revision = "a".repeat(40);
+
+it("preserves KoboldCpp GGUF split-file suffixes in managed filenames", () => {
+  const name = safeModelBasename("unsloth/Qwen3.8-Flash-Next-GGUF", "Qwen3.8-Flash-Next-BF16-0.gguf", sha);
+  expect(name).toBe("unsloth_Qwen3.8-Flash-Next-GGUF__Qwen3.8-Flash-Next-BF16-0.gguf");
+  expect(name).not.toContain(sha.slice(0, 12));
+});
 
 function huggingFaceInfo(overrides: Record<string, unknown> = {}) {
   return {

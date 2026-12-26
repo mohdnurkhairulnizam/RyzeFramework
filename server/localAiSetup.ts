@@ -237,11 +237,16 @@ function modelResolveUrl(repoId: string, revision: string, filename: string) {
   url.searchParams.set("download", "true");
   return url;
 }
-function safeModelBasename(repoId: string, filename: string, sha256: string) {
-  const modelPart = `${repoId.replace("/", "_")}__${path.basename(filename, ".gguf")}`
-    .normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 58);
-  const base = modelPart || "huggingface-model";
-  return `${base}-${sha256.slice(0, 12)}.gguf`;
+export function safeModelBasename(repoId: string, filename: string, _sha256: string) {
+  // Keep the original GGUF leaf name intact. KoboldCpp uses the filename to
+  // recognize split models (for example, `-00001-of-00002.gguf`); appending a
+  // content hash after that suffix can make a valid model look like an
+  // invalid split file. The repository prefix still prevents common name
+  // collisions, while the verified SHA-256 remains stored in the model record.
+  const repoPart = repoId.replace("/", "_").normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 32);
+  const originalPart = path.basename(filename, ".gguf").normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "");
+  const base = `${repoPart || "huggingface-model"}__${originalPart || "model"}`;
+  return `${base}.gguf`;
 }
 async function assertFreeDisk(directory: string, requiredBytes: number) {
   const fs = await statfs(directory);
