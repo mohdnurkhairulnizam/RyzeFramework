@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
+import { useTheme } from "@/contexts/ThemeContext";
 import { FILE_RETENTION_MS } from "@shared/fileRetention";
 import {
   Activity,
@@ -47,6 +48,9 @@ import {
   Eye,
   XCircle,
   Cpu,
+  Check,
+  Moon,
+  Sun,
 } from "lucide-react";
 import {
   ChangeEvent,
@@ -205,6 +209,7 @@ function LocalLogin() {
 
 export default function Home() {
   const { isAuthenticated, loading: authLoading } = useAuth();
+  const { theme, setTheme } = useTheme();
   const utils = trpc.useUtils();
   const { data, isLoading, error } = trpc.ryze.dashboard.useQuery(undefined, {
     enabled: isAuthenticated,
@@ -212,6 +217,7 @@ export default function Home() {
   });
   const [activeView, setActiveView] = useState<View>("workspace");
   const [activeSessionId, setActiveSessionId] = useState<string | undefined>();
+  const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(new Set());
   const [telegramCode, setTelegramCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [prompt, setPrompt] = useState("");
   const [settings, setSettings] = useState({
@@ -535,6 +541,15 @@ export default function Home() {
     },
     onError: mutationError => toast.error(mutationError.message),
   });
+  const deleteSessions = trpc.ryze.deleteSessions.useMutation({
+    onSuccess: async result => {
+      setSelectedSessionIds(new Set());
+      if (activeSessionId && result.sessionIds.includes(activeSessionId)) setActiveSessionId(undefined);
+      await refresh();
+      toast.success(`${result.sessionIds.length} session${result.sessionIds.length === 1 ? "" : "s"} deleted.`);
+    },
+    onError: mutationError => toast.error(mutationError.message),
+  });
   const summarizeSession = trpc.ryze.summarizeSession.useMutation({
     onSuccess: async result => {
       await refresh();
@@ -602,6 +617,27 @@ export default function Home() {
     [data?.tasks, activeSessionId]
   );
 
+  const orderedSessions = useMemo(
+    () => [...(data?.sessions ?? [])].sort((a, b) => new Date(b.updatedAt ?? 0).getTime() - new Date(a.updatedAt ?? 0).getTime()),
+    [data?.sessions]
+  );
+
+  async function saveSelectedContext() {
+    const ids = Array.from(selectedSessionIds);
+    if (!ids.length) return toast.error("Select at least one session first.");
+    let saved = 0;
+    for (const sessionId of ids) {
+      try {
+        await summarizeSession.mutateAsync({ sessionId });
+        saved += 1;
+      } catch {
+        // Continue so one empty session does not prevent saving the rest.
+      }
+    }
+    setSelectedSessionIds(new Set());
+    if (saved) toast.success(`Saved context for ${saved} session${saved === 1 ? "" : "s"}.`);
+  }
+
   const logsFor = (taskId: string) =>
     (data?.logs ?? [])
       .filter(log => log.taskId === taskId)
@@ -658,7 +694,7 @@ export default function Home() {
         <Metric label="Failed" value={failedTasks.length} tone="rose" />
       </div>
       <div className="mb-4 flex items-center justify-between px-2">
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+        <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">
           Control deck
         </p>
         <div className="size-2 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(110,231,183,0.9)]" />
@@ -672,10 +708,10 @@ export default function Home() {
               key={item.id}
               onClick={() => setActiveView(item.id)}
               className={cn(
-                "flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left text-sm transition-all",
+                "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium transition-all",
                 selected
                   ? "bg-gradient-to-r from-cyan-400/15 to-blue-500/10 text-cyan-100 shadow-[inset_0_0_0_1px_rgba(103,232,249,0.12)]"
-                  : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"
+                  : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
               )}
             >
               <Icon
@@ -689,46 +725,31 @@ export default function Home() {
           );
         })}
       </nav>
-      <div className="mt-7 flex items-center justify-between px-2">
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+      <div className="mt-6 rounded-xl border border-white/10 bg-white/[0.025] p-3">
+        <div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">Theme</p><span className="text-xs font-medium text-slate-300">{theme === "dark" ? "Dark" : "Light"}</span></div>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <button onClick={() => setTheme("dark")} className={cn("flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold", theme === "dark" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-400 hover:bg-white/[0.06] hover:text-white")} aria-pressed={theme === "dark"}><Moon className="size-3.5" /> Dark</button>
+          <button onClick={() => setTheme("light")} className={cn("flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold", theme === "light" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-400 hover:bg-white/[0.06] hover:text-white")} aria-pressed={theme === "light"}><Sun className="size-3.5" /> Light</button>
+        </div>
+      </div>
+      <div className="mt-6 flex items-center justify-between px-2">
+        <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">
           Sessions
         </p>
-        <button
-          onClick={() => createSession.mutate({})}
-          disabled={createSession.isPending}
-          className="text-cyan-300 transition hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-          aria-label="Create sandbox session"
-        >
-          <Plus className="size-4" />
-        </button>
+        <div className="flex items-center gap-2">
+          {orderedSessions.length ? <button onClick={() => setSelectedSessionIds(selectedSessionIds.size === orderedSessions.length ? new Set() : new Set(orderedSessions.map(session => session.id)))} className="text-xs font-medium text-slate-300 hover:text-white">{selectedSessionIds.size === orderedSessions.length ? "Clear" : "Select all"}</button> : null}
+          <button onClick={() => createSession.mutate({})} disabled={createSession.isPending} className="text-cyan-300 transition hover:text-white disabled:cursor-not-allowed disabled:opacity-50" aria-label="Create sandbox session"><Plus className="size-4" /></button>
+        </div>
       </div>
+      {selectedSessionIds.size ? <div className="mt-2 grid grid-cols-2 gap-2"><button onClick={saveSelectedContext} disabled={summarizeSession.isPending} className="min-h-9 rounded-lg bg-cyan-300/15 px-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-300/25 disabled:opacity-50">Save context</button><button onClick={() => { if (window.confirm(`Delete ${selectedSessionIds.size} selected session${selectedSessionIds.size === 1 ? "" : "s"}?`)) deleteSessions.mutate({ sessionIds: Array.from(selectedSessionIds) }); }} disabled={deleteSessions.isPending} className="min-h-9 rounded-lg bg-rose-400/10 px-2 text-xs font-semibold text-rose-200 hover:bg-rose-400/20 disabled:opacity-50">Delete selected</button></div> : null}
       <div className="mt-2 space-y-1">
-        {(data?.sessions ?? []).map(session => (
-          <button
-            key={session.id}
-            onClick={() => {
-              setActiveSessionId(session.id);
-              setActiveView("workspace");
-            }}
-            className={cn(
-              "group flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left transition",
-              activeSessionId === session.id
-                ? "bg-white/[0.07] text-white"
-                : "text-slate-400 hover:bg-white/[0.04]"
-            )}
-          >
-            <MessageSquareText
-              className={cn(
-                "size-4 shrink-0",
-                activeSessionId === session.id
-                  ? "text-violet-300"
-                  : "text-slate-600"
-              )}
-            />
-            <span className="truncate text-sm">{session.name}</span>
-            <ChevronRight className="ml-auto size-3.5 opacity-0 transition group-hover:opacity-70" />
-          </button>
-        ))}
+        {orderedSessions.map(session => {
+          const selected = selectedSessionIds.has(session.id);
+          return <div key={session.id} className={cn("group flex items-start gap-2 rounded-xl px-2 py-2 transition", activeSessionId === session.id ? "bg-white/[0.07]" : "hover:bg-white/[0.04]")}>
+            <button onClick={() => setSelectedSessionIds(current => { const next = new Set(current); next.has(session.id) ? next.delete(session.id) : next.add(session.id); return next; })} className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded border", selected ? "border-cyan-300 bg-cyan-300 text-slate-950" : "border-slate-500 text-transparent hover:border-slate-300")} aria-label={`${selected ? "Deselect" : "Select"} ${session.name}`} aria-pressed={selected}>{selected ? <Check className="size-3.5" /> : null}</button>
+            <button onClick={() => { setActiveSessionId(session.id); setActiveView("workspace"); }} className={cn("flex min-w-0 flex-1 items-start gap-2 text-left", activeSessionId === session.id ? "text-white" : "text-slate-300")}><MessageSquareText className={cn("mt-0.5 size-4 shrink-0", activeSessionId === session.id ? "text-violet-300" : "text-slate-500")} /><span className="break-words text-sm leading-5">{session.name}</span><ChevronRight className="ml-auto mt-1 size-3.5 shrink-0 opacity-0 transition group-hover:opacity-70" /></button>
+          </div>;
+        })}
         {!isLoading && !data?.sessions.length ? (
           <p className="rounded-xl border border-dashed border-white/10 px-3 py-3 text-xs leading-5 text-slate-500">
             Your first task creates an isolated testing session.
@@ -739,7 +760,7 @@ export default function Home() {
         <div className="flex items-center gap-2 text-xs font-semibold text-cyan-100">
           <ShieldCheck className="size-4 text-cyan-300" /> Safe mode enforced
         </div>
-        <p className="mt-2 text-xs leading-5 text-slate-500">
+        <p className="mt-2 text-xs leading-5 text-slate-300">
           {localBuild
             ? "OpenCode exposes nine bounded owner-scoped Ryze tools, including self-capability inspection, catalog discovery, an approved weather adapter, governed adapter proposals, and an owner-approved controlled-script simulation. Shell, credentials, and external delivery remain denied."
             : "Shell, external LLM, email, and Telegram actions are disabled in this hosted test environment."}

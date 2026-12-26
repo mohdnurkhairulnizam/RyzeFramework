@@ -4,5 +4,5 @@ import Home from "@/pages/Home";
 import { ThemeProvider } from "./contexts/ThemeContext";
 
 export default function App() {
-  return <ThemeProvider defaultTheme="dark"><TooltipProvider><Home /><Toaster theme="dark" position="top-right" richColors /></TooltipProvider></ThemeProvider>;
+  return <ThemeProvider defaultTheme="dark" switchable><TooltipProvider><Home /><Toaster theme="dark" position="top-right" richColors /></TooltipProvider></ThemeProvider>;
 }

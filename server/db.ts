@@ -1073,6 +1073,19 @@ export async function deleteSessionForUser(userId: number, sessionId: string) {
   return { sessionId, deleted: true };
 }
 
+export async function deleteSessionsForUser(userId: number, sessionIds: string[]) {
+  const ids = Array.from(new Set(sessionIds.map(id => id.trim()).filter(Boolean)));
+  if (!ids.length) throw new Error("Select at least one session.");
+  const db = await requireDb();
+  const owned = await db.select({ id: ryzeSessions.id }).from(ryzeSessions)
+    .where(and(eq(ryzeSessions.userId, userId), inArray(ryzeSessions.id, ids)));
+  if (owned.length !== ids.length) throw new Error("One or more selected sessions are not owned by this account.");
+  await db.transaction(async tx => {
+    await tx.delete(ryzeSessions).where(and(eq(ryzeSessions.userId, userId), inArray(ryzeSessions.id, ids)));
+  });
+  return { sessionIds: ids, deleted: true };
+}
+
 export async function ensureSession(userId: number, preferredSessionId?: string) {
   const db = await requireDb();
   if (preferredSessionId) {

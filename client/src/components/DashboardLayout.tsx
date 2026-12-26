@@ -17,7 +17,7 @@ export default function DashboardLayout({ children, sidebar, contentClassName = 
   const { loading, user, logout } = useAuth();
 
   if (loading) {
-    return <div className="min-h-screen bg-[#090d16]" />;
+    return <div className="min-h-screen bg-background" />;
   }
 
   if (!user) {
@@ -46,7 +46,7 @@ export default function DashboardLayout({ children, sidebar, contentClassName = 
 
   return (
     <SidebarProvider>
-      <Sidebar className="border-r border-white/8 bg-[#0a101b] text-slate-100" collapsible="offcanvas">
+      <Sidebar className="border-r border-white/10 bg-card text-foreground" collapsible="offcanvas">
         <SidebarHeader className="border-b border-white/8 px-4 py-5">
           <div className="flex items-center gap-3">
             <div className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-300 via-blue-500 to-violet-500 shadow-lg shadow-cyan-500/20">
@@ -58,7 +58,7 @@ export default function DashboardLayout({ children, sidebar, contentClassName = 
             </div>
           </div>
         </SidebarHeader>
-        <SidebarContent className="px-3 py-4">{sidebar}</SidebarContent>
+        <SidebarContent className="px-3 py-5">{sidebar}</SidebarContent>
         <SidebarFooter className="border-t border-white/8 p-3">
           <div className="mb-3 flex items-center gap-3 rounded-xl bg-white/[0.04] px-3 py-2.5">
             <Avatar className="size-8 border border-cyan-200/20 bg-cyan-400/10">
@@ -75,7 +75,7 @@ export default function DashboardLayout({ children, sidebar, contentClassName = 
           </Button>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset className="min-h-screen bg-[#090d16] text-slate-100">
+      <SidebarInset className="min-h-screen bg-background text-foreground">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-white/8 bg-[#090d16]/80 px-4 backdrop-blur-xl md:hidden">
           <SidebarTrigger className="text-slate-200 hover:bg-white/[0.08]" />
           <span className="text-sm font-semibold text-white">PROJECT RYZE Sandbox</span>

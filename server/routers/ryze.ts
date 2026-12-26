@@ -7,6 +7,7 @@ import {
   awardSkill,
   createSession,
   deleteSessionForUser,
+  deleteSessionsForUser,
   createTask,
   ensureSession,
   exportUserSandbox,
@@ -1513,6 +1514,9 @@ export const ryzeRouter = router({
   deleteSession: protectedProcedure
     .input(z.object({ sessionId: z.string().trim().min(1).max(100) }))
     .mutation(({ ctx, input }) => deleteSessionForUser(ctx.user.id, input.sessionId)),
+  deleteSessions: protectedProcedure
+    .input(z.object({ sessionIds: z.array(z.string().trim().min(1).max(100)).min(1).max(100) }))
+    .mutation(({ ctx, input }) => deleteSessionsForUser(ctx.user.id, input.sessionIds)),
   summarizeSession: protectedProcedure
     .input(z.object({ sessionId: z.string().trim().min(1).max(100) }))
     .mutation(async ({ ctx, input }) => {
