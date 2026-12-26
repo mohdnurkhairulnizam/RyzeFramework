@@ -23,7 +23,6 @@ import {
   ChevronRight,
   CircleAlert,
   CloudUpload,
-  ClipboardCheck,
   Copy,
   Download,
   ExternalLink,
@@ -210,9 +209,6 @@ export default function Home() {
   const { data, isLoading, error } = trpc.ryze.dashboard.useQuery(undefined, {
     enabled: isAuthenticated,
     refetchInterval: 2200,
-  });
-  const exportQuery = trpc.ryze.exportData.useQuery(undefined, {
-    enabled: false,
   });
   const [activeView, setActiveView] = useState<View>("workspace");
   const [activeSessionId, setActiveSessionId] = useState<string | undefined>();
@@ -554,23 +550,6 @@ export default function Home() {
     },
     onError: mutationError => toast.error(mutationError.message),
   });
-  const operationalBaseline = trpc.ryze.operationalBaseline.useMutation({
-    onSuccess: result => {
-      setBaselineConsole(result.consoleText);
-      void refresh();
-      toast.success(
-        result.ok
-          ? "Operational baseline check completed."
-          : "Baseline check finished with an issue. Review the console."
-      );
-    },
-    onError: mutationError => {
-      setBaselineConsole(
-        `RYZE OPERATIONAL BASELINE FAILED\n\n${mutationError.message}`
-      );
-      toast.error(mutationError.message);
-    },
-  });
   const [selectedPrivateBackup, setSelectedPrivateBackup] = useState("");
   const privateBackup = trpc.ryze.privateBackup.useMutation({
     onSuccess: async result => { setSelectedPrivateBackup(result.backupDirectory); await utils.ryze.privateBackups.invalidate(); toast.success("Full migration snapshot created and selected."); },
@@ -584,7 +563,6 @@ export default function Home() {
   useEffect(() => {
     if (!selectedPrivateBackup && privateBackups.data?.[0]) setSelectedPrivateBackup(privateBackups.data[0].backupPath);
   }, [privateBackups.data, selectedPrivateBackup]);
-  const [baselineConsole, setBaselineConsole] = useState("");
   const updateSettings = trpc.ryze.updateSettings.useMutation({
     onSuccess: async () => {
       await refresh();
@@ -664,21 +642,6 @@ export default function Home() {
       base64: encoded,
       byteSize: file.size,
     });
-  }
-
-  async function downloadExport() {
-    const response = await exportQuery.refetch();
-    if (!response.data) return toast.error("The export is not available yet.");
-    const blob = new Blob([JSON.stringify(response.data, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `project-ryze-sandbox-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast.success("Portable sandbox export downloaded.");
   }
 
   const sidebar = (
@@ -931,8 +894,6 @@ export default function Home() {
           setSettings={setSettings}
           save={() => updateSettings.mutate({ ...settings, selfModificationApprovalCode: settings.selfModificationApprovalCode.trim() || undefined })}
           saving={updateSettings.isPending}
-          exportData={downloadExport}
-          exporting={exportQuery.isFetching}
               localBuild={localBuild}
               requestRestart={() => restartRyze.mutate()}
               restarting={restartRyze.isPending}
@@ -983,9 +944,6 @@ export default function Home() {
           stopTelegramWorker={() => stopTelegramWorker.mutate()}
           pauseTelegramWorker={() => pauseTelegramWorker.mutate()}
           resumeTelegramWorker={() => resumeTelegramWorker.mutate()}
-          runBaseline={() => operationalBaseline.mutate()}
-          baselineRunning={operationalBaseline.isPending}
-          baselineConsole={baselineConsole}
           masterLog={buildMasterDiagnosticLog(data?.tasks ?? [], data?.logs ?? [])}
           runPrivateBackup={() => privateBackup.mutate()}
           privateBackupRunning={privateBackup.isPending}
@@ -2043,8 +2001,6 @@ function SettingsView({
   setSettings,
   save,
   saving,
-  exportData,
-  exporting,
   localBuild,
   requestRestart,
   restarting,
@@ -2067,9 +2023,6 @@ function SettingsView({
   stopTelegramWorker,
   pauseTelegramWorker,
   resumeTelegramWorker,
-  runBaseline,
-  baselineRunning,
-  baselineConsole,
   masterLog,
   runPrivateBackup,
   privateBackupRunning,
@@ -2145,11 +2098,6 @@ function SettingsView({
   }) => void;
   save: () => void;
   saving: boolean;
-  exportData: () => void;
-  exporting: boolean;
-  runBaseline: () => void;
-  baselineRunning: boolean;
-  baselineConsole: string;
   masterLog: string;
   runPrivateBackup: () => void;
   privateBackupRunning: boolean;
@@ -2380,55 +2328,32 @@ function SettingsView({
           </section>
           <section className="rounded-[1.5rem] border border-emerald-300/15 bg-emerald-300/[0.04] p-5">
             <div className="flex items-center gap-2 text-sm font-semibold text-emerald-100">
-              <ClipboardCheck className="size-4 text-emerald-300" /> target
-              Windows computer baseline
+              <Download className="size-4 text-emerald-300" /> Ryze migration
             </div>
             <p className="mt-3 text-xs leading-5 text-slate-400">
-              This diagnostic rehearsal saves a protected baseline folder, tests a temporary copy without replacing live data, creates test database/log/file records, and checks Windows permissions. It is not a migration package and cannot be restored from the migration controls.
+              Create one full portable Ryze-state migration snapshot, or restore one selected snapshot on the next start. The snapshot contains secret-bearing Ryze state; protect it during transfer. Restore replaces rather than merges portable state and creates a protected rollback copy first.
             </p>
             <Button
-              onClick={runBaseline}
-              disabled={!localBuild || baselineRunning}
-              className="mt-4 w-full rounded-xl bg-emerald-400/15 text-emerald-100 hover:bg-emerald-400/25"
+              variant="outline"
+              onClick={runPrivateBackup}
+              disabled={!localBuild || privateBackupRunning || privateRestoreRunning}
+              className="mt-4 w-full rounded-xl border-emerald-300/20 bg-emerald-300/[0.04] text-emerald-100 hover:bg-emerald-300/[0.12]"
             >
-              {baselineRunning ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
-              ) : (
-                <ClipboardCheck className="mr-2 size-4" />
-              )}
-              {baselineRunning ? "Running checks…" : "Run operational baseline"}
+              {privateBackupRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+              {privateBackupRunning ? "Creating migration snapshot…" : "Create full Ryze migration snapshot"}
             </Button>
-            {!localBuild ? (
-              <p className="mt-2 text-[11px] text-amber-300">
-                Available on the installed local Windows build.
-              </p>
-            ) : null}
-            <div className="mt-5 border-t border-white/[0.08] pt-4">
-              <p className="text-xs leading-5 text-slate-400">
-                Create one full portable Ryze-state migration snapshot from the latest live database and local files. It includes memory and other SQLite records, stored files, app configuration/secrets, account-vault encryption keys, saved service-start preferences, Telegram session data, and FreeLLMAPI provider keys when present. It is not a Windows image: runtime dependencies are rebuilt, and browser/cloud sign-ins or Windows-bound items may require reauthorization. Protect this secret-bearing package during transfer.
-              </p>
-              <Button
-                variant="outline"
-                onClick={runPrivateBackup}
-                disabled={!localBuild || privateBackupRunning || privateRestoreRunning || baselineRunning}
-                className="mt-3 w-full rounded-xl border-emerald-300/20 bg-emerald-300/[0.04] text-emerald-100 hover:bg-emerald-300/[0.12]"
-              >
-                {privateBackupRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
-                {privateBackupRunning ? "Creating migration snapshot…" : "Create full Ryze migration snapshot"}
+            <div className="mt-4 border-t border-white/[0.08] pt-4">
+              <p className="text-xs font-semibold text-slate-200">Migrate from selected backup</p>
+              <p className="mt-2 text-[11px] leading-5 text-slate-500">Copy the complete snapshot folder or ZIP into the destination Windows account's <code>Documents\RyzeFramework-backups</code>. The newest snapshot is selected by default. This queues a replacement restore until the next start; runtimes are prepared on the destination and external/browser sign-ins may require reauthorization.</p>
+              <select value={selectedPrivateBackup} onChange={event => setSelectedPrivateBackup(event.target.value)} disabled={!localBuild || privateBackupRunning || privateRestoreRunning} className="mt-3 flex h-10 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-xs text-slate-100 outline-none focus:border-cyan-300/40">
+                <option value="">Select a backup…</option>
+                {privateBackups.map(backup => <option key={backup.backupPath} value={backup.backupPath}>{backup.name} · {formatDate(backup.modifiedAt)}</option>)}
+              </select>
+              <Button variant="outline" onClick={requestPrivateRestore} disabled={!localBuild || !selectedPrivateBackup || privateBackupRunning || privateRestoreRunning} className="mt-3 w-full rounded-xl border-amber-300/20 bg-amber-300/[0.04] text-amber-100 hover:bg-amber-300/[0.12]">
+                {privateRestoreRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+                {privateRestoreRunning ? "Queueing migration…" : "Migrate from selected backup"}
               </Button>
-              <div className="mt-4 border-t border-white/[0.08] pt-4">
-                <p className="text-xs font-semibold text-slate-200">Migrate from a backup</p>
-                <p className="mt-2 text-[11px] leading-5 text-slate-500">The newest backup is selected by default. For a cross-machine move, copy the complete folder or ZIP into the destination Windows account's <code>Documents\RyzeFramework-backups</code>, then use that newest snapshot. Restore queues until the next start and replaces (does not merge) portable Ryze state, including SQLite memory, credentials plus their vault keys, files, Telegram data, and provider keys when present. A protected rollback copy is made first. Install Ryze on the destination; runtimes are prepared there, and external/browser sign-ins or Windows-bound state may need reauthorization.</p>
-                <select value={selectedPrivateBackup} onChange={event => setSelectedPrivateBackup(event.target.value)} disabled={!localBuild || privateBackupRunning || privateRestoreRunning || baselineRunning} className="mt-3 flex h-10 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-xs text-slate-100 outline-none focus:border-cyan-300/40">
-                  <option value="">Select a backup…</option>
-                  {privateBackups.map(backup => <option key={backup.backupPath} value={backup.backupPath}>{backup.name} · {formatDate(backup.modifiedAt)}</option>)}
-                </select>
-                <Button variant="outline" onClick={requestPrivateRestore} disabled={!localBuild || !selectedPrivateBackup || privateBackupRunning || privateRestoreRunning || baselineRunning} className="mt-3 w-full rounded-xl border-amber-300/20 bg-amber-300/[0.04] text-amber-100 hover:bg-amber-300/[0.12]">
-                  {privateRestoreRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
-                  {privateRestoreRunning ? "Queueing migration…" : "Migrate from selected backup"}
-                </Button>
-                {!privateBackups.length ? <p className="mt-2 text-[11px] text-slate-500">No protected Ryze backups were found under Documents\RyzeFramework-backups.</p> : null}
-              </div>
+              {!privateBackups.length ? <p className="mt-2 text-[11px] text-slate-500">No protected Ryze backups were found under Documents\RyzeFramework-backups.</p> : null}
             </div>
           </section>
           <section className="rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.04] p-5">
@@ -2453,56 +2378,6 @@ function SettingsView({
             <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-white/[0.06] bg-[#05070d] p-3 text-[11px] leading-5 text-slate-400">
               {masterLog}
             </pre>
-          </section>
-          {baselineConsole ? (
-            <section className="rounded-[1.5rem] border border-white/[0.08] bg-black/30 p-5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-                  <TerminalSquare className="size-4 text-cyan-300" /> Diagnostic
-                  console
-                </div>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(baselineConsole);
-                    toast.success("Diagnostics copied to clipboard.");
-                  }}
-                  className="h-8 rounded-lg border-white/10 px-2 text-xs text-slate-200"
-                >
-                  <Copy className="mr-1.5 size-3.5" />
-                  Copy
-                </Button>
-              </div>
-              <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-white/[0.06] bg-[#05070d] p-3 text-[11px] leading-5 text-slate-400">
-                {baselineConsole}
-              </pre>
-              <p className="mt-2 text-[11px] text-slate-500">
-                Copy this console and send it here if any check is marked FAIL.
-              </p>
-            </section>
-          ) : null}
-          <section className="rounded-[1.5rem] border border-cyan-300/10 bg-cyan-300/[0.04] p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100">
-              <Network className="size-4 text-cyan-300" /> Computer migration
-            </div>
-            <p className="mt-3 text-xs leading-5 text-slate-400">
-              Export all database-backed sessions, tasks, logs, memory, skills,
-              settings, and a file manifest. Reconfigure secrets locally after
-              migration.
-            </p>
-            <Button
-              variant="outline"
-              onClick={exportData}
-              disabled={exporting}
-              className="mt-4 w-full rounded-xl border-cyan-300/20 bg-cyan-300/[0.05] text-cyan-100 hover:bg-cyan-300/[0.12]"
-            >
-              {exporting ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
-              ) : (
-                <Download className="mr-2 size-4" />
-              )}
-              Export portable JSON
-            </Button>
           </section>
         </aside>
       </div>

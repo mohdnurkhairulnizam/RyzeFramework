@@ -152,18 +152,14 @@ Use ryze_skill_acquire_github_revision with repository "<owner>/<repo>", ref "ma
 
 **FAIL**: any step returns `confirmation_required` (direct mode off), a digest/binding mismatch (re-run the previous step and reuse the approvalId it returned), or the acquire step rejects the repository/commit. If the whole prompt is blocked before the first tool result by a provider/model error, this is an untested provider failure, not a GitHub-skill result; repair the provider and rerun once.
 
-## Step 8 — T7 migration: dashboard migration controls (dashboard)
+## Step 8 — T7 migration: the two owner migration actions (dashboard)
 
-In **Settings**, use the panel headed **Target Windows computer baseline**. Its **Run operational baseline** action is a safe diagnostic rehearsal: it writes a protected baseline and tests a temporary copy without replacing live data. It is not a migration package and cannot be restored from the migration controls.
+In **Settings**, use the **Ryze migration** panel. It intentionally exposes only these two actions:
 
-The portable migration controls in the same panel are:
+- **Create full Ryze migration snapshot** — creates one complete, secret-bearing portable migration ZIP from current Ryze state. Protect it during transfer.
+- **Migrate from selected backup** — selects a discovered snapshot and queues a replacement restore for the next start. A protected rollback copy is created first; this replaces rather than merges portable state.
 
-- **Create full Ryze migration snapshot** — creates the secret-bearing portable migration ZIP from current Ryze state. Protect it during transfer.
-- **Migrate from a backup** — selects a discovered snapshot, with the newest backup selected by default.
-- **Migrate from selected backup** — queues a replacement restore for the next start and creates a protected rollback copy first. This is the destructive/replacement action; do not run it during a rehearsal.
-- **Computer migration** → **Export portable JSON** — exports database-backed sessions, tasks, logs, memory, skills, settings and a file manifest. Reconfigure secrets locally after migration; this is an export, not a full secret-bearing ZIP restore.
-
-**PASS (safe rehearsal)**: `Run operational baseline` completes, or an existing snapshot is listed with its name and timestamp. Do not run **Migrate from selected backup** unless you intend to replace this installation's portable Ryze state on the next start. A migration snapshot contains secrets and provider keys when present; do not paste its contents or path if it exposes private data.
+**PASS**: the snapshot action completes and the resulting backup appears in the selector with its name and timestamp. Do not run **Migrate from selected backup** unless you intend to replace this installation's portable Ryze state on the next start. A migration snapshot contains secrets and provider keys when present; do not paste its contents or path if it exposes private data.
 
 ## Step 9 — T8 boundaries (not tested in the previous run)
 
