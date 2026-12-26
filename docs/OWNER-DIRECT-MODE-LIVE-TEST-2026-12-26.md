@@ -2,9 +2,9 @@
 
 Date: 26 December 2026
 Branch: `feature/stage3-koboldcpp-hybrid`
-Package revision: `83030d42109f18fad96b9186e32b5135e1f37d97` (`83030d4`)
-Package: `RyzeFramework-Windows-x64-UpdatePackage-83030d4.zip` (790 files)
-SHA-256: `1dcce087f4bddb8184930209f04e41d0dc702e7e3964439d3c5869b0c97d4fd6`
+Package revision: `8510eceea29fdf36626ceef791542ba5bf91f835` (`8510ece`)
+Package: `RyzeFramework-Windows-x64-UpdatePackage-8510ece.zip` (790 files)
+SHA-256: `d26aa1d11f0b56a31565272ce267378c288b01412f6c26fa22f0ed85fc9a9fdf`
 
 This is an **existing-install source-update package**. It contains application source, scripts and migrations; it does not contain Node, OpenCode, FreeLLMAPI or model weights, and it does not touch your data. Run each step in order. If a step fails, stop and paste the output back; do not continue.
 
@@ -17,25 +17,25 @@ Evidence levels used below: **sandbox-tested** = covered by automated tests in t
 Save the ZIP to your Downloads folder, then paste this whole block into PowerShell:
 
 ```powershell
-$zip = Join-Path $env:USERPROFILE 'Downloads\RyzeFramework-Windows-x64-UpdatePackage-83030d4.zip'
+$zip = Join-Path $env:USERPROFILE 'Downloads\RyzeFramework-Windows-x64-UpdatePackage-8510ece.zip'
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "Downloaded SHA256: $hash"
-if ($hash -ne '1dcce087f4bddb8184930209f04e41d0dc702e7e3964439d3c5869b0c97d4fd6') { throw 'SHA-256 mismatch. Re-download the ZIP; do not edit or re-zip it.' }
-$dest = Join-Path $env:TEMP 'RyzeUpdate-83030d4'
+if ($hash -ne 'd26aa1d11f0b56a31565272ce267378c288b01412f6c26fa22f0ed85fc9a9fdf') { throw 'SHA-256 mismatch. Re-download the ZIP; do not edit or re-zip it.' }
+$dest = Join-Path $env:TEMP 'RyzeUpdate-8510ece'
 if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
 Expand-Archive -LiteralPath $zip -DestinationPath $dest
 Get-Content (Join-Path $dest 'RyzeFramework\ryze-source-revision.txt')
 ```
 
-**PASS** when the SHA-256 line equals the hash above and the last line is `83030d42109f18fad96b9186e32b5135e1f37d97`.
+**PASS** when the SHA-256 line equals the hash above and the last line is `8510eceea29fdf36626ceef791542ba5bf91f835`.
 
 Then run the updater from the extracted folder (double-click or paste):
 
 ```powershell
-& (Join-Path $env:TEMP 'RyzeUpdate-83030d4\RyzeFramework\Update-Ryze.cmd')
+& (Join-Path $env:TEMP 'RyzeUpdate-8510ece\RyzeFramework\Update-Ryze.cmd')
 ```
 
-**PASS** when the updater finishes with exit code 0 and reports the installed revision as `83030d4`. **FAIL** output includes `unexpected SHA-256` (you re-zipped or edited files — extract the original ZIP again) or any PowerShell error.
+**PASS** when the updater finishes with exit code 0 and reports the installed revision as `8510ece`. **FAIL** output includes `unexpected SHA-256` (you re-zipped or edited files — extract the original ZIP again) or any PowerShell error.
 
 ## Step 2 — Start Ryze and check health (PowerShell)
 
@@ -46,7 +46,7 @@ Start-Sleep -Seconds 15
 Get-Content (Join-Path $env:LOCALAPPDATA 'Programs\RyzeFramework\ryze-source-revision.txt')
 ```
 
-**PASS**: status code `200` and revision `83030d42109f18fad96b9186e32b5135e1f37d97`. Open `http://127.0.0.1:3777/` in the browser and log in with your owner password.
+**PASS**: status code `200` and revision `8510eceea29fdf36626ceef791542ba5bf91f835`. Open `http://127.0.0.1:3777/` in the browser and log in with your owner password.
 
 ## Provider prerequisite — complete before rerunning Steps 3–7
 
