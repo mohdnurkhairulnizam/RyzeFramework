@@ -960,7 +960,7 @@ export function registerWorkerRoutes(app: Express) {
           activeSpecialistControllers.delete(task.id);
         }
         const summary = outcome.status === "completed"
-          ? `Ryze independently verified the researcher and implementer results against the owner criteria under parent task ${task.id}. Verification evidence digest: ${outcome.consolidationDigest}.`
+          ? `Ryze independently verified the researcher and implementer results against the owner criteria under parent task ${task.id}. Consolidated evidence digest: ${outcome.consolidationDigest}.`
           : `The specialist workflow is blocked under parent task ${task.id}; no unverified implementation was accepted. Evidence digest: ${outcome.consolidationDigest}.`;
         const failureReason = outcome.status === "blocked"
           ? (outcome.failureReason ?? outcome.implementer?.summary ?? outcome.researcher.summary)
