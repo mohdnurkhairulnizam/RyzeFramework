@@ -438,3 +438,13 @@ Repository validation on `feature/stage3-koboldcpp-hybrid`: `pnpm check` **PASS*
 Branch `feature/stage3-koboldcpp-hybrid` (from handoff `13870a8`). Pushed commits `f10ffd6`, `ad12978`, `cea463d`, `9e321a2` add repository implementation and sandbox tests for four Stage 3 gaps: recovery incidents → candidate Experience Memory lessons (WP-5 item 10); capability-gap proposals → bounded declarative evolving-skill drafts (WP-6); protected core skills registration (origin §3.8 criterion 1); and owner-notification delivery derived from worker acknowledgements with owner retry (criterion 11).
 
 Validation: `pnpm check` PASS; `pnpm test` 151 files passed / 7 skipped, 958 tests passed / 23 skipped; `pnpm worker:test` 27/27; `pnpm build:local` PASS; Python watchdog tests 15/15; `git diff --check` clean. Evidence is repository/sandbox only. See [`stage-3-completion-matrix-2026-12-26.md`](./stage-3-completion-matrix-2026-12-26.md). Stage 3 remains INCOMPLETE; target-Windows acceptance, WS2 containment, and owner-confirmed notification delivery remain open. No live user data was touched.
+
+## Dated update — Owner Direct Mode, automations, sub-agents — 26 December 2026
+
+Branch `feature/stage3-koboldcpp-hybrid`; pushed commits `c222f0b`, `4a0b283`, `6bc0690` on top of `989c389`:
+
+- `c222f0b` Owner Direct Mode: single owner instruction authorizes OpenCode tool calls at the full risk ceiling (`server/ownerDirectMode.ts`, `server/openCodeToolBridge.ts`, `server/openCodeLiveTools.ts`); executable-skill approvals issued single-use per exact binding; strict mode restored with `RYZE_OWNER_DIRECT_MODE=0`.
+- `4a0b283` Owner automations: `ryze_automations` (migration 0036), wake-loop execution through `runOpenCodeChat`, live tools `ryze_schedule_automation` / `ryze_list_automations` / `ryze_set_automation_status`, tRPC procedures.
+- `6bc0690` Owner sub-agents: `ryze_subagents` (migration 0037), `ryze_spawn_subagent` / `ryze_subagent_status`, tRPC `subagents` / `spawnSubagent`.
+
+Validation: `pnpm check` PASS; `pnpm test` 972 passed / 23 skipped (154 files); `pnpm build:local` PASS; worker 27/27; Python unittest 27/27. Package `release/6bc0690/RyzeFramework-Windows-x64-UpdatePackage-6bc0690.zip` (790 files). Guide: [`OWNER-DIRECT-MODE-LIVE-TEST-2026-12-26.md`](./OWNER-DIRECT-MODE-LIVE-TEST-2026-12-26.md). No stealth/anti-bot-evasion code was added. Stage 3 remains INCOMPLETE.
