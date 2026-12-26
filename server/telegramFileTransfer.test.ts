@@ -146,6 +146,29 @@ describe("Telegram file transfer boundary", () => {
     expect((await selfModification.listSelfModificationProposals(ownerId)).some(proposal => proposal?.taskId === result.taskId && proposal.status === "tested")).toBe(true);
   });
 
+  it("answers a standalone Telegram greeting locally without dispatching OpenCode or tools", async () => {
+    vi.mocked(ryzeRouter.runOpenCodeChat).mockClear();
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderName: "Owner",
+        text: "morning ryze", messageId: "9251", isPrivate: true,
+      }),
+    });
+    const result = await response.json() as { taskId: string; accepted: boolean; replyQueued: boolean; fileQueued: boolean };
+    expect(response.status).toBe(202);
+    expect(result).toMatchObject({ accepted: true, replyQueued: true, fileQueued: false });
+    expect(vi.mocked(ryzeRouter.runOpenCodeChat)).not.toHaveBeenCalled();
+    const task = (await db.getDashboard(ownerId)).tasks.find(item => item.id === result.taskId)!;
+    expect(task.action).toBe("simple_greeting");
+    expect(task.status).toBe("COMPLETED");
+    expect(task.summary).toBe("Good morning! What would you like me to take care of?");
+    expect(JSON.parse(task.executionEvidence ?? "{}")).toMatchObject({
+      kind: "response", source: "ryze-telegram-greeting", verified: true, toolCalls: 0, tools: [],
+    });
+  });
+
   it("enforces the three sub-admin roles, display names, session isolation, and recovery-code non-escalation", async () => {
     await db.saveTelegramSubadmin(ownerId, { telegramUserId: "77777", displayName: "Chat Helper", permission: "chat_only" });
     await db.saveTelegramSubadmin(ownerId, { telegramUserId: "88888", displayName: "Assistant Ava", permission: "assistant" });

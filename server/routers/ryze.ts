@@ -98,6 +98,7 @@ import { validateFileMetadata, validateGeneratedArtifact } from "../resultValida
 import { runProviderFaultSelfTest } from "../providerFaultSelfTest";
 import { ENV } from "../_core/env";
 import { adminProcedure, protectedProcedure, router } from "../_core/trpc";
+import { activateLocalAiModel, discoverLocalAiModels, getLocalAiControlSnapshot, getLocalAiRecommendation, runHybridInferenceTest, runLocalAiBenchmarkForModel, stopLocalAiModel, updateLocalAiPreferences } from "../localAiControl";
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { readWatchdogActivity } from "../watchdogActivity";
 import { ownerAuthorization } from "../ownerAuthorization";
@@ -905,6 +906,55 @@ async function runOpenCodeChatInternal(
 
 export const ryzeRouter = router({
   dashboard: protectedProcedure.query(({ ctx }) => getDashboard(ctx.user.id)),
+  localAiControl: protectedProcedure.query(async ({ ctx }) => {
+    try { return await getLocalAiControlSnapshot(ctx.user.id); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Local AI status is unavailable." }); }
+  }),
+  localAiDiscoverModels: protectedProcedure.mutation(async ({ ctx }) => {
+    try { return await discoverLocalAiModels(ctx.user.id); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Local model discovery failed." }); }
+  }),
+  localAiRecommendation: protectedProcedure.query(async ({ ctx }) => {
+    try { return await getLocalAiRecommendation(ctx.user.id); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "A local model recommendation could not be calculated." }); }
+  }),
+  localAiUpdatePreferences: protectedProcedure
+    .input(z.object({
+      selectionProfile: z.enum(["BALANCE", "PERFORMANCE", "FAST"]).optional(),
+      selectedModelId: z.string().regex(/^localai_[a-f0-9]{32}$/).nullable().optional(),
+      automaticSwitchingEnabled: z.boolean().optional(),
+      fastMinimumQualityScore: z.number().min(0).max(100).nullable().optional(),
+      fastMinimumReliabilityScore: z.number().min(0).max(1).nullable().optional(),
+      maxPeakRamMb: z.number().positive().nullable().optional(),
+      maxCpuUtilizationPercent: z.number().min(0).max(100).nullable().optional(),
+      scoringWeights: z.object({ quality: z.number().min(0).max(1), speed: z.number().min(0).max(1), ramEfficiency: z.number().min(0).max(1), reliability: z.number().min(0).max(1), startup: z.number().min(0).max(1) }).optional(),
+    }).strict())
+    .mutation(async ({ ctx, input }) => {
+      try { return await updateLocalAiPreferences(ctx.user.id, input); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Local AI preferences could not be saved." }); }
+    }),
+  localAiActivateModel: protectedProcedure
+    .input(z.object({ modelId: z.string().regex(/^localai_[a-f0-9]{32}$/) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await activateLocalAiModel(ctx.user.id, input.modelId); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Model activation failed verification." }); }
+    }),
+  localAiRunBenchmark: protectedProcedure
+    .input(z.object({ modelId: z.string().regex(/^localai_[a-f0-9]{32}$/) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await runLocalAiBenchmarkForModel(ctx.user.id, input.modelId); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Local model benchmark did not complete with verified evidence." }); }
+    }),
+  localAiStopModel: protectedProcedure.mutation(async () => {
+    try { return await stopLocalAiModel(); }
+    catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "KoboldCpp shutdown was not verified." }); }
+  }),
+  localAiHybridTest: protectedProcedure
+    .input(z.object({ prompt: z.string().trim().min(2).max(2_000) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await runHybridInferenceTest(ctx.user.id, input.prompt); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Hybrid inference did not complete." }); }
+    }),
   selfCapabilityInspection: protectedProcedure.query(({ ctx }) => requestSelfCapabilityInspection(ctx.user.id)),
   capabilityAwareness: protectedProcedure.query(async ({ ctx }) => {
     const report = await buildCapabilityReport(ctx.user.id);

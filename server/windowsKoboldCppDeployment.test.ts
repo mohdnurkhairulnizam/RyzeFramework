@@ -1,0 +1,105 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const root = path.resolve(import.meta.dirname, "..");
+const manager = readFileSync(path.join(root, "scripts", "windows", "Manage-KoboldCpp.ps1"), "utf8").replace(/\r\n/g, "\n");
+const install = readFileSync(path.join(root, "scripts", "windows", "Install-Ryze.ps1"), "utf8");
+const start = readFileSync(path.join(root, "scripts", "windows", "Start-Ryze.ps1"), "utf8");
+const stop = readFileSync(path.join(root, "scripts", "windows", "Stop-Ryze.ps1"), "utf8");
+const update = readFileSync(path.join(root, "scripts", "windows", "Update-Ryze.ps1"), "utf8");
+const packageBuilder = readFileSync(path.join(root, "scripts", "package-windows-source.py"), "utf8");
+const cmd = readFileSync(path.join(root, "Manage-KoboldCpp.cmd"), "utf8");
+
+describe("Windows KoboldCpp sidecar deployment boundary", () => {
+  it("keeps the runtime, models, config, and logs in user Local AppData, separate from app updates", () => {
+    expect(manager).toContain("RyzeFramework\\RyzeTools\\KoboldCpp");
+    for (const directory of ["runtime", "models", "config", "logs"]) expect(manager).toContain(`'${directory}'`);
+    for (const appScript of [install, start, stop, update]) expect(appScript).not.toMatch(/Manage-KoboldCpp|koboldcpp\.exe|\.gguf/i);
+    expect(manager).toContain("ordinaryRyzeUpdateDownloadsRuntimeOrModels = $false");
+  });
+
+  it("exposes runtime download only as an explicit action and requires official release URL plus operator SHA-256", () => {
+    expect(manager).toContain("ValidateSet('Status','InstallRuntime','AddModel','SelectModel','Start','Activate','Verify','Stop','Health')");
+    expect(manager).toContain("InstallRuntime requires both -RuntimeUri and an independently obtained -ExpectedSHA256");
+    expect(manager).toContain("$uri.Host -ine 'github.com'");
+    expect(manager).toContain("^/LostRuins/koboldcpp/releases/download/");
+    expect(manager).toContain("$actualHash -ne $ExpectedSHA256.ToLowerInvariant()");
+    expect(manager).toContain("This workflow does not independently attest the hash publisher");
+    expect(manager).not.toMatch(/releases\/latest|latest\.download|winget|choco/i);
+  });
+
+  it("requires explicit local GGUF registration and selection; never downloads model weights", () => {
+    expect(manager).toContain("AddModel requires an explicit local -ModelSource GGUF file");
+    expect(manager).toContain("SelectModel requires an explicit -ModelName");
+    expect(manager).toContain("[Text.Encoding]::ASCII.GetString($magic) -eq 'GGUF'");
+    expect(manager).toContain("Move-Item -LiteralPath $stage -Destination $targetFull");
+    expect(manager).not.toMatch(/huggingface\.co|Invoke-WebRequest[^\r\n]*(?:model|gguf)/i);
+  });
+
+  it("uses fixed loopback CPU defaults and bounded resource parameters", () => {
+    expect(manager).toContain("$DefaultHost = '127.0.0.1'");
+    expect(manager).toContain("$DefaultPort = 5001");
+    expect(manager).toContain("$DefaultThreads = 2");
+    expect(manager).toContain("$DefaultContextSize = 2048");
+    expect(manager).toContain("[ValidateRange(1,4)]");
+    expect(manager).toContain("[ValidateRange(512,4096)]");
+    expect(manager).toContain("'--host', $DefaultHost");
+    expect(manager).toContain("'--threads', \"$ThreadCount\", '--contextsize', \"$Context\"");
+    expect(manager).toContain("cpuOnly = $true");
+    expect(manager).not.toMatch(/--usegpu|--gpulayers|0\.0\.0\.0|ngrok|tunnel/i);
+  });
+
+  it("checks memory and disk before activation and health-checks before persisting active state", () => {
+    const activationStart = manager.indexOf("function Invoke-Activate()");
+    const activationEnd = manager.indexOf("function Get-InstalledModels()");
+    const activation = manager.slice(activationStart, activationEnd);
+    expect(activation).toContain("Assert-ActivationResources $modelPath");
+    expect(activation).toContain("$null = Invoke-VerifyModel $targetModel");
+    expect(activation.indexOf("$null = Invoke-VerifyModel $targetModel")).toBeLessThan(activation.indexOf("Stop-ManagedProcess $priorState"));
+    expect(manager).toContain("function Get-AvailableMemoryBytes()");
+    expect(manager).toContain("$requiredMemory = $modelBytes + (2GB)");
+    expect(manager).toContain("Assert-FreeDisk $ModelsRoot (1GB)");
+    expect(activation.indexOf("(Get-Health $DefaultPort).state -ne 'healthy'")).toBeLessThan(activation.indexOf("Write-State $state"));
+    expect(activation).toContain("The prior state file was not replaced");
+    expect(activation).toContain("the previous model was restored");
+  });
+
+  it("proves actual inference on a temporary loopback sidecar before any model is activated", () => {
+    expect(manager).toContain("'Verify'");
+    expect(manager).toContain("function Invoke-VerifyModel([string]$RequestedName)");
+    expect(manager).toContain("$ProbePort = 5002");
+    expect(manager).toContain("Test-ListenerOwnedByProcess $ProbePort $probeProcess.Id");
+    expect(manager).toContain("/v1/chat/completions");
+    expect(manager).toContain("RYZE-LOCAL-INFERENCE-VERIFIED-31");
+    expect(manager).toContain("compatibility remains unverified");
+    expect(manager).toContain("Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $ProbePort");
+    expect(manager).toMatch(/active model was not replaced/i);
+  });
+
+  it("verifies process executable, model, host and port identity before stopping a sidecar", () => {
+    expect(manager).toContain("function Test-ManagedProcess($Candidate");
+    expect(manager).toContain("function Stop-ProcessByIdentity(");
+    expect(manager).toContain("if (-not (Test-ManagedProcess $current $RuntimePath $ModelPath $Port))");
+    expect(manager).toContain("the new process was left untouched and the PID file was preserved");
+    expect(manager).toContain("--host\\s+127\\.0\\.0\\.1");
+    expect(manager).not.toMatch(/Stop-Process\s+-Id\s+\$recordedPid/);
+  });
+
+  it("keeps the KoboldCpp manager as a separately invoked Windows tool", () => {
+    expect(cmd).toContain('Manage-KoboldCpp.ps1');
+    expect(cmd).toContain('-File "%SCRIPT%" %*');
+    expect(start).not.toContain("Manage-KoboldCpp.ps1");
+    expect(stop).not.toContain("Manage-KoboldCpp.ps1");
+    expect(update).not.toContain("Manage-KoboldCpp.ps1");
+  });
+
+  it("includes only source management files in the audited source ZIP, never runtime executables or weights", () => {
+    expect(packageBuilder).toContain('"Manage-KoboldCpp.cmd"');
+    expect(packageBuilder).toContain('"scripts/windows/Manage-KoboldCpp.ps1"');
+    expect(packageBuilder).toContain('"docs/windows-koboldcpp-deployment.md"');
+    expect(packageBuilder).toContain(String.raw`\.gguf$`);
+    expect(packageBuilder).toContain("koboldcpp(?:[-_][^/]+)?\\.exe");
+    expect(packageBuilder).not.toContain("vendor/koboldcpp");
+  });
+});

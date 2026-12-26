@@ -4,6 +4,7 @@ import MemoryGovernancePanel from "@/components/MemoryGovernancePanel";
 import SkillCatalogPanel from "@/components/SkillCatalogPanel";
 import SelfCapabilityPanel from "@/components/SelfCapabilityPanel";
 import CatalogAdapterReviewPanel from "@/components/CatalogAdapterReviewPanel";
+import LocalAiControlCenter, { type LocalAiControlSnapshot, type LocalAiRecommendation, type OperatingProfile, type PreferenceValue } from "@/components/LocalAiControlCenter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,6 +47,7 @@ import {
   UserRound,
   Eye,
   XCircle,
+  Cpu,
 } from "lucide-react";
 import {
   ChangeEvent,
@@ -57,7 +59,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-type View = "workspace" | "capability" | "memory" | "files" | "catalog" | "settings";
+type View = "workspace" | "capability" | "memory" | "files" | "catalog" | "settings" | "localAi";
 
 const viewItems: { id: View; label: string; icon: typeof Activity }[] = [
   { id: "workspace", label: "Workspace", icon: Activity },
@@ -66,6 +68,7 @@ const viewItems: { id: View; label: string; icon: typeof Activity }[] = [
   { id: "files", label: "File manifest", icon: FolderOpen },
   { id: "catalog", label: "Skills & catalogs", icon: Sparkles },
   { id: "settings", label: "Settings", icon: Settings2 },
+  { id: "localAi", label: "Local AI", icon: Cpu },
 ];
 
 function formatDate(value: Date | string | null | undefined) {
@@ -208,6 +211,73 @@ export default function Home() {
   });
   const uploadInput = useRef<HTMLInputElement>(null);
   const localBuild = import.meta.env.VITE_LOCAL_MODE === "true";
+  const localAiControl = trpc.ryze.localAiControl.useQuery(undefined, {
+    enabled: localBuild && isAuthenticated,
+    refetchInterval: 5000,
+  });
+  const localAiRecommendation = trpc.ryze.localAiRecommendation.useQuery(undefined, {
+    enabled: localBuild && isAuthenticated,
+    refetchInterval: 10000,
+  });
+  const [localAiHybridResult, setLocalAiHybridResult] = useState<{ provider?: string; model?: string; output?: string; error?: string; completedAt?: string }>();
+  const [localAiBenchmarkError, setLocalAiBenchmarkError] = useState("");
+  const refreshLocalAi = async () => {
+    await Promise.all([localAiControl.refetch(), localAiRecommendation.refetch()]);
+  };
+  const localAiDiscoverModels = trpc.ryze.localAiDiscoverModels.useMutation({
+    onSuccess: async result => {
+      await refreshLocalAi();
+      toast.success(`Discovery scanned ${result.scanned} file(s), registered ${result.registered.length}, rejected ${result.rejected.length}${result.truncated ? " (scan limit reached)" : ""}.`);
+    },
+    onError: error => toast.error(error.message),
+  });
+  const localAiUpdatePreferences = trpc.ryze.localAiUpdatePreferences.useMutation({
+    onSuccess: async () => { await refreshLocalAi(); toast.success("Local AI preference saved."); },
+    onError: error => toast.error(error.message),
+  });
+  const localAiActivateModel = trpc.ryze.localAiActivateModel.useMutation({
+    onSuccess: async () => { await refreshLocalAi(); toast.success("Model activation completed and verified."); },
+    onError: error => toast.error(error.message),
+  });
+  const localAiStopModel = trpc.ryze.localAiStopModel.useMutation({
+    onSuccess: async result => { await refreshLocalAi(); toast.success(result.stopped ? "KoboldCpp runtime stop verified." : "Stop request returned."); },
+    onError: error => toast.error(error.message),
+  });
+  const localAiHybridTest = trpc.ryze.localAiHybridTest.useMutation({
+    onSuccess: result => {
+      setLocalAiHybridResult({ provider: result.providerId, output: result.text, completedAt: new Date().toISOString() });
+      void refreshLocalAi();
+    },
+    onError: error => { setLocalAiHybridResult({ error: error.message, completedAt: new Date().toISOString() }); toast.error(error.message); },
+  });
+  const localAiBenchmark = trpc.ryze.localAiRunBenchmark.useMutation({
+    onSuccess: async result => {
+      await refreshLocalAi();
+      toast.success(`Benchmark run ${result.status}${result.verified ? " · verified" : " · not verified"}.`);
+    },
+    onError: error => { setLocalAiBenchmarkError(error.message); toast.error(error.message); },
+  });
+  const runLocalAiBenchmark = (modelId: string) => {
+    setLocalAiBenchmarkError("");
+    localAiBenchmark.mutate({ modelId });
+  };
+  const saveLocalAiProfile = (selectionProfile: OperatingProfile) => localAiUpdatePreferences.mutate({ selectionProfile });
+  const updateLocalAiPreference = (key: string, value: PreferenceValue): void => {
+    const preferences = localAiControl.data?.preferences;
+    if (!preferences) { toast.error("Owner preferences are not available yet."); return; }
+    if (key.startsWith("scoringWeights.")) {
+      const dimension = key.slice("scoringWeights.".length) as keyof typeof preferences.scoringWeights;
+      const weights = { ...preferences.scoringWeights, [dimension]: Number(value) };
+      if (Math.abs(Object.values(weights).reduce((sum, weight) => sum + weight, 0) - 1) > 1e-9)
+        { toast.error("Scoring weights must sum to 1. Update the set so their total remains 1."); return; }
+      localAiUpdatePreferences.mutate({ scoringWeights: weights });
+      return;
+    }
+    const allowed = ["selectedModelId", "automaticSwitchingEnabled", "fastMinimumQualityScore", "fastMinimumReliabilityScore", "maxPeakRamMb", "maxCpuUtilizationPercent"] as const;
+    if (!allowed.includes(key as typeof allowed[number])) { toast.error("Unsupported Local AI preference."); return; }
+    const next = value === "" ? null : value;
+    localAiUpdatePreferences.mutate({ [key]: next } as Parameters<typeof localAiUpdatePreferences.mutate>[0]);
+  };
   const integrationStatus = trpc.ryze.integrationStatus.useQuery(undefined, {
     enabled: localBuild && isAuthenticated,
     refetchInterval: 10000,
@@ -558,7 +628,7 @@ export default function Home() {
         <div className="size-2 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(110,231,183,0.9)]" />
       </div>
       <nav className="space-y-1">
-        {viewItems.map(item => {
+        {viewItems.filter(item => localBuild || item.id !== "localAi").map(item => {
           const Icon = item.icon;
           const selected = activeView === item.id;
           return (
@@ -709,6 +779,40 @@ export default function Home() {
           pendingApprovals={pendingApprovals.data ?? []}
           resolvingApproval={resolveApproval.isPending}
           onResolveApproval={(id, decision) => resolveApproval.mutate({ id, decision })}
+        />
+      )}
+      {localBuild && activeView === "localAi" && (
+        <LocalAiControlCenter
+          snapshot={localAiControl.data as unknown as LocalAiControlSnapshot | undefined}
+          recommendation={localAiRecommendation.data as unknown as LocalAiRecommendation | undefined}
+          pending={{
+            refresh: localAiControl.isFetching || localAiRecommendation.isFetching,
+            discoverModels: localAiDiscoverModels.isPending,
+            saveProfile: localAiUpdatePreferences.isPending,
+            activateModel: localAiActivateModel.isPending,
+            stopRuntime: localAiStopModel.isPending,
+            runBenchmark: localAiBenchmark.isPending,
+            runHybridTextTest: localAiHybridTest.isPending,
+            updatePreference: localAiUpdatePreferences.isPending,
+          }}
+          errors={{
+            refresh: localAiControl.error?.message || localAiRecommendation.error?.message,
+            saveProfile: localAiUpdatePreferences.error?.message,
+            activateModel: localAiActivateModel.error?.message,
+            stopRuntime: localAiStopModel.error?.message,
+            runBenchmark: localAiBenchmarkError || undefined,
+            runHybridTextTest: localAiHybridTest.error?.message,
+            updatePreference: localAiUpdatePreferences.error?.message,
+          }}
+          results={{ hybridTextTest: localAiHybridResult }}
+          onRefresh={refreshLocalAi}
+          onDiscoverModels={() => localAiDiscoverModels.mutate()}
+          onSaveProfile={saveLocalAiProfile}
+          onActivateModel={modelId => localAiActivateModel.mutate({ modelId })}
+          onStopRuntime={() => localAiStopModel.mutate()}
+          onRunBenchmark={runLocalAiBenchmark}
+          onRunHybridTextTest={value => localAiHybridTest.mutate({ prompt: value })}
+          onUpdatePreference={updateLocalAiPreference}
         />
       )}
       {activeView === "capability" && (
