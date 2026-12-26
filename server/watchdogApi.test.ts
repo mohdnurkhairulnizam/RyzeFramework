@@ -6,7 +6,9 @@ const mocks = vi.hoisted(() => ({
   getTelegramControl: vi.fn(), getUserByOpenId: vi.fn(), getWorkerForUser: vi.fn(),
   queueWorkerCommand: vi.fn(), recordRecoveryIncident: vi.fn(),
 }));
+const learningMocks = vi.hoisted(() => ({ recordRecoveryIncidentLessonCandidate: vi.fn() }));
 vi.mock("./db", () => mocks);
+vi.mock("./recoveryIncidentLearning", () => learningMocks);
 vi.mock("./_core/env", () => ({ ENV: { localMode: true, workerToken: "test-watchdog-token", workerOwnerOpenId: "owner" } }));
 
 import { registerWatchdogRoutes } from "./watchdogApi";
@@ -22,6 +24,7 @@ describe("watchdog incident endpoint", () => {
     mocks.getWorkerForUser.mockResolvedValue({ status: "online", automationPaused: false });
     mocks.recordRecoveryIncident.mockResolvedValue({ incidentId: "0123456789abcdef0123456789abcdef" });
     mocks.queueWorkerCommand.mockResolvedValue({ id: 1 });
+    learningMocks.recordRecoveryIncidentLessonCandidate.mockResolvedValue({ created: true, memoryId: "mem_test" });
     const app = express();
     app.use(express.json());
     registerWatchdogRoutes(app);
@@ -68,9 +71,24 @@ describe("watchdog incident endpoint", () => {
     }));
     expect(mocks.queueWorkerCommand).toHaveBeenCalledTimes(1);
     expect(mocks.queueWorkerCommand).toHaveBeenCalledWith(7, "primary", "send_message", expect.objectContaining({ chatId: "123456", senderId: "123456" }));
+    expect(learningMocks.recordRecoveryIncidentLessonCandidate).toHaveBeenCalledTimes(1);
+    expect(learningMocks.recordRecoveryIncidentLessonCandidate).toHaveBeenCalledWith(7, valid.incidentId);
     const duplicate = await send();
     expect(await duplicate.json()).toEqual({ accepted: true, duplicate: true, notified: false });
     expect(mocks.queueWorkerCommand).toHaveBeenCalledTimes(1);
+    expect(learningMocks.recordRecoveryIncidentLessonCandidate).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps incident recording and notification authoritative when a lesson candidate cannot be prepared", async () => {
+    learningMocks.recordRecoveryIncidentLessonCandidate.mockRejectedValueOnce(new Error("lesson store unavailable"));
+    const response = await fetch(baseUrl, {
+      method: "POST", headers: { authorization: "Bearer test-watchdog-token", "content-type": "application/json" },
+      body: JSON.stringify(valid),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ accepted: true, duplicate: false, notified: true });
+    expect(mocks.recordRecoveryIncident).toHaveBeenCalledOnce();
+    expect(mocks.queueWorkerCommand).toHaveBeenCalledOnce();
   });
 
   it("does not notify when Telegram receiving is paused or the permanent admin ID is not numeric", async () => {

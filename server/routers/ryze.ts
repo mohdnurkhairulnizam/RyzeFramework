@@ -102,6 +102,7 @@ import { activateLocalAiModel, discoverLocalAiModels, getLocalAiControlSnapshot,
 import { getHuggingFaceGgufFiles, getKoboldCppRuntimeRelease, getLocalAiSetupJob, searchHuggingFaceGgufModels, startHuggingFaceModelDownload, startKoboldCppRuntimeInstall } from "../localAiSetup";
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { readWatchdogActivity } from "../watchdogActivity";
+import { listRecoveryIncidentLessons, resolveRecoveryIncidentLesson } from "../recoveryIncidentLearning";
 import { ownerAuthorization } from "../ownerAuthorization";
 import { requestLocalRyzeRestart } from "../localRyzeRestart";
 import { browseSkillCatalog, getSkillCatalogEntry } from "../skillCatalog";
@@ -1081,6 +1082,27 @@ export const ryzeRouter = router({
     if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Watchdog incidents are available only in local owner mode." });
     return listRecoveryIncidents(ctx.user.id, 30);
   }),
+  recoveryIncidentLessons: protectedProcedure
+    .input(z.object({ limit: z.number().int().min(1).max(50).optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Recovery incident lessons are available only in local owner mode." });
+      ownerAuthorization(ctx.user.id, "dashboard");
+      return listRecoveryIncidentLessons(ctx.user.id, input?.limit ?? 30);
+    }),
+  resolveRecoveryIncidentLesson: protectedProcedure
+    .input(z.object({
+      memoryId: z.string().trim().min(1).max(100),
+      decision: z.enum(["approve", "reject"]),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Recovery incident lessons are available only in local owner mode." });
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try {
+        return await resolveRecoveryIncidentLesson(ctx.user.id, input.memoryId, input.decision);
+      } catch (error) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Recovery incident lesson could not be resolved." });
+      }
+    }),
   watchdogActivity: protectedProcedure.query(() => {
     if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Watchdog activity is available only in local owner mode." });
     return readWatchdogActivity();

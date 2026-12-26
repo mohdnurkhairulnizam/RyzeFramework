@@ -75,6 +75,15 @@ export function registerWatchdogRoutes(app: Express) {
         // Incident persistence and owner notification remain authoritative even if
         // the optional governed-action linkage is unavailable during recovery.
       }
+      try {
+        // WP-5: convert the recorded incident into a pending Experience Memory
+        // candidate. It stays a candidate until the owner approves it.
+        const { recordRecoveryIncidentLessonCandidate } = await import("./recoveryIncidentLearning");
+        await recordRecoveryIncidentLessonCandidate(userId, input.incidentId);
+      } catch {
+        // A lesson candidate is optional learning evidence; it must never block
+        // incident recording or the owner notification below.
+      }
       if (canNotify && target) {
         const text = `Ryze watchdog: ${input.service} recovery state is ${input.state.replaceAll("_", " ")}. Attempt ${input.attempt}/3. Check the dashboard incident panel.`;
         const contentHash = crypto.createHash("sha256").update(text).digest("hex");
