@@ -1630,6 +1630,7 @@ export async function createSkillRegistryRevision(userId: number, input: {
     eq(ryzeSkillRegistryRevisions.ownerScope, ownerScope),
     eq(ryzeSkillRegistryRevisions.skillId, input.skillId),
   ));
+  if (existing.some(row => row.tier === "core")) throw new Error(`Skill ID ${input.skillId} is reserved for a protected core skill.`);
   const maxRevision = existing.reduce((max, row) => Math.max(max, Number(row.revision.replace(/^v/i, "").split(".")[0]) || 0), 0);
   const revision = `v${maxRevision + 1}`;
   const previousRevision = existing.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.revision ?? null;

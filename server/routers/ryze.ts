@@ -108,6 +108,7 @@ import { requestLocalRyzeRestart } from "../localRyzeRestart";
 import { browseSkillCatalog, getSkillCatalogEntry } from "../skillCatalog";
 import { activateSkillCatalogProposal, approveSkillCatalogProposal, createSkillCatalogProposal, disableSkillTreeEntry, reviewSkillCatalogProposal, rollbackSkillTreeEntry, validateSkillCatalogProposal } from "../skillCatalogGovernance";
 import { activateCapabilityGapSkillDraft, approveCapabilityGapSkillDraft, disableCapabilityGapSkill, listCapabilityGapProposals, prepareCapabilityGapSkillDraft, reviewCapabilityGapSkillDraft, rollbackCapabilityGapSkill, validateCapabilityGapSkillDraft } from "../capabilityGapSkillDraft";
+import { activateCoreSkillRevision, approveCoreSkillRevision, disableCoreSkill, listCoreSkills, registerCoreSkills, reviewCoreSkillRevision, rollbackCoreSkill, validateCoreSkillRevision } from "../coreSkills";
 import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
 import { createCatalogAdapterProposal } from "../catalogAdapterEvolution";
 import { approveCatalogAdapterProposal, blockCatalogAdapterProposal, editCatalogAdapterProposal, getCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, restoreCatalogAdapterProposal, retryBlockedCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
@@ -1135,6 +1136,57 @@ export const ryzeRouter = router({
       ownerAuthorization(ctx.user.id, "dashboard");
       try { return await rollbackCapabilityGapSkill(ctx.user.id, input.skillId, input.targetRevision); }
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill rollback failed." }); }
+    }),
+  coreSkillsList: adminProcedure.query(({ ctx }) => {
+    ownerAuthorization(ctx.user.id, "dashboard");
+    return listCoreSkills(ctx.user.id);
+  }),
+  coreSkillsRegister: adminProcedure.mutation(async ({ ctx }) => {
+    ownerAuthorization(ctx.user.id, "dashboard");
+    try { return await registerCoreSkills(ctx.user.id); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skills could not be registered." }); }
+  }),
+  coreSkillRevisionReview: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/) }))
+    .query(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await reviewCoreSkillRevision(ctx.user.id, input.revisionId); }
+      catch (error) { throw new TRPCError({ code: "NOT_FOUND", message: error instanceof Error ? error.message : "Core skill revision was not found." }); }
+    }),
+  validateCoreSkillRevision: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await validateCoreSkillRevision(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skill validation failed." }); }
+    }),
+  approveCoreSkillRevision: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await approveCoreSkillRevision(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skill approval failed." }); }
+    }),
+  activateCoreSkillRevision: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await activateCoreSkillRevision(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skill activation failed." }); }
+    }),
+  disableCoreSkill: adminProcedure
+    .input(z.object({ skillId: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await disableCoreSkill(ctx.user.id, input.skillId); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skill could not be disabled." }); }
+    }),
+  rollbackCoreSkill: adminProcedure
+    .input(z.object({ skillId: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80), targetRevision: z.string().trim().regex(/^(?:v?[1-9]\d*(?:\.\d+){0,2})$/i).max(40) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await rollbackCoreSkill(ctx.user.id, input.skillId, input.targetRevision); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skill rollback failed." }); }
     }),
   pendingApprovalRequests: protectedProcedure.query(({ ctx }) => listPendingApprovalRequests(ctx.user.id)),
   watchdogIncidents: protectedProcedure.query(({ ctx }) => {
