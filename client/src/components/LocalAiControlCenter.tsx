@@ -7,9 +7,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   Cpu,
+  ExternalLink,
   HardDrive,
   Loader2,
   RefreshCcw,
+  Search,
   ShieldCheck,
   Square,
   Zap,
@@ -86,12 +88,19 @@ export type LocalAiRecommendation = null | {
   excluded?: Array<{ modelId: string | null; benchmarkId: string | null; reason: string }>;
 };
 
+export type LocalAiSetupJob = { jobId: string; kind: "runtime" | "model"; status: "running" | "completed" | "failed"; phase: string; message: string; receivedBytes: number; totalBytes: number | null; startedAt: number; completedAt: number | null; modelId?: string; modelName?: string; error?: string };
+export type LocalAiModelSearchResult = { repoId: string; downloads: number; likes: number; license: string | null };
+export type LocalAiModelFiles = { repoId: string; revision: string; license: string | null; files: Array<{ name: string; sizeBytes: number; sha256: string }> };
+export type LocalAiRuntimeRelease = { tag: string; assetName: "koboldcpp-nocuda.exe"; downloadUrl: string; sizeBytes: number; sha256: string; htmlUrl: string };
+export type LocalAiSetupState = { searchResults?: LocalAiModelSearchResult[]; modelDetails?: LocalAiModelFiles | null; runtimeRelease?: LocalAiRuntimeRelease | null; job?: LocalAiSetupJob | null; searching?: boolean; inspecting?: boolean; checkingRuntime?: boolean; startingJob?: boolean; errors?: { search?: string; files?: string; runtime?: string } };
+
 export type LocalAiOperation = "refresh" | "discoverModels" | "saveProfile" | "activateModel" | "stopRuntime" | "runBenchmark" | "runHybridTextTest" | "updatePreference";
 export interface LocalAiControlCenterProps {
   snapshot?: LocalAiControlSnapshot;
   recommendation?: LocalAiRecommendation;
   pending?: Partial<Record<LocalAiOperation, boolean>>;
   errors?: Partial<Record<LocalAiOperation, string>>;
+  setup?: LocalAiSetupState;
   results?: { hybridTextTest?: { provider?: string; model?: string; output?: string; error?: string; completedAt?: string } };
   onRefresh?: () => void | Promise<void>;
   onDiscoverModels?: () => void | Promise<void>;
@@ -101,6 +110,11 @@ export interface LocalAiControlCenterProps {
   onRunBenchmark?: (modelId: string) => void | Promise<void>;
   onRunHybridTextTest?: (prompt: string) => void | Promise<void>;
   onUpdatePreference?: (key: string, value: PreferenceValue) => void | Promise<void>;
+  onSearchModels?: (query: string) => void | Promise<void>;
+  onInspectModelRepo?: (repoId: string) => void | Promise<void>;
+  onCheckRuntimeRelease?: () => void | Promise<void>;
+  onInstallRuntime?: (release: LocalAiRuntimeRelease) => void | Promise<void>;
+  onDownloadModel?: (file: LocalAiModelFiles["files"][number]) => void | Promise<void>;
 }
 
 const profiles: OperatingProfile[] = ["BALANCE", "PERFORMANCE", "FAST"];
@@ -129,12 +143,20 @@ export default function LocalAiControlCenter({
   onRunBenchmark,
   onRunHybridTextTest,
   onUpdatePreference,
+  setup,
+  onSearchModels,
+  onInspectModelRepo,
+  onCheckRuntimeRelease,
+  onInstallRuntime,
+  onDownloadModel,
 }: LocalAiControlCenterProps) {
   const models = snapshot?.models ?? [];
   const benchmarkRuns = snapshot?.benchmarkRuns ?? [];
   const [selectedModelId, setSelectedModelId] = useState("");
   const [profileDraft, setProfileDraft] = useState<OperatingProfile | "">(snapshot?.preferences?.selectionProfile ?? "");
   const [prompt, setPrompt] = useState("");
+  const [modelSearchText, setModelSearchText] = useState("");
+  const [inspectedRepoId, setInspectedRepoId] = useState("");
   useEffect(() => setProfileDraft(snapshot?.preferences?.selectionProfile ?? ""), [snapshot?.preferences?.selectionProfile]);
   useEffect(() => {
     if (!models.some(model => model.modelId === selectedModelId)) setSelectedModelId(models[0]?.modelId ?? "");
@@ -197,6 +219,30 @@ export default function LocalAiControlCenter({
           <Button variant="outline" disabled={!onStopRuntime || pending.stopRuntime} onClick={() => { if (window.confirm("Stop the local KoboldCpp runtime now?")) void onStopRuntime?.(); }} className="border-rose-300/20 text-rose-100 hover:bg-rose-300/10">{pending.stopRuntime ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Square className="mr-2 size-3.5" />}Stop runtime</Button>
         </div>
         {errors.stopRuntime ? <ErrorNote message={errors.stopRuntime} /> : null}
+      </section>
+
+      <section className="ryze-glass rounded-[1.5rem] border-cyan-300/10 p-5 sm:p-6" aria-labelledby="local-ai-setup-heading">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div><h2 id="local-ai-setup-heading" className="text-lg font-semibold text-white">Local AI setup & model downloads</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-slate-400">Install the official CPU-only KoboldCpp runtime or browse public Hugging Face GGUF models here. Downloads occur only after you review and confirm the exact asset; downloaded models are verified and registered but never selected or activated automatically.</p></div>
+          <Button type="button" variant="outline" onClick={() => void onCheckRuntimeRelease?.()} disabled={!onCheckRuntimeRelease || setup?.checkingRuntime || setup?.startingJob || setup?.job?.status === "running"} className="border-white/10 bg-white/[0.03] text-slate-200">{setup?.checkingRuntime ? <Loader2 className="mr-2 size-4 animate-spin" /> : <RefreshCcw className="mr-2 size-4" />}Check official runtime</Button>
+        </div>
+        {setup?.errors?.runtime ? <ErrorNote message={setup.errors.runtime} /> : null}
+        {setup?.runtimeRelease ? <div className="mt-4 rounded-xl border border-white/[0.07] bg-black/20 p-3">
+          <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold text-slate-100">KoboldCpp {setup.runtimeRelease.tag} · CPU-only Windows</p><p className="mt-1 break-all text-[10px] text-slate-400">Official GitHub release · {setup.runtimeRelease.assetName} · {formatBytes(setup.runtimeRelease.sizeBytes)}</p><p className="mt-1 break-all font-mono text-[10px] text-slate-500">GitHub SHA-256: {setup.runtimeRelease.sha256}</p><a className="mt-1 inline-flex items-center gap-1 text-[10px] text-cyan-200 underline" href={setup.runtimeRelease.htmlUrl} target="_blank" rel="noreferrer">Review release page <ExternalLink className="size-3" /></a></div><Button type="button" disabled={!onInstallRuntime || setup?.startingJob || setup?.job?.status === "running"} onClick={() => { const release = setup.runtimeRelease!; const approved = window.confirm(`Install official KoboldCpp ${release.tag} CPU-only runtime (${release.assetName}, ${formatBytes(release.sizeBytes)})? The GitHub-provided SHA-256 will be verified. This does not download or activate any model.`); if (approved) void onInstallRuntime?.(release); }} className="bg-cyan-400 text-slate-950 hover:bg-cyan-300">{setup.startingJob && setup.job?.kind === "runtime" ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}Install runtime</Button></div>
+          <p className="mt-2 text-[10px] leading-4 text-amber-100/70">Runtime install is limited to the official no-CUDA release asset and requires GitHub's published SHA-256 digest. It does not change Ryze's authority, provider routing, or model selection.</p>
+        </div> : <p className="mt-3 text-[11px] text-slate-500">No runtime release checked yet. Checking metadata does not download anything.</p>}
+
+        <form className="mt-5 flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); const query = modelSearchText.trim(); if (query.length >= 2) void onSearchModels?.(query); }}>
+          <label htmlFor="local-ai-model-search" className="sr-only">Search public Hugging Face GGUF models</label><Input id="local-ai-model-search" value={modelSearchText} onChange={event => setModelSearchText(event.target.value)} minLength={2} maxLength={100} placeholder="Search public GGUF models on Hugging Face…" className="min-w-56 flex-1 border-white/10 bg-[#080c15]/70 text-sm" />
+          <Button type="submit" disabled={!onSearchModels || modelSearchText.trim().length < 2 || setup?.searching || setup?.startingJob || setup?.job?.status === "running"} variant="outline" className="border-white/10 text-slate-200">{setup?.searching ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Search className="mr-2 size-4" />}Search GGUF models</Button>
+        </form>
+        {setup?.errors?.search ? <ErrorNote message={setup.errors.search} /> : null}
+        {setup?.searchResults?.length ? <div className="mt-3 space-y-2">{setup.searchResults.map(repo => <article key={repo.repoId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-black/20 p-3"><div className="min-w-0 flex-1"><p className="break-all text-xs font-semibold text-slate-100">{repo.repoId}</p><p className="mt-1 text-[10px] text-slate-500">{repo.downloads.toLocaleString()} downloads · {repo.likes.toLocaleString()} likes · license {repo.license ?? "not declared"}</p></div><Button type="button" size="sm" variant="outline" disabled={!onInspectModelRepo || setup?.inspecting || setup?.startingJob || setup?.job?.status === "running"} onClick={() => { setInspectedRepoId(repo.repoId); void onInspectModelRepo?.(repo.repoId); }} className="h-8 border-white/10 text-[10px]">{setup?.inspecting && inspectedRepoId === repo.repoId ? <Loader2 className="mr-1 size-3 animate-spin" /> : null}Inspect GGUF files</Button></article>)}</div> : null}
+        {setup?.searchResults && !setup.searching && setup.searchResults.length === 0 ? <p className="mt-3 text-xs text-slate-500">No public GGUF repositories matched that search.</p> : null}
+        {setup?.errors?.files ? <ErrorNote message={setup.errors.files} /> : null}
+        {setup?.modelDetails ? <div className="mt-3 rounded-xl border border-cyan-300/10 bg-cyan-300/[0.025] p-3"><p className="break-all text-xs font-semibold text-slate-100">{setup.modelDetails.repoId}</p><p className="mt-1 break-all font-mono text-[10px] text-slate-500">Pinned revision: {setup.modelDetails.revision} · license {setup.modelDetails.license ?? "not declared"}</p><p className="mt-1 text-[10px] leading-4 text-amber-100/70">Model repositories are untrusted community content. Ryze checks file size, SHA-256, and GGUF magic but does not malware-scan or certify model behavior. Review the license and repository before downloading.</p><div className="mt-3 space-y-2">{setup.modelDetails.files.slice(0, 30).map(file => <div key={file.name} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[0.06] bg-black/20 p-3"><div className="min-w-0 flex-1"><p className="break-all text-xs text-slate-200">{file.name}</p><p className="mt-1 text-[10px] text-slate-500">{formatBytes(file.sizeBytes)} · SHA-256 {file.sha256}</p></div><Button type="button" size="sm" disabled={!onDownloadModel || setup?.startingJob || setup?.job?.status === "running"} onClick={() => { const meta = setup.modelDetails!; const approved = window.confirm(`Download this exact public GGUF file?\n\nRepository: ${meta.repoId}\nFile: ${file.name}\nRevision: ${meta.revision}\nLicense: ${meta.license ?? "not declared"}\nSize: ${formatBytes(file.sizeBytes)}\nSHA-256: ${file.sha256}\n\nThe file will be integrity-checked and registered in Ryze. It will NOT be selected or activated.`); if (approved) void onDownloadModel?.(file); }} className="bg-cyan-400 text-slate-950 hover:bg-cyan-300">Download</Button></div>)}</div>{setup.modelDetails.files.length > 30 ? <p className="mt-2 text-[10px] text-slate-500">Showing first 30 verified GGUF entries. Refine your model search for a narrower repository list.</p> : null}</div> : null}
+
+        {setup?.job ? <div className="mt-4 rounded-xl border border-white/[0.07] bg-black/25 p-3" aria-live="polite"><div className="flex items-center gap-2"><Badge className={statusClass(setup.job.status)}>{setup.job.status}</Badge><p className="text-xs font-semibold text-slate-200">{setup.job.kind === "runtime" ? "Runtime setup" : "GGUF model download"} · {setup.job.phase}</p></div><p className="mt-2 break-words text-xs leading-5 text-slate-300">{setup.job.message}</p>{setup.job.kind === "model" && setup.job.totalBytes ? <><div className="mt-3 flex justify-between text-[10px] text-slate-500"><span>{formatBytes(setup.job.receivedBytes)} of {formatBytes(setup.job.totalBytes)}</span><span>{Math.min(100, Math.floor(setup.job.receivedBytes / setup.job.totalBytes * 100))}%</span></div><div className="mt-1 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full bg-cyan-300 transition-[width]" style={{ width: `${Math.min(100, setup.job.receivedBytes / setup.job.totalBytes * 100)}%` }} /></div></> : null}{setup.job.modelId ? <p className="mt-2 text-[10px] text-emerald-200">Registered model: {setup.job.modelName} · {setup.job.modelId}. Activation remains a separate owner-confirmed step.</p> : null}</div> : null}
       </section>
 
       <section className="grid gap-5 xl:grid-cols-2">

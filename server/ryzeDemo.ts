@@ -15,19 +15,13 @@ function isBoundedFileGenerationRequest(normalized: string) {
     && /\b(markdown|\.md|note|briefing|summary|document|file)\b/.test(normalized);
 }
 
-const BLOCKED_PATTERNS = [
-  /\b(shell|bash|powershell|cmd\.exe|sudo|terminal)\b/i,
-  /\b(send email|telegram|whatsapp|post to|publish to)\b/i,
-  /\b(api key|secret key|password)\b/i,
-];
-
 export function determineDemoAction(prompt: string): DemoAction {
   const normalized = prompt.trim().toLowerCase();
   if (parseTempTextFileRequest(prompt)) return "create_temp_text_file";
   const fileGeneration = isBoundedFileGenerationRequest(normalized);
-  // A dashboard request may create a local artifact, but mentioning Telegram
-  // must not silently authorize cross-channel delivery.
-  if (BLOCKED_PATTERNS.some((pattern) => pattern.test(normalized)) && !fileGeneration) return "blocked";
+  // Natural-language owner requests go to the governed OpenCode route. Mentioning
+  // an action is not itself a permission grant; the selected tool enforces scope
+  // and any required approval. Dashboard content cannot trigger Telegram delivery.
   if (/^(remember|memorize|keep in mind)\b/.test(normalized)) return "remember";
   if (/^(recall|search memory|what do you know)\b/.test(normalized)) return "recall";
   if (/\b(inspect|review|check)\b.*\b(upload|file|document)\b/.test(normalized)) return "inspect_upload";

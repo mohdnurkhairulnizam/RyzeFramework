@@ -40,6 +40,34 @@ describe("fixed KoboldCpp Windows manager bridge", () => {
     expect(executor.mock.calls[0][2]).toBe(150_000);
   });
 
+  it("passes only a validated official CPU-only runtime asset and digest to the fixed manager", async () => {
+    const executor = vi.fn(async () => "runtime verified");
+    const runtimeUri = "https://github.com/LostRuins/koboldcpp/releases/download/v1.127.1/koboldcpp-nocuda.exe";
+    const digest = "a".repeat(64);
+    await expect(runKoboldCppManager("InstallRuntime", undefined, { platform: "win32", cwd: root, executor, runtimeUri, expectedSha256: digest })).resolves.toBe("runtime verified");
+    const [, args, timeout] = executor.mock.calls[0];
+    expect(args).toEqual([
+      "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+      path.join(root, "scripts", "windows", "Manage-KoboldCpp.ps1"), "-Action", "InstallRuntime",
+      "-RuntimeUri", runtimeUri, "-ExpectedSHA256", digest,
+    ]);
+    expect(timeout).toBe(600_000);
+  });
+
+  it("rejects arbitrary runtime URLs, incomplete digests, and runtime arguments for other actions", async () => {
+    const executor = vi.fn();
+    const digest = "b".repeat(64);
+    for (const runtimeUri of [
+      "https://example.com/koboldcpp-nocuda.exe",
+      "https://github.com/attacker/koboldcpp/releases/download/v1/koboldcpp-nocuda.exe",
+      "https://github.com/LostRuins/koboldcpp/releases/download/v1/koboldcpp.exe",
+      "https://github.com/LostRuins/koboldcpp/releases/download/v1/koboldcpp-nocuda.exe?redirect=1",
+    ]) await expect(runKoboldCppManager("InstallRuntime", undefined, { platform: "win32", cwd: root, executor, runtimeUri, expectedSha256: digest })).rejects.toThrow(/official LostRuins/);
+    await expect(runKoboldCppManager("InstallRuntime", undefined, { platform: "win32", cwd: root, executor, runtimeUri: "https://github.com/LostRuins/koboldcpp/releases/download/v1/koboldcpp-nocuda.exe", expectedSha256: "nope" })).rejects.toThrow(/64-character/);
+    await expect(runKoboldCppManager("Status", undefined, { platform: "win32", cwd: root, executor, runtimeUri: "https://github.com/LostRuins/koboldcpp/releases/download/v1/koboldcpp-nocuda.exe", expectedSha256: digest })).rejects.toThrow(/only for InstallRuntime/);
+    expect(executor).not.toHaveBeenCalled();
+  });
+
   it("rejects path, switch, and command injection in model identifiers before invocation", async () => {
     const executor = vi.fn();
     for (const name of ["../model", "model name", "-Command", "x;Write-Host", ""])

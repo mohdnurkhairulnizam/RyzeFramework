@@ -10,6 +10,9 @@ const stop = readFileSync(path.join(root, "scripts", "windows", "Stop-Ryze.ps1")
 const update = readFileSync(path.join(root, "scripts", "windows", "Update-Ryze.ps1"), "utf8");
 const packageBuilder = readFileSync(path.join(root, "scripts", "package-windows-source.py"), "utf8");
 const cmd = readFileSync(path.join(root, "Manage-KoboldCpp.cmd"), "utf8");
+const setupService = readFileSync(path.join(root, "server", "localAiSetup.ts"), "utf8");
+const router = readFileSync(path.join(root, "server", "routers", "ryze.ts"), "utf8");
+const dashboard = readFileSync(path.join(root, "client", "src", "components", "LocalAiControlCenter.tsx"), "utf8");
 
 describe("Windows KoboldCpp sidecar deployment boundary", () => {
   it("keeps the runtime, models, config, and logs in user Local AppData, separate from app updates", () => {
@@ -92,6 +95,23 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(start).not.toContain("Manage-KoboldCpp.ps1");
     expect(stop).not.toContain("Manage-KoboldCpp.ps1");
     expect(update).not.toContain("Manage-KoboldCpp.ps1");
+  });
+
+  it("exposes runtime and public GGUF setup through authenticated dashboard procedures with explicit consent", () => {
+    for (const procedure of ["localAiModelSearch", "localAiModelFiles", "localAiRuntimeRelease", "localAiInstallRuntime", "localAiDownloadModel", "localAiSetupJob"]) {
+      expect(router).toContain(`${procedure}: protectedProcedure`);
+    }
+    expect(setupService).toContain('const HF_API = "https://huggingface.co/api"');
+    expect(setupService).toContain('const GITHUB_API = "https://api.github.com/repos/LostRuins/koboldcpp"');
+    expect(setupService).toContain("?blobs=true&revision=");
+    expect(setupService).toContain("release.tag !== expected.tag || release.sizeBytes !== expected.sizeBytes || release.sha256 !== expected.sha256.toLowerCase()");
+    expect(setupService).toContain("job.ownerId !== ownerId");
+    expect(dashboard).toContain('aria-labelledby="local-ai-setup-heading"');
+    expect(dashboard).toContain("Local AI setup & model downloads");
+    expect(dashboard).toContain("Install official KoboldCpp");
+    expect(dashboard).toContain("Download this exact public GGUF file?");
+    expect(dashboard).toContain("It will NOT be selected or activated.");
+    expect(setupService).not.toContain('runKoboldCppManager("Activate"');
   });
 
   it("includes only source management files in the audited source ZIP, never runtime executables or weights", () => {

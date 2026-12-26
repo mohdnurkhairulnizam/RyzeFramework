@@ -257,7 +257,7 @@ function localModelName(modelPath: string) {
 
 let activeLocalAiOperation: string | null = null;
 
-async function withLocalAiOperation<T>(name: string, operation: () => Promise<T>): Promise<T> {
+export async function withLocalAiOperation<T>(name: string, operation: () => Promise<T>): Promise<T> {
   if (activeLocalAiOperation) throw new Error(`Local AI is busy with ${activeLocalAiOperation}; concurrent model lifecycle or benchmark work is disabled.`);
   activeLocalAiOperation = name;
   try { return await operation(); }

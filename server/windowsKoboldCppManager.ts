@@ -2,13 +2,14 @@ import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 
-export type KoboldCppManagerAction = "Status" | "Activate" | "Verify" | "Stop";
+export type KoboldCppManagerAction = "Status" | "InstallRuntime" | "Activate" | "Verify" | "Stop";
 export type KoboldCppManagerExecutor = (executable: string, args: string[], timeoutMs: number) => Promise<string>;
 
 const MAX_OUTPUT_BYTES = 256 * 1024;
 const MANAGER_TIMEOUT_MS = 125_000;
 const VERIFY_TIMEOUT_MS = 150_000;
 const ACTIVATE_TIMEOUT_MS = 360_000;
+const INSTALL_TIMEOUT_MS = 600_000;
 
 function validateModelName(value: string): string {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value)) {
@@ -52,16 +53,30 @@ const spawnPowerShell: KoboldCppManagerExecutor = (executable, args, timeoutMs) 
 });
 
 /**
- * Invoke only the checked-in manager with an enum action and an optional validated model identifier.
+ * Invoke only the checked-in manager with a closed action set and validated arguments.
  * No shell is used; arbitrary commands, paths, URLs, and argument strings are never accepted.
  */
 export async function runKoboldCppManager(
   action: KoboldCppManagerAction,
   modelName?: string,
-  options: { platform?: NodeJS.Platform | string; cwd?: string; executor?: KoboldCppManagerExecutor } = {},
+  options: { platform?: NodeJS.Platform | string; cwd?: string; executor?: KoboldCppManagerExecutor; runtimeUri?: string; expectedSha256?: string } = {},
 ): Promise<string> {
   const platform = options.platform ?? process.platform;
-  if (platform !== "win32") throw new Error("The managed KoboldCpp process lifecycle is available only on Windows.");
+  if (platform !== "win32") throw new Error("Managed KoboldCpp setup and process lifecycle are available only on Windows.");
+  const hasRuntimeArgument = options.runtimeUri !== undefined || options.expectedSha256 !== undefined;
+  if (action === "InstallRuntime") {
+    if (modelName !== undefined) throw new Error("InstallRuntime does not accept a model name.");
+    if (!options.runtimeUri || !options.expectedSha256) throw new Error("InstallRuntime requires an official CPU-only release URL and its GitHub SHA-256 digest.");
+    let runtimeUrl: URL;
+    try { runtimeUrl = new URL(options.runtimeUri); } catch { throw new Error("InstallRuntime URL is invalid."); }
+    if (runtimeUrl.protocol !== "https:" || runtimeUrl.hostname !== "github.com" || runtimeUrl.username || runtimeUrl.password || runtimeUrl.search || runtimeUrl.hash
+      || !/^\/LostRuins\/koboldcpp\/releases\/download\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/koboldcpp-nocuda\.exe$/.test(runtimeUrl.pathname)) {
+      throw new Error("InstallRuntime accepts only the official LostRuins/koboldcpp Windows CPU-only release asset URL.");
+    }
+    if (!/^[a-f0-9]{64}$/i.test(options.expectedSha256)) throw new Error("InstallRuntime requires a 64-character GitHub SHA-256 digest.");
+  } else if (hasRuntimeArgument) {
+    throw new Error("A runtime URL and digest are accepted only for InstallRuntime.");
+  }
   if ((action === "Activate" || action === "Verify") && modelName === undefined) throw new Error(`${action} requires a managed model name.`);
   if (action !== "Activate" && action !== "Verify" && modelName !== undefined) throw new Error(`A model name is accepted only for Activate or Verify.`);
   const safeModelName = modelName === undefined ? undefined : validateModelName(modelName);
@@ -74,7 +89,8 @@ export async function runKoboldCppManager(
   }
   const args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Action", action];
   if (safeModelName) args.push("-ModelName", safeModelName);
+  if (action === "InstallRuntime") args.push("-RuntimeUri", options.runtimeUri!, "-ExpectedSHA256", options.expectedSha256!);
   const executor = options.executor ?? spawnPowerShell;
-  const timeout = action === "Verify" ? VERIFY_TIMEOUT_MS : action === "Activate" ? ACTIVATE_TIMEOUT_MS : MANAGER_TIMEOUT_MS;
+  const timeout = action === "InstallRuntime" ? INSTALL_TIMEOUT_MS : action === "Verify" ? VERIFY_TIMEOUT_MS : action === "Activate" ? ACTIVATE_TIMEOUT_MS : MANAGER_TIMEOUT_MS;
   return executor("powershell.exe", args, timeout);
 }

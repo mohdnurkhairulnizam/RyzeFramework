@@ -4,7 +4,7 @@ import MemoryGovernancePanel from "@/components/MemoryGovernancePanel";
 import SkillCatalogPanel from "@/components/SkillCatalogPanel";
 import SelfCapabilityPanel from "@/components/SelfCapabilityPanel";
 import CatalogAdapterReviewPanel from "@/components/CatalogAdapterReviewPanel";
-import LocalAiControlCenter, { type LocalAiControlSnapshot, type LocalAiRecommendation, type OperatingProfile, type PreferenceValue } from "@/components/LocalAiControlCenter";
+import LocalAiControlCenter, { type LocalAiControlSnapshot, type LocalAiRecommendation, type LocalAiSetupJob, type LocalAiRuntimeRelease, type LocalAiModelFiles, type OperatingProfile, type PreferenceValue } from "@/components/LocalAiControlCenter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -219,6 +219,26 @@ export default function Home() {
     enabled: localBuild && isAuthenticated,
     refetchInterval: 10000,
   });
+  const [localAiModelSearchText, setLocalAiModelSearchText] = useState("");
+  const [localAiRepoId, setLocalAiRepoId] = useState("");
+  const [runtimeReleaseRequested, setRuntimeReleaseRequested] = useState(false);
+  const [localAiSetupJobId, setLocalAiSetupJobId] = useState("");
+  const localAiModelSearch = trpc.ryze.localAiModelSearch.useQuery({ query: localAiModelSearchText || "gguf" }, {
+    enabled: localBuild && isAuthenticated && localAiModelSearchText.length >= 2,
+    staleTime: 30000,
+  });
+  const localAiModelFiles = trpc.ryze.localAiModelFiles.useQuery({ repoId: localAiRepoId || "unsloth/Qwen3-1.7B-GGUF" }, {
+    enabled: localBuild && isAuthenticated && Boolean(localAiRepoId),
+    staleTime: 60000,
+  });
+  const localAiRuntimeRelease = trpc.ryze.localAiRuntimeRelease.useQuery(undefined, {
+    enabled: localBuild && isAuthenticated && runtimeReleaseRequested,
+    staleTime: 300000,
+  });
+  const localAiSetupJob = trpc.ryze.localAiSetupJob.useQuery({ jobId: localAiSetupJobId || "00000000000000000000000000000000" }, {
+    enabled: localBuild && isAuthenticated && Boolean(localAiSetupJobId),
+    refetchInterval: query => query.state.data?.status === "running" ? 1000 : false,
+  });
   const [localAiHybridResult, setLocalAiHybridResult] = useState<{ provider?: string; model?: string; output?: string; error?: string; completedAt?: string }>();
   const [localAiBenchmarkError, setLocalAiBenchmarkError] = useState("");
   const refreshLocalAi = async () => {
@@ -261,6 +281,27 @@ export default function Home() {
     setLocalAiBenchmarkError("");
     localAiBenchmark.mutate({ modelId });
   };
+  const localAiInstallRuntime = trpc.ryze.localAiInstallRuntime.useMutation({
+    onSuccess: result => { setLocalAiSetupJobId(result.jobId); toast.success(`Runtime setup started for ${result.release.tag}; progress will appear here.`); },
+    onError: error => toast.error(error.message),
+  });
+  const localAiDownloadModel = trpc.ryze.localAiDownloadModel.useMutation({
+    onSuccess: result => { setLocalAiSetupJobId(result.jobId); toast.success(`GGUF download started for ${result.filename}; it will not be activated automatically.`); },
+    onError: error => toast.error(error.message),
+  });
+  const checkLocalAiRuntimeRelease = () => {
+    if (runtimeReleaseRequested) void localAiRuntimeRelease.refetch();
+    else setRuntimeReleaseRequested(true);
+  };
+  const searchLocalAiModels = (query: string) => {
+    if (query === localAiModelSearchText) void localAiModelSearch.refetch();
+    else setLocalAiModelSearchText(query);
+  };
+  const downloadLocalAiModelFile = (file: LocalAiModelFiles["files"][number]) => {
+    const details = localAiModelFiles.data;
+    if (!details || details.repoId !== localAiRepoId) { toast.error("Refresh this repository's file metadata before downloading."); return; }
+    localAiDownloadModel.mutate({ repoId: details.repoId, filename: file.name, revision: details.revision, expectedSha256: file.sha256, expectedSizeBytes: file.sizeBytes });
+  };
   const saveLocalAiProfile = (selectionProfile: OperatingProfile) => localAiUpdatePreferences.mutate({ selectionProfile });
   const updateLocalAiPreference = (key: string, value: PreferenceValue): void => {
     const preferences = localAiControl.data?.preferences;
@@ -278,6 +319,9 @@ export default function Home() {
     const next = value === "" ? null : value;
     localAiUpdatePreferences.mutate({ [key]: next } as Parameters<typeof localAiUpdatePreferences.mutate>[0]);
   };
+  useEffect(() => {
+    if (localAiSetupJob.data?.status === "completed") void refreshLocalAi();
+  }, [localAiSetupJob.data?.jobId, localAiSetupJob.data?.status]);
   const integrationStatus = trpc.ryze.integrationStatus.useQuery(undefined, {
     enabled: localBuild && isAuthenticated,
     refetchInterval: 10000,
@@ -785,6 +829,21 @@ export default function Home() {
         <LocalAiControlCenter
           snapshot={localAiControl.data as unknown as LocalAiControlSnapshot | undefined}
           recommendation={localAiRecommendation.data as unknown as LocalAiRecommendation | undefined}
+          setup={{
+            searchResults: localAiModelSearch.data,
+            modelDetails: localAiModelFiles.data,
+            runtimeRelease: localAiRuntimeRelease.data,
+            job: localAiSetupJob.data as LocalAiSetupJob | undefined,
+            searching: localAiModelSearch.isFetching,
+            inspecting: localAiModelFiles.isFetching,
+            checkingRuntime: localAiRuntimeRelease.isFetching,
+            startingJob: localAiInstallRuntime.isPending || localAiDownloadModel.isPending,
+            errors: {
+              search: localAiModelSearch.error?.message,
+              files: localAiModelFiles.error?.message,
+              runtime: localAiRuntimeRelease.error?.message,
+            },
+          }}
           pending={{
             refresh: localAiControl.isFetching || localAiRecommendation.isFetching,
             discoverModels: localAiDiscoverModels.isPending,
@@ -813,6 +872,11 @@ export default function Home() {
           onRunBenchmark={runLocalAiBenchmark}
           onRunHybridTextTest={value => localAiHybridTest.mutate({ prompt: value })}
           onUpdatePreference={updateLocalAiPreference}
+          onSearchModels={searchLocalAiModels}
+          onInspectModelRepo={repoId => setLocalAiRepoId(repoId)}
+          onCheckRuntimeRelease={checkLocalAiRuntimeRelease}
+          onInstallRuntime={(release: LocalAiRuntimeRelease) => localAiInstallRuntime.mutate({ tag: release.tag, sizeBytes: release.sizeBytes, sha256: release.sha256 })}
+          onDownloadModel={downloadLocalAiModelFile}
         />
       )}
       {activeView === "capability" && (

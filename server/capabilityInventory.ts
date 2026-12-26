@@ -276,9 +276,9 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   }));
   entries.push(makeEntry({
     id: "opencode.native_chat_shell", label: "Shell, arbitrary file, and network tools in ordinary chat", category: "core_ai",
-    description: "Ordinary conversations intentionally cannot run shell commands, edit arbitrary files, or use generic HTTP.",
+    description: "Direct unrestricted shell, arbitrary local-file, and generic HTTP tools are not exposed in ordinary chat; connected Browser Use and owner-authorized account integrations are reported separately.",
     states: ["present_in_source", "registered", "unavailable"],
-    detail: "Denied by Ryze's OpenCode permission policy for the chat agent (deny-all except Ryze-scoped tools).",
+    detail: "The native tool layer remains deny-by-default except for registered Ryze tools and configured MCP integrations. This does not disable an explicitly requested action supported by a connected, owner-scoped integration; each integration enforces its own scope and approval rules.",
   }));
 
   // Registered Ryze tools

@@ -99,6 +99,7 @@ import { runProviderFaultSelfTest } from "../providerFaultSelfTest";
 import { ENV } from "../_core/env";
 import { adminProcedure, protectedProcedure, router } from "../_core/trpc";
 import { activateLocalAiModel, discoverLocalAiModels, getLocalAiControlSnapshot, getLocalAiRecommendation, runHybridInferenceTest, runLocalAiBenchmarkForModel, stopLocalAiModel, updateLocalAiPreferences } from "../localAiControl";
+import { getHuggingFaceGgufFiles, getKoboldCppRuntimeRelease, getLocalAiSetupJob, searchHuggingFaceGgufModels, startHuggingFaceModelDownload, startKoboldCppRuntimeInstall } from "../localAiSetup";
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { readWatchdogActivity } from "../watchdogActivity";
 import { ownerAuthorization } from "../ownerAuthorization";
@@ -586,7 +587,7 @@ async function runOpenCodeChatInternal(
     task.id,
     "system",
     "warning",
-    "Bounded tool mode is active: OpenCode may use only the allowlisted Ryze tools, while shell execution, credentials, arbitrary files, generic HTTP, and external delivery remain denied."
+    "Owner-directed tool mode is active: OpenCode may use the Ryze tools and configured MCP integrations exposed to this agent. Each tool enforces its own owner scope, permissions, and approval requirements; use connected authentication without exposing passwords or long-lived tokens."
   );
   if (fileContext) {
     await addTaskLog(userId, task.id, "system", "warning", `An authorized private-chat ${fileContext.mimeType} document was supplied as untrusted data; file content is excluded from task logs.`);
@@ -910,6 +911,46 @@ export const ryzeRouter = router({
     try { return await getLocalAiControlSnapshot(ctx.user.id); }
     catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Local AI status is unavailable." }); }
   }),
+  localAiModelSearch: protectedProcedure
+    .input(z.object({ query: z.string().trim().min(2).max(100) }).strict())
+    .query(async ({ input }) => {
+      try { return await searchHuggingFaceGgufModels(input.query); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Hugging Face model search failed." }); }
+    }),
+  localAiModelFiles: protectedProcedure
+    .input(z.object({ repoId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/) }).strict())
+    .query(async ({ input }) => {
+      try { return await getHuggingFaceGgufFiles(input.repoId); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "GGUF file metadata is unavailable." }); }
+    }),
+  localAiRuntimeRelease: protectedProcedure.query(async () => {
+    try { return await getKoboldCppRuntimeRelease(); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Official KoboldCpp release metadata is unavailable." }); }
+  }),
+  localAiInstallRuntime: protectedProcedure
+    .input(z.object({ tag: z.string().min(1).max(100), sizeBytes: z.number().int().min(1).max(500 * 1024 ** 2), sha256: z.string().regex(/^[a-f0-9]{64}$/i) }).strict())
+    .mutation(async ({ ctx, input }) => {
+    try { return await startKoboldCppRuntimeInstall(ctx.user.id, input); }
+    catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Runtime installation could not be started." }); }
+  }),
+  localAiDownloadModel: protectedProcedure
+    .input(z.object({
+      repoId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/),
+      filename: z.string().min(1).max(500),
+      revision: z.string().regex(/^[a-f0-9]{40}$/i),
+      expectedSha256: z.string().regex(/^[a-f0-9]{64}$/i),
+      expectedSizeBytes: z.number().int().min(4).max(200 * 1024 ** 3),
+    }).strict())
+    .mutation(async ({ ctx, input }) => {
+      try { return await startHuggingFaceModelDownload(ctx.user.id, input); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "GGUF download could not be started." }); }
+    }),
+  localAiSetupJob: protectedProcedure
+    .input(z.object({ jobId: z.string().regex(/^[a-f0-9]{32}$/) }).strict())
+    .query(({ ctx, input }) => {
+      try { return getLocalAiSetupJob(ctx.user.id, input.jobId); }
+      catch (error) { throw new TRPCError({ code: "NOT_FOUND", message: error instanceof Error ? error.message : "Setup job is unavailable." }); }
+    }),
   localAiDiscoverModels: protectedProcedure.mutation(async ({ ctx }) => {
     try { return await discoverLocalAiModels(ctx.user.id); }
     catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Local model discovery failed." }); }
