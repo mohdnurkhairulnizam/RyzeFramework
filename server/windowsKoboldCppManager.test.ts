@@ -51,7 +51,7 @@ describe("fixed KoboldCpp Windows manager bridge", () => {
       path.join(root, "scripts", "windows", "Manage-KoboldCpp.ps1"), "-Action", "InstallRuntime",
       "-RuntimeUri", runtimeUri, "-ExpectedSHA256", digest,
     ]);
-    expect(timeout).toBe(600_000);
+    expect(timeout).toBe(1_200_000);
   });
 
   it("rejects arbitrary runtime URLs, incomplete digests, and runtime arguments for other actions", async () => {

@@ -567,9 +567,7 @@ export default function Home() {
     onSuccess: async () => {
       await refresh();
       setSettings(current => ({ ...current, selfModificationApprovalCode: "" }));
-      toast.success(
-        "Safe sandbox settings saved. External actions remain disabled."
-      );
+        toast.success("Settings saved.");
     },
   });
 
@@ -2135,11 +2133,11 @@ function SettingsView({
     <div className="mx-auto max-w-7xl">
       <PageHeading
         eyebrow="Server-side controls"
-        title="Sandbox settings"
+        title="Settings"
         copy={
           localBuild
-            ? "Configure the local OpenCode + FreeLLMAPI chat integration and review data/backup locations. API keys are entered on this computer and are never shown in this dashboard."
-            : "This hosted test environment persists safe display settings only. Credentials, shell access, external LLM, email, and Telegram channels are intentionally not available here."
+            ? "Configure local AI, OpenCode, integrations, Telegram, and migration controls. API keys are entered on this computer and are never shown in this dashboard."
+            : "This hosted test environment persists display settings only; local integrations are available only in a local Ryze installation."
         }
       />
       {localBuild ? <section className="ryze-glass mb-5 flex flex-col gap-4 rounded-[1.5rem] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
@@ -2155,43 +2153,6 @@ function SettingsView({
       <div className="grid min-w-0 gap-5 xl:grid-cols-2">
         <section className="ryze-glass min-w-0 rounded-[1.5rem] p-5 sm:p-6 xl:col-span-2">
           <div className="grid gap-5 sm:grid-cols-2">
-            <label className="space-y-2">
-              <span className="text-xs font-semibold text-slate-300">
-                Sandbox provider profile
-              </span>
-              <select
-                value={settings.provider}
-                onChange={event =>
-                  setSettings({
-                    ...settings,
-                    provider: event.target.value as typeof settings.provider,
-                  })
-                }
-                className="flex h-10 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-sm text-slate-100 outline-none focus:border-cyan-300/40"
-              >
-                <option value="local-demo">Local safe demo</option>
-                <option value="ollama-ready">Ollama-ready profile</option>
-                <option value="external-disabled">
-                  External providers disabled
-                </option>
-              </select>
-            </label>
-            <div className="rounded-xl border border-white/[0.07] bg-black/10 px-4 py-3">
-              <div className="text-xs font-semibold text-slate-200">
-                Demo engine
-              </div>
-              <div className="mt-2 flex items-center justify-between">
-                <span className="text-xs text-slate-500">
-                  Allowlisted workflows only
-                </span>
-                <Switch
-                  checked={settings.demoMode}
-                  onCheckedChange={demoMode =>
-                    setSettings({ ...settings, demoMode })
-                  }
-                />
-              </div>
-            </div>
             <label className="space-y-2">
               <span className="text-xs font-semibold text-slate-300">
                 Ryze display model
@@ -2239,7 +2200,7 @@ function SettingsView({
               ) : (
                 <Settings2 className="mr-2 size-4" />
               )}
-              Save safe settings
+              Save settings
             </Button>
           </div>
         </section>
@@ -2302,30 +2263,6 @@ function SettingsView({
               resumeWorker={resumeTelegramWorker}
             />
           ) : null}
-          <section className="rounded-[1.5rem] border border-rose-300/10 bg-rose-300/[0.035] p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-rose-200">
-              <KeyRound className="size-4" />
-              External channels locked
-            </div>
-            <ul className="mt-4 space-y-3 text-xs text-slate-400">
-              <li className="flex items-center gap-2">
-                <LockKeyhole className="size-3.5 text-rose-300" /> External LLM
-                actions disabled
-              </li>
-              <li className="flex items-center gap-2">
-                <LockKeyhole className="size-3.5 text-rose-300" /> Email
-                delivery disabled
-              </li>
-              <li className="flex items-center gap-2">
-                <LockKeyhole className="size-3.5 text-rose-300" /> Telegram
-                broadcasts and proactive messages disabled
-              </li>
-              <li className="flex items-center gap-2">
-                <LockKeyhole className="size-3.5 text-rose-300" /> Arbitrary
-                shell unavailable
-              </li>
-            </ul>
-          </section>
           <section className="rounded-[1.5rem] border border-emerald-300/15 bg-emerald-300/[0.04] p-5">
             <div className="flex items-center gap-2 text-sm font-semibold text-emerald-100">
               <Download className="size-4 text-emerald-300" /> Ryze migration

@@ -9,7 +9,10 @@ const MAX_OUTPUT_BYTES = 256 * 1024;
 const MANAGER_TIMEOUT_MS = 125_000;
 const VERIFY_TIMEOUT_MS = 150_000;
 const ACTIVATE_TIMEOUT_MS = 360_000;
-const INSTALL_TIMEOUT_MS = 600_000;
+// Large Windows release assets can be slow on owner networks. Keep installation
+// bounded, but allow a 20-minute download/verification window; lifecycle and
+// inference operations retain their shorter limits.
+const INSTALL_TIMEOUT_MS = 1_200_000;
 
 function validateModelName(value: string): string {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value)) {
