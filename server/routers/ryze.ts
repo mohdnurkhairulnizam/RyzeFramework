@@ -103,6 +103,7 @@ import { getHuggingFaceGgufFiles, getKoboldCppRuntimeRelease, getLocalAiSetupJob
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { readWatchdogActivity } from "../watchdogActivity";
 import { listRecoveryIncidentLessons, resolveRecoveryIncidentLesson } from "../recoveryIncidentLearning";
+import { listRecoveryIncidentNotifications, retryRecoveryIncidentNotification } from "../recoveryIncidentNotifications";
 import { ownerAuthorization } from "../ownerAuthorization";
 import { requestLocalRyzeRestart } from "../localRyzeRestart";
 import { browseSkillCatalog, getSkillCatalogEntry } from "../skillCatalog";
@@ -1212,6 +1213,24 @@ export const ryzeRouter = router({
         return await resolveRecoveryIncidentLesson(ctx.user.id, input.memoryId, input.decision);
       } catch (error) {
         throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Recovery incident lesson could not be resolved." });
+      }
+    }),
+  recoveryIncidentNotifications: protectedProcedure
+    .input(z.object({ limit: z.number().int().min(1).max(50).optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Recovery incident notifications are available only in local owner mode." });
+      ownerAuthorization(ctx.user.id, "dashboard");
+      return listRecoveryIncidentNotifications(ctx.user.id, input?.limit ?? 30);
+    }),
+  retryRecoveryIncidentNotification: protectedProcedure
+    .input(z.object({ incidentId: z.string().trim().min(1).max(64) }))
+    .mutation(async ({ ctx, input }) => {
+      if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Recovery incident notifications are available only in local owner mode." });
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try {
+        return await retryRecoveryIncidentNotification(ctx.user.id, input.incidentId);
+      } catch (error) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Recovery incident notification could not be retried." });
       }
     }),
   watchdogActivity: protectedProcedure.query(() => {

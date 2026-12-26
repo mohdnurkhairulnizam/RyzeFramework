@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { getTelegramControl, getUserByOpenId, getWorkerForUser, queueWorkerCommand, recordRecoveryIncident } from "./db";
+import { getTelegramControl, getUserByOpenId, getWorkerForUser, recordRecoveryIncident } from "./db";
 import { ENV } from "./_core/env";
 import { ownerAuthorization } from "./ownerAuthorization";
 import { listActionJournal, recordWatchdogIncidentReference } from "./governedActionJournal";
@@ -85,17 +85,10 @@ export function registerWatchdogRoutes(app: Express) {
         // incident recording or the owner notification below.
       }
       if (canNotify && target) {
-        const text = `Ryze watchdog: ${input.service} recovery state is ${input.state.replaceAll("_", " ")}. Attempt ${input.attempt}/3. Check the dashboard incident panel.`;
-        const contentHash = crypto.createHash("sha256").update(text).digest("hex");
-        const replyKey = crypto.createHash("sha256").update(`watchdog-notice\0${input.incidentId}`).digest("hex");
-        await queueWorkerCommand(userId, "primary", "send_message", {
-          chatId: target,
-          senderId: target,
-          sourceMessageId: `watchdog:${input.incidentId}`,
-          replyKey,
-          contentHash,
-          text,
-        });
+        // Delivery state is derived later from this command's acknowledgement
+        // (queued -> acknowledged -> completed/failed), never assumed.
+        const { queueRecoveryNotice } = await import("./recoveryIncidentNotifications");
+        await queueRecoveryNotice(userId, { incidentId: input.incidentId, serviceKey: input.service, state: input.state, attempt: input.attempt }, target);
       }
       return res.json({ accepted: true, duplicate: false, notified: canNotify });
     } catch {

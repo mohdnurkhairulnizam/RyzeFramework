@@ -2075,6 +2075,12 @@ export async function recordRecoveryIncident(userId: number, input: {
   return result[0] ?? null;
 }
 
+export async function getRecoveryIncident(userId: number, incidentId: string) {
+  const db = await requireDb();
+  const [row] = await db.select().from(ryzeRecoveryIncidents).where(and(eq(ryzeRecoveryIncidents.incidentId, incidentId), eq(ryzeRecoveryIncidents.userId, userId))).limit(1);
+  return row ?? null;
+}
+
 export async function listRecoveryIncidents(userId: number, limit = 50) {
   const db = await requireDb();
   return db.select().from(ryzeRecoveryIncidents)
