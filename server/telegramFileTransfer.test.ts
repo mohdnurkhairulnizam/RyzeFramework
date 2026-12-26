@@ -167,6 +167,13 @@ describe("Telegram file transfer boundary", () => {
     expect(JSON.parse(task.executionEvidence ?? "{}")).toMatchObject({
       kind: "response", source: "ryze-telegram-greeting", verified: true, toolCalls: 0, tools: [],
     });
+    const secondResponse = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", chatId: "12345", senderId: "12345", senderName: "Owner", text: "good evening", messageId: "9252", isPrivate: true }),
+    });
+    const secondResult = await secondResponse.json() as { taskId: string };
+    const secondTask = (await db.getDashboard(ownerId)).tasks.find(item => item.id === secondResult.taskId)!;
+    expect(secondTask.sessionId).toBe(task.sessionId);
   });
 
   it("enforces the three sub-admin roles, display names, session isolation, and recovery-code non-escalation", async () => {

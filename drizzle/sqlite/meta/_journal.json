@@ -267,6 +267,13 @@
       "when": 1798416000000,
       "tag": "0037_owner_subagents",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798502400000,
+      "tag": "0038_telegram_private_sessions",
+      "breakpoints": true
     }
   ]
 }

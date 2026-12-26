@@ -13,6 +13,7 @@ import {
   createTask,
   ensureSession,
   ensureTelegramGroupSession,
+  ensureTelegramPrivateSession,
   ensureTelegramSubadminSession,
   getFileForUser,
   getTask,
@@ -1195,7 +1196,7 @@ export function registerWorkerRoutes(app: Express) {
     const subadmin = authorization.kind === "subadmin" ? authorization : null;
     const session = isGroup
       ? await ensureTelegramGroupSession(userId, input.data.chatId)
-      : subadmin ? await ensureTelegramSubadminSession(userId, subadmin) : await ensureSession(userId, undefined);
+      : subadmin ? await ensureTelegramSubadminSession(userId, subadmin) : await ensureTelegramPrivateSession(userId, input.data.chatId);
     if (subadmin && (requestsMemorySummary(input.data.text)
       || /\b(?:remember|memorize|keep in mind|forget)\b/i.test(input.data.text)
       || /\b(?:owner|my)\s+(?:memory|settings|account|corrections?)\b/i.test(input.data.text))) {
