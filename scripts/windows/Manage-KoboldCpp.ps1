@@ -142,7 +142,7 @@ function Assert-ActivationResources([string]$ModelPath) {
   if ($availableBytes -lt $requiredMemory) {
     $availableGiB = [Math]::Round($availableBytes / 1GB, 2)
     $requiredGiB = [Math]::Round($requiredMemory / 1GB, 2)
-    throw "Insufficient available memory to activate this model safely: $availableGiB GiB available; approximately $requiredGiB GiB required (model file plus 2 GiB headroom). Keep the current model/configuration and choose a smaller model."
+    throw "Insufficient available RAM to activate this model: $availableGiB GiB RAM is currently available; approximately $requiredGiB GiB RAM is required (model size plus 2 GiB headroom). Free hard-drive space does not increase RAM. Close memory-heavy applications or choose a smaller model."
   }
   Assert-FreeDisk $ModelsRoot (1GB) 'KoboldCpp activation safety margin'
 }

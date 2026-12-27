@@ -381,7 +381,7 @@ export default function MemoryGovernancePanel({
               inline
             />
             <span className="text-[11px] text-slate-500">
-              Restricted records are excluded from contextual retrieval by
+              Private records are excluded from contextual retrieval by
               default.
             </span>
           </div>
@@ -808,7 +808,7 @@ function SelectField({
       >
         {options.map(option => (
           <option key={option} value={option}>
-            {option[0].toUpperCase() + option.slice(1)}
+            {option === "restricted" ? "Private" : option[0].toUpperCase() + option.slice(1)}
           </option>
         ))}
       </select>

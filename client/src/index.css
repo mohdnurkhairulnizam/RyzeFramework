@@ -76,6 +76,9 @@ body { margin: 0; min-width: 320px; background: var(--ryze-bg); color: var(--ryz
 .light main [class~="text-white"] { color: var(--ryze-text) !important; }
 .light [class*="border-white/"] { border-color: var(--ryze-border) !important; }
 .light [class*="bg-white/"] { background-color: rgba(23,32,51,.05) !important; }
+.light .ryze-ambient { background: radial-gradient(circle at 20% 0%, rgba(34,211,238,.12), transparent 28rem), radial-gradient(circle at 92% 20%, rgba(139,92,246,.10), transparent 26rem), linear-gradient(145deg, #f8fbff 0%, #eef4fb 58%, #f7f9fc 100%); }
+.light .ryze-grid { background-image: linear-gradient(rgba(71,85,105,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(71,85,105,.08) 1px, transparent 1px); }
+.light .ryze-glass { border-color: rgba(23,32,51,.13); background: linear-gradient(145deg, rgba(255,255,255,.96), rgba(239,244,250,.94)); box-shadow: 0 18px 48px rgba(51,65,85,.12), inset 0 1px 0 rgba(255,255,255,.9); }
 button, input, textarea, select { font: inherit; }
 button { transition: transform 160ms cubic-bezier(0.23,1,0.32,1), background-color 160ms cubic-bezier(0.23,1,0.32,1), border-color 160ms cubic-bezier(0.23,1,0.32,1); }
 button:active { transform: scale(0.97); }

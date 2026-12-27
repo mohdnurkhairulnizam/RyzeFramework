@@ -529,7 +529,7 @@ export default function Home() {
     onSuccess: async session => {
       setActiveSessionId(session.id);
       await refresh();
-      toast.success("New sandbox session created.");
+      toast.success("New session created.");
     },
     onError: mutationError => toast.error(`New chat could not be created: ${mutationError.message}`),
   });
@@ -645,7 +645,7 @@ export default function Home() {
 
   async function onSubmitTask() {
     if (prompt.trim().length < 2)
-      return toast.error("Describe a safe sandbox action first.");
+      return toast.error("Describe the action you want Ryze to perform first.");
     await submitTask.mutateAsync({
       sessionId: activeSessionId,
       prompt: prompt.trim(),
@@ -657,7 +657,7 @@ export default function Home() {
     event.target.value = "";
     if (!file) return;
     if (file.size > 5 * 1024 * 1024)
-      return toast.error("The safe sandbox accepts files up to 5 MB.");
+      return toast.error("Files must be 5 MB or smaller.");
     const allowed = [
       "text/plain",
       "text/markdown",
@@ -738,7 +738,7 @@ export default function Home() {
         </p>
         <div className="flex items-center gap-2">
           {orderedSessions.length ? <button onClick={() => setSelectedSessionIds(selectedSessionIds.size === orderedSessions.length ? new Set() : new Set(orderedSessions.map(session => session.id)))} className="text-xs font-medium text-slate-300 hover:text-white">{selectedSessionIds.size === orderedSessions.length ? "Clear" : "Select all"}</button> : null}
-          <button onClick={() => createSession.mutate({})} disabled={createSession.isPending} className="text-cyan-300 transition hover:text-white disabled:cursor-not-allowed disabled:opacity-50" aria-label="Create sandbox session"><Plus className="size-4" /></button>
+          <button onClick={() => createSession.mutate({})} disabled={createSession.isPending} className="text-cyan-300 transition hover:text-white disabled:cursor-not-allowed disabled:opacity-50" aria-label="Create session"><Plus className="size-4" /></button>
         </div>
       </div>
       {selectedSessionIds.size ? <div className="mt-2 grid grid-cols-2 gap-2"><button onClick={saveSelectedContext} disabled={summarizeSession.isPending} className="min-h-9 rounded-lg bg-cyan-300/15 px-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-300/25 disabled:opacity-50">Save context</button><button onClick={() => { if (window.confirm(`Delete ${selectedSessionIds.size} selected session${selectedSessionIds.size === 1 ? "" : "s"}?`)) deleteSessions.mutate({ sessionIds: Array.from(selectedSessionIds) }); }} disabled={deleteSessions.isPending} className="min-h-9 rounded-lg bg-rose-400/10 px-2 text-xs font-semibold text-rose-200 hover:bg-rose-400/20 disabled:opacity-50">Delete selected</button></div> : null}
@@ -755,16 +755,6 @@ export default function Home() {
             Your first task creates an isolated testing session.
           </p>
         ) : null}
-      </div>
-      <div className="mt-auto rounded-2xl border border-cyan-300/10 bg-cyan-300/[0.04] p-3.5">
-        <div className="flex items-center gap-2 text-xs font-semibold text-cyan-100">
-          <ShieldCheck className="size-4 text-cyan-300" /> Safe mode enforced
-        </div>
-        <p className="mt-2 text-xs leading-5 text-slate-300">
-          {localBuild
-            ? "OpenCode exposes nine bounded owner-scoped Ryze tools, including self-capability inspection, catalog discovery, an approved weather adapter, governed adapter proposals, and an owner-approved controlled-script simulation. Shell, credentials, and external delivery remain denied."
-            : "Shell, external LLM, email, and Telegram actions are disabled in this hosted test environment."}
-        </p>
       </div>
     </div>
   );
@@ -791,7 +781,7 @@ export default function Home() {
         <div className="ryze-glass mx-auto mt-16 max-w-2xl rounded-3xl p-8">
           <CircleAlert className="mb-4 size-7 text-rose-300" />
           <h1 className="text-2xl font-semibold text-white">
-            Sandbox connection needs attention
+            Ryze connection needs attention
           </h1>
           <p className="mt-3 text-slate-400">{error.message}</p>
           <Button onClick={() => refresh()} className="mt-6">
@@ -1624,7 +1614,7 @@ function FilesView({
             <CloudUpload className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-cyan-300" />
             <input
               ref={uploadInput}
-              aria-label="Upload sandbox document"
+              aria-label="Upload document"
               type="file"
               disabled={uploading}
               className="h-10 max-w-full cursor-pointer rounded-xl border border-cyan-300/20 bg-cyan-300/[0.06] py-1 pl-9 pr-2 text-xs text-slate-300 file:mr-3 file:h-7 file:cursor-pointer file:rounded-lg file:border-0 file:bg-gradient-to-r file:from-cyan-400 file:to-blue-500 file:px-3 file:text-xs file:font-semibold file:text-white hover:border-cyan-300/40 disabled:cursor-not-allowed disabled:opacity-70"
@@ -2172,7 +2162,7 @@ function SettingsView({
         copy={
           localBuild
             ? "Configure local AI, OpenCode, integrations, Telegram, and migration controls. API keys are entered on this computer and are never shown in this dashboard."
-            : "This hosted test environment persists display settings only; local integrations are available only in a local Ryze installation."
+            : "This deployment persists display settings only; local integrations are available in a local Ryze installation."
         }
       />
       {localBuild ? <section className="ryze-glass mb-5 flex flex-col gap-4 rounded-[1.5rem] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
@@ -2188,30 +2178,6 @@ function SettingsView({
       <div className="grid min-w-0 gap-5 xl:grid-cols-2">
         <section className="ryze-glass min-w-0 rounded-[1.5rem] p-5 sm:p-6 xl:col-span-2">
           <div className="grid gap-5 sm:grid-cols-2">
-            <label className="space-y-2">
-              <span className="text-xs font-semibold text-slate-300">
-                Ryze display model
-              </span>
-              <Input
-                value={settings.ryzeModel}
-                onChange={event =>
-                  setSettings({ ...settings, ryzeModel: event.target.value })
-                }
-                className="border-white/10 bg-black/20 text-slate-100"
-              />
-            </label>
-            <label className="space-y-2">
-              <span className="text-xs font-semibold text-slate-300">
-                Nerd display model
-              </span>
-              <Input
-                value={settings.nerdModel}
-                onChange={event =>
-                  setSettings({ ...settings, nerdModel: event.target.value })
-                }
-                className="border-white/10 bg-black/20 text-slate-100"
-              />
-            </label>
             {localBuild ? <label className="space-y-2 sm:col-span-2">
               <span className="text-xs font-semibold text-slate-300">Master governed-approval code</span>
               <Input
