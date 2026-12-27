@@ -10,8 +10,8 @@ const MANAGER_TIMEOUT_MS = 125_000;
 // CPU-only GGUF startup can spend several minutes loading and probing a model.
 // Keep a finite ceiling, but do not fail normal large-model verification merely
 // because Windows needs more than 2.5 minutes to map and initialize the file.
-const VERIFY_TIMEOUT_MS = 600_000;
-const ACTIVATE_TIMEOUT_MS = 900_000;
+const VERIFY_TIMEOUT_MS = 1_800_000;
+const ACTIVATE_TIMEOUT_MS = 3_600_000;
 // Large Windows release assets can be slow on owner networks. Keep installation
 // bounded, but allow a 20-minute download/verification window; lifecycle and
 // inference operations retain their shorter limits.

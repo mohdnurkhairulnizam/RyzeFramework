@@ -220,7 +220,9 @@ function Start-Instance([string]$RuntimePath, [string]$ModelPath, [int]$Port, [i
   $quotedModel = '"' + $ModelPath.Replace('"', '\"') + '"'
   $arguments = @('--model', $quotedModel, '--host', $DefaultHost, '--port', "$Port", '--threads', "$ThreadCount", '--contextsize', "$Context")
   $process = Start-Process -FilePath $RuntimePath -ArgumentList $arguments -WorkingDirectory $RuntimeRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-  for ($i = 0; $i -lt 90; $i++) {
+  # Large CPU-only GGUF files can require many minutes before /v1/models is ready.
+  # The Node bridge remains finite; this inner wait must not fail first.
+  for ($i = 0; $i -lt 1800; $i++) {
     Start-Sleep -Seconds 1
     $process.Refresh()
     if ($process.HasExited) { break }

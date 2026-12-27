@@ -27,7 +27,7 @@ describe("fixed KoboldCpp Windows manager bridge", () => {
       path.join(root, "scripts", "windows", "Manage-KoboldCpp.ps1"), "-Action", "Activate", "-ModelName", "qwen3-1.7b_q4",
     ]);
     expect(timeout).toBeGreaterThanOrEqual(120_000);
-    expect(timeout).toBe(900_000);
+    expect(timeout).toBe(3_600_000);
     expect(args).not.toContain("-Command");
   });
 
@@ -37,7 +37,7 @@ describe("fixed KoboldCpp Windows manager bridge", () => {
     const [, args] = executor.mock.calls[0];
     expect(args).toContain("Verify");
     expect(args).toContain("qwen3-1.7b_q4");
-    expect(executor.mock.calls[0][2]).toBe(600_000);
+    expect(executor.mock.calls[0][2]).toBe(1_800_000);
   });
 
   it("passes only a validated official CPU-only runtime asset and digest to the fixed manager", async () => {

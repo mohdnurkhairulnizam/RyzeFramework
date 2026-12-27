@@ -889,6 +889,7 @@ export default function Home() {
           onCheckRuntimeRelease={checkLocalAiRuntimeRelease}
           onInstallRuntime={(release: LocalAiRuntimeRelease) => localAiInstallRuntime.mutate({ tag: release.tag, sizeBytes: release.sizeBytes, sha256: release.sha256 })}
           onDownloadModel={downloadLocalAiModelFile}
+          onRetryModelDownload={retryLocalAiModelDownload}
         />
       )}
       {activeView === "capability" && (

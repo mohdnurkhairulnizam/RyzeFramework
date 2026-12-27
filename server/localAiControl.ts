@@ -372,24 +372,14 @@ export async function activateLocalAiModel(ownerId: number, modelId: string) {
     if (!(await store.verifyRegisteredModelFile(ownerId, modelId))) throw new Error("The registered GGUF file identity changed or is unavailable; model activation was not requested.");
     const name = localModelName(model.modelPath);
     const previous = (await readManagerStatus()).status;
-    const verificationOutput = await runKoboldCppManager("Verify", name);
-    const verification = parseModelVerification(verificationOutput, name, model);
-    if (!verification) throw new Error("Temporary KoboldCpp model verification did not prove actual inference for the registered GGUF and runtime. The existing active model was not intentionally changed; compatibility remains unverified.");
-    if (!(await store.verifyRegisteredModelFile(ownerId, modelId))) throw new Error("The registered GGUF changed during temporary verification; activation was not requested.");
-    const afterVerification = (await readManagerStatus()).status;
-    if (!previous || !afterVerification || !afterVerification.runtimeSha256 || afterVerification.runtimeSha256 !== verification.runtimeSha256
-      || previous.running !== afterVerification.running
-      || previous.activeModel?.toLowerCase() !== afterVerification.activeModel?.toLowerCase()) {
-      throw new Error("Runtime or active-model identity changed during temporary verification; compatibility was not recorded and activation was not requested.");
-    }
-    await store.recordCompatibilityAfterInference(ownerId, modelId, verification.runtimeVersion, verification.runtimeSha256);
     const output = await runKoboldCppManager("Activate", name);
     const activated = await requireManagedModelIdentity(model);
     try {
       await proveActualInference(name);
       const confirmed = await requireManagedModelIdentity(model);
-      if (confirmed.runtimeSha256 !== activated.runtimeSha256 || confirmed.runtimeSha256 !== verification.runtimeSha256 || confirmed.activeModel?.toLowerCase() !== name.toLowerCase()) throw new Error("KoboldCpp runtime/model identity changed during the inference probe.");
+      if (confirmed.runtimeSha256 !== activated.runtimeSha256 || confirmed.activeModel?.toLowerCase() !== name.toLowerCase()) throw new Error("KoboldCpp runtime/model identity changed during the inference probe.");
       if (!(await store.verifyRegisteredModelFile(ownerId, modelId))) throw new Error("Registered GGUF identity changed during the inference probe.");
+      await store.recordCompatibilityAfterInference(ownerId, modelId, activated.runtimeVersion ?? "Version metadata unavailable; identified by runtime SHA-256", activated.runtimeSha256);
     } catch (error) {
       let rollback = "No previous managed model was available to restore.";
       try {
