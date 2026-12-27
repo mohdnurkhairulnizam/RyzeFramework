@@ -67,12 +67,21 @@ body { margin: 0; min-width: 320px; background: var(--ryze-bg); color: var(--ryz
   --color-accent-foreground: #172033;
   --color-border: rgba(23,32,51,.16);
   --color-input: rgba(23,32,51,.2);
+  --sidebar: #ffffff;
+  --sidebar-foreground: #172033;
+  --sidebar-primary: #0891b2;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e9eff7;
+  --sidebar-accent-foreground: #172033;
+  --sidebar-border: rgba(23,32,51,.16);
+  --sidebar-ring: #0891b2;
 }
 .light, .light body { background: var(--ryze-bg); color: var(--ryze-text); }
 .dark .text-slate-500 { color: rgb(184 195 212); }
 .dark .text-slate-600 { color: rgb(160 175 196); }
 .light [class*="bg-[#070b14"], .light [class*="bg-[#090d16"], .light [class*="bg-[#0a101b"] { background: var(--ryze-bg) !important; }
-.light [class*="bg-[#080c15"], .light [class*="bg-black/"] { background: rgba(255,255,255,.86) !important; }
+.light [class*="bg-[#080c15"], .light [class*="bg-black/"], .light [class~="bg-card"], .light [class~="bg-sidebar"] { background: var(--ryze-surface) !important; }
+.light [class~="bg-background"] { background: var(--ryze-bg) !important; }
 .light [class~="text-white"], .light [class~="text-slate-100"], .light [class~="text-slate-200"], .light [class~="text-slate-300"] { color: #172033 !important; }
 .light [class~="text-slate-400"], .light [class~="text-slate-500"], .light [class~="text-slate-600"] { color: #4b5b73 !important; }
 .light [class~="text-cyan-100"], .light [class~="text-cyan-200"], .light [class~="text-cyan-300"] { color: #075985 !important; }

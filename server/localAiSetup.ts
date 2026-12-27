@@ -39,6 +39,7 @@ export type LocalAiSetupJob = {
   modelId?: string;
   modelName?: string;
   error?: string;
+  retryRequest?: { repoId: string; filename: string; revision: string; expectedSha256: string; expectedSizeBytes: number };
 };
 
 type OwnerJob = LocalAiSetupJob & { ownerId: number };
@@ -323,6 +324,7 @@ export async function startHuggingFaceModelDownload(ownerId: number, request: { 
   await mkdir(storeDirectory, { recursive: true });
   await assertFreeDisk(storeDirectory, file.sizeBytes);
   const job = createJob(ownerId, "model", "downloading", `Downloading ${file.name} from ${details.repoId}@${details.revision}. It will be verified and registered, not activated.`, file.sizeBytes);
+  job.retryRequest = { repoId: details.repoId, filename: file.name, revision: details.revision, expectedSha256: file.sha256, expectedSizeBytes: file.sizeBytes };
   void withLocalAiOperation("GGUF model download", async () => {
     const target = path.join(storeDirectory, safeModelBasename(details.repoId, file.name, file.sha256));
     const rootPrefix = path.resolve(storeDirectory) + path.sep;

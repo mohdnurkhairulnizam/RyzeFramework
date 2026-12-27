@@ -402,7 +402,10 @@ function Invoke-Activate() {
   $runtimeFile = [string]$state.runtimeFile
   $runtimePath = Get-VerifiedRuntimePath $runtimeFile
   $modelPath = Get-ModelPath $targetModel
-  $null = Invoke-VerifyModel $targetModel
+  # Activate performs one candidate startup and health check below. Do not call
+  # Verify here: Verify intentionally starts/stops a separate process, and
+  # repeating that full GGUF load made slow CPU activation exceed the manager
+  # ceiling (and needlessly loaded the model two or three times).
   $priorState = $state
   $priorProcess = Get-ManagedProcess $priorState
   $threadCount = $Threads

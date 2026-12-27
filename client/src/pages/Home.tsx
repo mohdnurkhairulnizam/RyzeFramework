@@ -326,6 +326,9 @@ export default function Home() {
     if (query === localAiModelSearchText) void localAiModelSearch.refetch();
     else setLocalAiModelSearchText(query);
   };
+  const retryLocalAiModelDownload = (request: NonNullable<LocalAiSetupJob["retryRequest"]>) => {
+    localAiDownloadModel.mutate(request);
+  };
   const downloadLocalAiModelFile = (file: LocalAiModelFiles["files"][number]) => {
     const details = localAiModelFiles.data;
     if (!details || details.repoId !== localAiRepoId) { toast.error("Refresh this repository's file metadata before downloading."); return; }
