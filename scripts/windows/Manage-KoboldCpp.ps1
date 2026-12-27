@@ -57,17 +57,26 @@ function Write-State($State) {
   New-Item -ItemType Directory -Path $ConfigRoot -Force | Out-Null
   $State.updatedAt = (Get-Date).ToUniversalTime().ToString('o')
   $temporary = Join-Path $ConfigRoot ('.state-' + [guid]::NewGuid().ToString('N') + '.tmp')
+  $temporaryFull = [IO.Path]::GetFullPath($temporary)
+  $statePathFull = [IO.Path]::GetFullPath($StatePath)
   $json = $State | ConvertTo-Json -Depth 8
   $encoding = New-Object System.Text.UTF8Encoding($false)
-  [IO.File]::WriteAllText($temporary, $json, $encoding)
+  [IO.File]::WriteAllText($temporaryFull, $json, $encoding)
   try {
-    if (Test-Path -LiteralPath $StatePath -PathType Leaf) {
-      [IO.File]::Replace($temporary, $StatePath, $null, $true)
+    if (Test-Path -LiteralPath $statePathFull -PathType Leaf) {
+      try {
+        [IO.File]::Replace($temporaryFull, $statePathFull, $null, $true)
+      } catch {
+        # File.Replace can fail on some Windows filesystem/provider combinations
+        # even when both paths are valid. Preserve the old state until the copy succeeds.
+        Copy-Item -LiteralPath $temporaryFull -Destination $statePathFull -Force -ErrorAction Stop
+        Remove-Item -LiteralPath $temporaryFull -Force -ErrorAction SilentlyContinue
+      }
     } else {
-      Move-Item -LiteralPath $temporary -Destination $StatePath -ErrorAction Stop
+      Move-Item -LiteralPath $temporaryFull -Destination $statePathFull -ErrorAction Stop
     }
   } finally {
-    if (Test-Path -LiteralPath $temporary -PathType Leaf) { Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $temporaryFull -PathType Leaf) { Remove-Item -LiteralPath $temporaryFull -Force -ErrorAction SilentlyContinue }
   }
 }
 

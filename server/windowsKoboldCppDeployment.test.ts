@@ -58,8 +58,8 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     const activationEnd = manager.indexOf("function Get-InstalledModels()");
     const activation = manager.slice(activationStart, activationEnd);
     expect(activation).toContain("Assert-ActivationResources $modelPath");
-    expect(activation).toContain("$null = Invoke-VerifyModel $targetModel");
-    expect(activation.indexOf("$null = Invoke-VerifyModel $targetModel")).toBeLessThan(activation.indexOf("Stop-ManagedProcess $priorState"));
+    expect(activation).toContain("Do not call");
+    expect(activation).not.toContain("Invoke-VerifyModel $targetModel");
     expect(manager).toContain("function Get-AvailableMemoryBytes()");
     expect(manager).toContain("$requiredMemory = $modelBytes + (2GB)");
     expect(manager).toContain("Assert-FreeDisk $ModelsRoot (1GB)");
@@ -71,13 +71,20 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
   it("proves actual inference on a temporary loopback sidecar before any model is activated", () => {
     expect(manager).toContain("'Verify'");
     expect(manager).toContain("function Invoke-VerifyModel([string]$RequestedName)");
-    expect(manager).toContain("$ProbePort = 5002");
-    expect(manager).toContain("Test-ListenerOwnedByProcess $ProbePort $probeProcess.Id");
+    expect(manager).toContain("$probePort = Get-AvailableProbePort");
+    expect(manager).toContain("Test-ListenerOwnedByProcess $probePort $probeProcess.Id");
     expect(manager).toContain("/v1/chat/completions");
     expect(manager).toContain("RYZE-LOCAL-INFERENCE-VERIFIED-31");
     expect(manager).toContain("compatibility remains unverified");
-    expect(manager).toContain("Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $ProbePort");
+    expect(manager).toContain("Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $probePort");
     expect(manager).toMatch(/active model was not replaced/i);
+  });
+
+  it("normalizes state paths and falls back when Windows File.Replace rejects them", () => {
+    expect(manager).toContain("$temporaryFull = [IO.Path]::GetFullPath($temporary)");
+    expect(manager).toContain("$statePathFull = [IO.Path]::GetFullPath($StatePath)");
+    expect(manager).toContain("[IO.File]::Replace($temporaryFull, $statePathFull, $null, $true)");
+    expect(manager).toContain("Copy-Item -LiteralPath $temporaryFull -Destination $statePathFull -Force -ErrorAction Stop");
   });
 
   it("verifies process executable, model, host and port identity before stopping a sidecar", () => {
