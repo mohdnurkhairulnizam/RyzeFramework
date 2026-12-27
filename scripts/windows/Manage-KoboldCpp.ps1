@@ -329,6 +329,13 @@ function Test-PortAvailable([int]$Port) {
   } catch { return $false } finally { if ($listener) { $listener.Stop() } }
 }
 
+function Get-AvailableProbePort() {
+  foreach ($candidate in ($ProbePort..($ProbePort + 8))) {
+    if (Test-PortAvailable $candidate) { return $candidate }
+  }
+  throw "No temporary verification port is available in the range $ProbePort-$($ProbePort + 8); no active model was changed."
+}
+
 function Test-ListenerOwnedByProcess([int]$Port, [int]$ProcessId) {
   try {
     $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction Stop)
@@ -343,7 +350,7 @@ function Invoke-VerifyModel([string]$RequestedName) {
   $runtimePath = Get-VerifiedRuntimePath ([string]$state.runtimeFile)
   $modelPath = Get-ModelPath $verifyModel
   Assert-ActivationResources $modelPath
-  if (-not (Test-PortAvailable $ProbePort)) { throw "Temporary verification port $ProbePort is already in use; no active model was changed." }
+  $probePort = Get-AvailableProbePort
   $modelInfo = Get-Item -LiteralPath $modelPath -ErrorAction Stop
   $modelHash = (Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash.ToLowerInvariant()
   $runtimeHash = (Get-FileHash -LiteralPath $runtimePath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -351,9 +358,9 @@ function Invoke-VerifyModel([string]$RequestedName) {
   $context = if ($state.contextSize -and [int]$state.contextSize -ge 512 -and [int]$state.contextSize -le 4096) { [int]$state.contextSize } else { $DefaultContextSize }
   $probeProcess = $null
   try {
-    $probeProcess = Start-Instance $runtimePath $modelPath $ProbePort $threadCount $context
+    $probeProcess = Start-Instance $runtimePath $modelPath $probePort $threadCount $context
     $probeCim = Get-CimInstance Win32_Process -Filter "ProcessId = $($probeProcess.Id)" -ErrorAction SilentlyContinue
-    if (-not (Test-ManagedProcess $probeCim $runtimePath $modelPath $ProbePort) -or -not (Test-ListenerOwnedByProcess $ProbePort $probeProcess.Id)) {
+    if (-not (Test-ManagedProcess $probeCim $runtimePath $modelPath $probePort) -or -not (Test-ListenerOwnedByProcess $probePort $probeProcess.Id)) {
       throw 'Temporary verification process identity or loopback listener ownership could not be verified; the active model was not replaced.'
     }
     $expected = 'RYZE-LOCAL-INFERENCE-VERIFIED-31'
@@ -361,13 +368,13 @@ function Invoke-VerifyModel([string]$RequestedName) {
       @{ role = 'system'; content = 'Follow the user instruction exactly. Do not call tools.' },
       @{ role = 'user'; content = "Reply with exactly this code and nothing else: $expected" }
     ) } | ConvertTo-Json -Depth 6 -Compress
-    $response = Invoke-RestMethod -Uri "http://$DefaultHost`:$ProbePort/v1/chat/completions" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 25 -ErrorAction Stop
+    $response = Invoke-RestMethod -Uri "http://$DefaultHost`:$probePort/v1/chat/completions" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 25 -ErrorAction Stop
     $content = $response.choices[0].message.content
     if ($content -isnot [string] -or $content.Length -gt 2000 -or $content -notmatch [regex]::Escape($expected)) {
       throw 'The temporary model did not return the exact inference-verification code; compatibility remains unverified.'
     }
     $probeCim = Get-CimInstance Win32_Process -Filter "ProcessId = $($probeProcess.Id)" -ErrorAction SilentlyContinue
-    if (-not (Test-ManagedProcess $probeCim $runtimePath $modelPath $ProbePort) -or -not (Test-ListenerOwnedByProcess $ProbePort $probeProcess.Id)) {
+    if (-not (Test-ManagedProcess $probeCim $runtimePath $modelPath $probePort) -or -not (Test-ListenerOwnedByProcess $probePort $probeProcess.Id)) {
       throw 'Temporary inference process identity changed during verification; compatibility remains unverified.'
     }
     if ((Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $modelHash -or (Get-FileHash -LiteralPath $runtimePath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $runtimeHash) {
@@ -380,7 +387,7 @@ function Invoke-VerifyModel([string]$RequestedName) {
     if ($probeProcess) {
       $probeCim = Get-CimInstance Win32_Process -Filter "ProcessId = $($probeProcess.Id)" -ErrorAction SilentlyContinue
       if ($probeCim) {
-        if (Test-ManagedProcess $probeCim $runtimePath $modelPath $ProbePort) { Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $ProbePort }
+        if (Test-ManagedProcess $probeCim $runtimePath $modelPath $probePort) { Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $probePort }
         else { throw 'Temporary verification process identity changed before cleanup; it was not stopped and compatibility remains unverified.' }
       }
     }
@@ -416,19 +423,20 @@ function Invoke-Activate() {
   if ($priorProcess) {
     $priorModelPath = Get-ModelPath ([string]$priorState.activeModel)
     $priorRuntimePath = Get-VerifiedRuntimePath ([string]$priorState.activeRuntimeFile)
+    $probePort = Get-AvailableProbePort
     $probeProcess = $null
     try {
-      $probeProcess = Start-Instance $runtimePath $modelPath $ProbePort $threadCount $context
+      $probeProcess = Start-Instance $runtimePath $modelPath $probePort $threadCount $context
       $probeCim = Get-CimInstance Win32_Process -Filter "ProcessId = $($probeProcess.Id)" -ErrorAction SilentlyContinue
-      if (-not (Test-ManagedProcess $probeCim $runtimePath $modelPath $ProbePort) -or (Get-Health $ProbePort).state -ne 'healthy') { throw 'The candidate KoboldCpp model failed process-identity or health verification; the current model remains active.' }
+      if (-not (Test-ManagedProcess $probeCim $runtimePath $modelPath $probePort) -or (Get-Health $probePort).state -ne 'healthy') { throw 'The candidate KoboldCpp model failed process-identity or health verification; the current model remains active.' }
     } catch {
       if ($probeProcess) {
         $probeCim = Get-CimInstance Win32_Process -Filter "ProcessId = $($probeProcess.Id)" -ErrorAction SilentlyContinue
-        if ($probeCim -and (Test-ManagedProcess $probeCim $runtimePath $modelPath $ProbePort)) { Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $ProbePort }
+        if ($probeCim -and (Test-ManagedProcess $probeCim $runtimePath $modelPath $probePort)) { Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $probePort }
       }
       throw
     }
-    Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $ProbePort
+    Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $probePort
     try {
       Stop-ManagedProcess $priorState
       $oldStopped = $true

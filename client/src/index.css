@@ -72,8 +72,15 @@ body { margin: 0; min-width: 320px; background: var(--ryze-bg); color: var(--ryz
 .dark .text-slate-500 { color: rgb(184 195 212); }
 .dark .text-slate-600 { color: rgb(160 175 196); }
 .light [class*="bg-[#070b14"], .light [class*="bg-[#090d16"], .light [class*="bg-[#0a101b"] { background: var(--ryze-bg) !important; }
-.light [class~="text-slate-500"], .light [class~="text-slate-600"] { color: var(--ryze-text-muted) !important; }
-.light main [class~="text-white"] { color: var(--ryze-text) !important; }
+.light [class*="bg-[#080c15"], .light [class*="bg-black/"] { background: rgba(255,255,255,.86) !important; }
+.light [class~="text-white"], .light [class~="text-slate-100"], .light [class~="text-slate-200"], .light [class~="text-slate-300"] { color: #172033 !important; }
+.light [class~="text-slate-400"], .light [class~="text-slate-500"], .light [class~="text-slate-600"] { color: #4b5b73 !important; }
+.light [class~="text-cyan-100"], .light [class~="text-cyan-200"], .light [class~="text-cyan-300"] { color: #075985 !important; }
+.light [class~="text-violet-100"], .light [class~="text-violet-200"], .light [class~="text-violet-300"] { color: #6d28d9 !important; }
+.light [class~="text-emerald-100"], .light [class~="text-emerald-200"], .light [class~="text-emerald-300"] { color: #047857 !important; }
+.light [class~="text-rose-100"], .light [class~="text-rose-200"], .light [class~="text-rose-300"] { color: #be123c !important; }
+.light [class~="text-amber-100"], .light [class~="text-amber-200"], .light [class~="text-amber-300"] { color: #a16207 !important; }
+.light [class*="bg-gradient"] [class~="text-white"] { color: #ffffff !important; }
 .light [class*="border-white/"] { border-color: var(--ryze-border) !important; }
 .light [class*="bg-white/"] { background-color: rgba(23,32,51,.05) !important; }
 .light .ryze-ambient { background: radial-gradient(circle at 20% 0%, rgba(34,211,238,.12), transparent 28rem), radial-gradient(circle at 92% 20%, rgba(139,92,246,.10), transparent 26rem), linear-gradient(145deg, #f8fbff 0%, #eef4fb 58%, #f7f9fc 100%); }
