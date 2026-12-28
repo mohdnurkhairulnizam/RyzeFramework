@@ -205,6 +205,17 @@ function Test-ManagedProcess($Candidate, [string]$RuntimePath, [string]$ModelPat
   return ($Candidate.CommandLine -match ('--port\s+' + $Port + '($|\s)') -and $Candidate.CommandLine -match '--host\s+127\.0\.0\.1')
 }
 
+function Get-ManagedListenerProcess([string]$RuntimePath, [string]$ModelPath, [int]$Port) {
+  try {
+    $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction Stop)
+    foreach ($listener in $listeners) {
+      $candidate = Get-CimInstance Win32_Process -Filter "ProcessId = $([int]$listener.OwningProcess)" -ErrorAction SilentlyContinue
+      if ($candidate -and (Test-ManagedProcess $candidate $RuntimePath $ModelPath $Port)) { return $candidate }
+    }
+  } catch { return $null }
+  return $null
+}
+
 function Get-ManagedProcess($State) {
   if (-not (Test-Path -LiteralPath $PidPath -PathType Leaf)) { return $null }
   $recordedPid = 0
@@ -212,11 +223,20 @@ function Get-ManagedProcess($State) {
   $runtimePath = Get-ExpectedRuntimePath ([string]$State.activeRuntimeFile)
   $modelPath = Get-ExpectedModelPath ([string]$State.activeModel)
   $candidate = Get-CimInstance Win32_Process -Filter "ProcessId = $recordedPid" -ErrorAction SilentlyContinue
+  $listenerProcess = Get-ManagedListenerProcess $runtimePath $modelPath $DefaultPort
+  if ($listenerProcess) {
+    # KoboldCpp release launchers can hand the listening API to a child process.
+    # Reconcile the PID only after executable, command-line, model, host, port,
+    # and actual loopback listener ownership all match.
+    Set-Content -LiteralPath $PidPath -Value ([int]$listenerProcess.ProcessId) -NoNewline
+    return $listenerProcess
+  }
+  if ($candidate -and (Test-ManagedProcess $candidate $runtimePath $modelPath $DefaultPort)) { return $candidate }
   if (-not $candidate) { Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue; return $null }
   if (-not (Test-ManagedProcess $candidate $runtimePath $modelPath $DefaultPort)) {
-    throw "The recorded KoboldCpp PID $recordedPid does not match the expected executable, model, loopback host, and port. No process was stopped; its PID file was preserved."
+    throw "The recorded KoboldCpp PID $recordedPid does not match the expected executable, model, loopback host, and port, and no verified listener owner was found. No process was stopped; its PID file was preserved."
   }
-  return $candidate
+  return $null
 }
 
 function Stop-ProcessByIdentity([int]$ProcessId, [string]$RuntimePath, [string]$ModelPath, [int]$Port, [switch]$ClearPid) {
@@ -274,8 +294,10 @@ function Start-Instance([string]$RuntimePath, [string]$ModelPath, [int]$Port, [i
     $health = Get-Health $Port
     if (($i % 15) -eq 0) { Write-ManagerDiagnostic $Port 'waiting_for_health' 'KoboldCpp is still running while /v1/models is unavailable.' @{ processId = $process.Id; health = $health.state; elapsedSeconds = [int]((Get-Date) - $startedAt).TotalSeconds; stdoutTail = (Get-LogTail $stdout); stderrTail = (Get-LogTail $stderr) } }
     if ($health.state -eq 'healthy') {
-      Write-ManagerDiagnostic $Port 'healthy' 'KoboldCpp /v1/models became healthy.' @{ processId = $process.Id; elapsedSeconds = [int]((Get-Date) - $startedAt).TotalSeconds; modelCount = $health.modelCount; stdoutTail = (Get-LogTail $stdout); stderrTail = (Get-LogTail $stderr) }
-      return $process
+      $managedProcess = Get-ManagedListenerProcess $RuntimePath $ModelPath $Port
+      if (-not $managedProcess) { throw "KoboldCpp API became healthy, but its loopback listener owner did not match the verified runtime and model." }
+      Write-ManagerDiagnostic $Port 'healthy' 'KoboldCpp /v1/models became healthy and its listener owner was verified.' @{ processId = $managedProcess.Id; launcherProcessId = $process.Id; elapsedSeconds = [int]((Get-Date) - $startedAt).TotalSeconds; modelCount = $health.modelCount; stdoutTail = (Get-LogTail $stdout); stderrTail = (Get-LogTail $stderr) }
+      return $managedProcess
     }
   }
   $current = Get-CimInstance Win32_Process -Filter "ProcessId = $($process.Id)" -ErrorAction SilentlyContinue

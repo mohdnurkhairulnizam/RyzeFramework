@@ -112,6 +112,10 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
 
   it("verifies process executable, model, host and port identity before stopping a sidecar", () => {
     expect(manager).toContain("function Test-ManagedProcess($Candidate");
+    expect(manager).toContain("function Get-ManagedListenerProcess");
+    expect(manager).toContain("Get-NetTCPConnection -LocalPort $Port -State Listen");
+    expect(manager).toContain("KoboldCpp release launchers can hand the listening API to a child process");
+    expect(manager).toContain("Set-Content -LiteralPath $PidPath -Value ([int]$listenerProcess.ProcessId)");
     expect(manager).toContain("function Stop-ProcessByIdentity(");
     expect(manager).toContain("if (-not (Test-ManagedProcess $current $RuntimePath $ModelPath $Port))");
     expect(manager).toContain("the new process was left untouched and the PID file was preserved");
