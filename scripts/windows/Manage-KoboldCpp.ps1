@@ -27,6 +27,34 @@ $DefaultPort = 5001
 $ProbePort = 5002
 $DefaultThreads = 2
 $DefaultContextSize = 2048
+$DiagnosticTailLines = 25
+
+function Get-LogTail([string]$Path, [int]$Lines = $DiagnosticTailLines) {
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
+  try { return ((Get-Content -LiteralPath $Path -Tail $Lines -ErrorAction Stop) -join "`n").Trim() } catch { return "<log read failed: $($_.Exception.Message)>" }
+}
+
+function Write-ManagerDiagnostic([int]$Port, [string]$Phase, [string]$Message, [hashtable]$Data = @{}) {
+  try {
+    New-Item -ItemType Directory -Path $LogRoot -Force | Out-Null
+    $record = [ordered]@{
+      timestamp = (Get-Date).ToUniversalTime().ToString('o')
+      action = $Action
+      phase = $Phase
+      message = $Message
+      port = $Port
+      modelName = $ModelName
+      data = $Data
+    }
+    $json = $record | ConvertTo-Json -Depth 8 -Compress
+    $diagnosticPath = Join-Path $LogRoot ("koboldcpp-$Port-diagnostics.jsonl")
+    Add-Content -LiteralPath $diagnosticPath -Value $json -Encoding UTF8
+    $statusPath = Join-Path $LogRoot ("koboldcpp-$Port-status.json")
+    Set-Content -LiteralPath $statusPath -Value ($record | ConvertTo-Json -Depth 8) -Encoding UTF8
+  } catch {
+    # Diagnostics must never prevent the manager from performing its primary action.
+  }
+}
 
 function Get-DefaultState() {
   return [pscustomobject]@{
@@ -226,24 +254,36 @@ function Start-Instance([string]$RuntimePath, [string]$ModelPath, [int]$Port, [i
   New-Item -ItemType Directory -Path $LogRoot -Force | Out-Null
   $stdout = Join-Path $LogRoot ("koboldcpp-$Port.log")
   $stderr = Join-Path $LogRoot ("koboldcpp-$Port-error.log")
+  $startedAt = Get-Date
+  Write-ManagerDiagnostic $Port 'launching' 'Preparing KoboldCpp process.' @{ runtimePath = $RuntimePath; modelPath = $ModelPath; threads = $ThreadCount; contextSize = $Context; stdoutPath = $stdout; stderrPath = $stderr }
   $quotedModel = '"' + $ModelPath.Replace('"', '\"') + '"'
   $arguments = @('--model', $quotedModel, '--host', $DefaultHost, '--port', "$Port", '--threads', "$ThreadCount", '--contextsize', "$Context")
   $process = Start-Process -FilePath $RuntimePath -ArgumentList $arguments -WorkingDirectory $RuntimeRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+  Write-ManagerDiagnostic $Port 'process_started' 'KoboldCpp process started; waiting for loopback health.' @{ processId = $process.Id; elapsedSeconds = 0; stdoutPath = $stdout; stderrPath = $stderr }
   # Large CPU-only GGUF files can require many minutes before /v1/models is ready.
   # The Node bridge remains finite; this inner wait must not fail first.
   for ($i = 0; $i -lt 1800; $i++) {
     Start-Sleep -Seconds 1
     $process.Refresh()
-    if ($process.HasExited) { break }
+    if ($process.HasExited) {
+      Write-ManagerDiagnostic $Port 'process_exited' 'KoboldCpp exited before /v1/models became healthy.' @{ processId = $process.Id; exitCode = $process.ExitCode; elapsedSeconds = [int]((Get-Date) - $startedAt).TotalSeconds; stdoutTail = (Get-LogTail $stdout); stderrTail = (Get-LogTail $stderr) }
+      break
+    }
     $health = Get-Health $Port
-    if ($health.state -eq 'healthy') { return $process }
+    if (($i % 15) -eq 0) { Write-ManagerDiagnostic $Port 'waiting_for_health' 'KoboldCpp is still running while /v1/models is unavailable.' @{ processId = $process.Id; health = $health.state; elapsedSeconds = [int]((Get-Date) - $startedAt).TotalSeconds; stdoutTail = (Get-LogTail $stdout); stderrTail = (Get-LogTail $stderr) } }
+    if ($health.state -eq 'healthy') {
+      Write-ManagerDiagnostic $Port 'healthy' 'KoboldCpp /v1/models became healthy.' @{ processId = $process.Id; elapsedSeconds = [int]((Get-Date) - $startedAt).TotalSeconds; modelCount = $health.modelCount; stdoutTail = (Get-LogTail $stdout); stderrTail = (Get-LogTail $stderr) }
+      return $process
+    }
   }
   $current = Get-CimInstance Win32_Process -Filter "ProcessId = $($process.Id)" -ErrorAction SilentlyContinue
   if ($current -and (Test-ManagedProcess $current $RuntimePath $ModelPath $Port)) {
     Stop-ProcessByIdentity $process.Id $RuntimePath $ModelPath $Port
   }
-  $tail = if (Test-Path -LiteralPath $stderr -PathType Leaf) { (Get-Content -LiteralPath $stderr -Tail 25) -join "`n" } else { '' }
-  throw "KoboldCpp did not become healthy at $DefaultHost`:$Port/v1/models. Review $stderr. $tail"
+  $stdoutTail = Get-LogTail $stdout
+  $stderrTail = Get-LogTail $stderr
+  Write-ManagerDiagnostic $Port 'health_timeout' 'KoboldCpp did not become healthy within the PowerShell health wait.' @{ processId = $process.Id; elapsedSeconds = [int]((Get-Date) - $startedAt).TotalSeconds; stdoutTail = $stdoutTail; stderrTail = $stderrTail; diagnosticPath = (Join-Path $LogRoot ("koboldcpp-$Port-diagnostics.jsonl")) }
+  throw "KoboldCpp did not become healthy at $DefaultHost`:$Port/v1/models after $([int]((Get-Date) - $startedAt).TotalSeconds) seconds. Diagnostics: $(Join-Path $LogRoot ("koboldcpp-$Port-diagnostics.jsonl")). Review $stderr. $stderrTail"
 }
 
 function Invoke-InstallRuntime() {
@@ -358,10 +398,12 @@ function Invoke-VerifyModel([string]$RequestedName) {
   $state = Read-State
   $verifyModel = if (-not [string]::IsNullOrWhiteSpace($RequestedName)) { $RequestedName } elseif (-not [string]::IsNullOrWhiteSpace($ModelName)) { $ModelName } else { [string]$state.selectedModel }
   if ([string]::IsNullOrWhiteSpace($verifyModel)) { throw 'Verify requires an explicit -ModelName or a previously selected managed model.' }
+  Write-ManagerDiagnostic $ProbePort 'verify_preflight' 'Starting standalone temporary-port model verification.' @{ requestedModel = $verifyModel }
   $runtimePath = Get-VerifiedRuntimePath ([string]$state.runtimeFile)
   $modelPath = Get-ModelPath $verifyModel
   Assert-ActivationResources $modelPath
   $probePort = Get-AvailableProbePort
+  Write-ManagerDiagnostic $probePort 'verify_port_selected' 'Temporary verification port selected.' @{ requestedModel = $verifyModel; runtimePath = $runtimePath; modelPath = $modelPath }
   $modelInfo = Get-Item -LiteralPath $modelPath -ErrorAction Stop
   $modelHash = (Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash.ToLowerInvariant()
   $runtimeHash = (Get-FileHash -LiteralPath $runtimePath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -374,6 +416,7 @@ function Invoke-VerifyModel([string]$RequestedName) {
     if (-not (Test-ManagedProcess $probeCim $runtimePath $modelPath $probePort) -or -not (Test-ListenerOwnedByProcess $probePort $probeProcess.Id)) {
       throw 'Temporary verification process identity or loopback listener ownership could not be verified; the active model was not replaced.'
     }
+    Write-ManagerDiagnostic $probePort 'verify_inference' 'Temporary model is healthy; running the inference verification request.' @{ processId = $probeProcess.Id }
     $expected = 'RYZE-LOCAL-INFERENCE-VERIFIED-31'
     $body = @{ model = 'koboldcpp'; temperature = 0; max_tokens = 32; stream = $false; messages = @(
       @{ role = 'system'; content = 'Follow the user instruction exactly. Do not call tools.' },
@@ -394,6 +437,7 @@ function Invoke-VerifyModel([string]$RequestedName) {
     $versionInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($runtimePath)
     $runtimeVersion = if (-not [string]::IsNullOrWhiteSpace($versionInfo.ProductVersion)) { $versionInfo.ProductVersion } elseif (-not [string]::IsNullOrWhiteSpace($versionInfo.FileVersion)) { $versionInfo.FileVersion } else { $null }
     $result = [pscustomobject]@{ verified = $true; modelName = $verifyModel; modelSha256 = $modelHash; modelBytes = [long]$modelInfo.Length; runtimeSha256 = $runtimeHash; runtimeVersion = $runtimeVersion }
+    Write-ManagerDiagnostic $probePort 'verify_succeeded' 'Standalone inference verification succeeded.' @{ processId = $probeProcess.Id; modelSha256 = $modelHash; modelBytes = [long]$modelInfo.Length }
   } finally {
     if ($probeProcess) {
       $probeCim = Get-CimInstance Win32_Process -Filter "ProcessId = $($probeProcess.Id)" -ErrorAction SilentlyContinue
@@ -410,13 +454,13 @@ function Invoke-Activate() {
   $state = Read-State
   $targetModel = if (-not [string]::IsNullOrWhiteSpace($ModelName)) { $ModelName } else { [string]$state.selectedModel }
   if ([string]::IsNullOrWhiteSpace($targetModel)) { throw 'No model is selected. Register a local GGUF model and use SelectModel first.' }
+  Write-ManagerDiagnostic $DefaultPort 'activate_preflight' 'Starting activation after resource and identity checks.' @{ requestedModel = $targetModel }
   $runtimeFile = [string]$state.runtimeFile
   $runtimePath = Get-VerifiedRuntimePath $runtimeFile
   $modelPath = Get-ModelPath $targetModel
-  # Activate performs one candidate startup and health check below. Do not call
-  # Verify here: Verify intentionally starts/stops a separate process, and
-  # repeating that full GGUF load made slow CPU activation exceed the manager
-  # ceiling (and needlessly loaded the model two or three times).
+  # Activate performs one startup and health check below. Do not call Verify
+  # here: Verify intentionally starts/stops a separate process, and repeating
+  # that full GGUF load made slow CPU activation exceed the manager ceiling.
   $priorState = $state
   $priorProcess = Get-ManagedProcess $priorState
   $threadCount = $Threads
@@ -437,9 +481,11 @@ function Invoke-Activate() {
   if ($priorProcess) {
     $priorModelPath = Get-ModelPath ([string]$priorState.activeModel)
     $priorRuntimePath = Get-VerifiedRuntimePath ([string]$priorState.activeRuntimeFile)
+    Write-ManagerDiagnostic $DefaultPort 'stopping_previous' 'Stopping the previous managed model before the single replacement startup.' @{ previousModel = $priorState.activeModel; previousProcessId = $priorProcess.ProcessId }
     try {
       Stop-ManagedProcess $priorState
       $oldStopped = $true
+      Write-ManagerDiagnostic $DefaultPort 'previous_stopped' 'The previous managed model stopped; starting the requested model once.' @{ previousModel = $priorState.activeModel }
     } catch {
       $stopError = $_.Exception.Message
       $stillManaged = $null
@@ -457,6 +503,7 @@ function Invoke-Activate() {
   }
 
   try {
+    Write-ManagerDiagnostic $DefaultPort 'starting_active' 'Starting the requested model on the active loopback port.' @{ requestedModel = $targetModel; threads = $threadCount; contextSize = $context }
     $newProcess = Start-Instance $runtimePath $modelPath $DefaultPort $threadCount $context
     $newCim = Get-CimInstance Win32_Process -Filter "ProcessId = $($newProcess.Id)" -ErrorAction SilentlyContinue
     if (-not (Test-ManagedProcess $newCim $runtimePath $modelPath $DefaultPort) -or (Get-Health $DefaultPort).state -ne 'healthy') { throw 'The selected KoboldCpp process did not pass identity and loopback health verification.' }
@@ -468,20 +515,26 @@ function Invoke-Activate() {
     $state.host = $DefaultHost
     $state.port = $DefaultPort
     $state.cpuOnly = $true
+    Write-ManagerDiagnostic $DefaultPort 'persisting_state' 'Model is healthy; persisting active state.json.' @{ processId = $newProcess.Id; activeModel = $targetModel }
     Set-Content -LiteralPath $PidPath -Value $newProcess.Id -NoNewline
     Write-State $state
+    Write-ManagerDiagnostic $DefaultPort 'activate_succeeded' 'Activation completed and active state was persisted.' @{ processId = $newProcess.Id; activeModel = $targetModel }
     Write-Host "Activated $targetModel on http://$DefaultHost`:$DefaultPort/v1 (CPU-only defaults; $threadCount threads; context $context)." -ForegroundColor Green
   } catch {
     $activationError = $_.Exception.Message
+    Write-ManagerDiagnostic $DefaultPort 'activate_failed' 'Activation failed; beginning cleanup and possible rollback.' @{ requestedModel = $targetModel; error = $activationError }
     $currentTarget = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { Test-ManagedProcess $_ $runtimePath $modelPath $DefaultPort } | Select-Object -First 1
     if ($currentTarget) { Stop-ProcessByIdentity ([int]$currentTarget.ProcessId) $runtimePath $modelPath $DefaultPort -ClearPid }
     if ($oldStopped -and $priorRuntimePath -and $priorModelPath) {
       try {
+        Write-ManagerDiagnostic $DefaultPort 'rollback_starting' 'Restoring the previous managed model after activation failure.' @{ previousModel = $priorState.activeModel }
         $restored = Start-Instance $priorRuntimePath $priorModelPath $DefaultPort ([int]$priorState.threads) ([int]$priorState.contextSize)
         if ((Get-Health $DefaultPort).state -ne 'healthy') { throw 'The prior model did not become healthy after rollback.' }
         Set-Content -LiteralPath $PidPath -Value $restored.Id -NoNewline
+        Write-ManagerDiagnostic $DefaultPort 'rollback_succeeded' 'The previous managed model was restored.' @{ processId = $restored.Id; previousModel = $priorState.activeModel }
         Write-Warning 'The requested model activation failed; the previous model was restored and its saved configuration was retained.'
       } catch {
+        Write-ManagerDiagnostic $DefaultPort 'rollback_failed' 'The previous managed model could not be restored.' @{ previousModel = $priorState.activeModel; error = $_.Exception.Message }
         Write-Warning "The new model failed and automatic restart of the previous model also failed: $($_.Exception.Message). Saved previous state.json was not replaced."
       }
     }

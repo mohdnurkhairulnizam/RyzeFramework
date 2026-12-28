@@ -89,6 +89,18 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(manager).toContain("Copy-Item -LiteralPath $temporaryFull -Destination $statePathFull -Force -ErrorAction Stop");
   });
 
+  it("persists phase, elapsed-time, process, and live log-tail diagnostics", () => {
+    expect(manager).toContain("function Write-ManagerDiagnostic");
+    expect(manager).toContain("koboldcpp-$Port-diagnostics.jsonl");
+    expect(manager).toContain("koboldcpp-$Port-status.json");
+    for (const phase of ["launching", "process_started", "waiting_for_health", "process_exited", "healthy", "health_timeout", "verify_inference", "persisting_state", "activate_failed", "rollback_failed"]) {
+      expect(manager).toContain(`'${phase}'`);
+    }
+    expect(manager).toContain("stdoutTail");
+    expect(manager).toContain("stderrTail");
+    expect(manager).toContain("elapsedSeconds");
+  });
+
   it("verifies process executable, model, host and port identity before stopping a sidecar", () => {
     expect(manager).toContain("function Test-ManagedProcess($Candidate");
     expect(manager).toContain("function Stop-ProcessByIdentity(");
