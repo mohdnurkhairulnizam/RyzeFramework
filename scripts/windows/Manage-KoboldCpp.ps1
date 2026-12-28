@@ -188,11 +188,13 @@ function Get-Health([int]$Port) {
   $url = "http://$DefaultHost`:$Port/v1/models"
   try {
     $response = Invoke-RestMethod -Uri $url -TimeoutSec 3 -ErrorAction Stop
-    $models = $response.data
-    if ($null -ne $models -and @($models).Count -gt 0) {
-      return [pscustomobject]@{ state = 'healthy'; host = $DefaultHost; port = $Port; endpoint = $url; modelCount = @($models).Count }
-    }
-    return [pscustomobject]@{ state = 'unavailable'; host = $DefaultHost; port = $Port; endpoint = $url; modelCount = 0 }
+    # Readiness is an API/process check, not a model-list contract. Some
+    # KoboldCpp builds return a valid response with an empty or differently
+    # shaped data field while the chat endpoint is already available. Process
+    # identity and the actual inference probe remain the authoritative model
+    # checks later in activation.
+    $models = if ($null -ne $response -and $response.PSObject.Properties.Name -contains 'data') { @($response.data) } else { @() }
+    return [pscustomobject]@{ state = 'healthy'; host = $DefaultHost; port = $Port; endpoint = $url; modelCount = $models.Count; apiResponse = 'valid' }
   } catch { return [pscustomobject]@{ state = 'unavailable'; host = $DefaultHost; port = $Port; endpoint = $url; modelCount = 0 } }
 }
 

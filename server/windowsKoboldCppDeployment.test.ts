@@ -53,6 +53,15 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(manager).not.toMatch(/--usegpu|--gpulayers|0\.0\.0\.0|ngrok|tunnel/i);
   });
 
+  it("treats a valid loopback API response as ready even when its model list is empty", () => {
+    const healthStart = manager.indexOf("function Get-Health([int]$Port)");
+    const healthEnd = manager.indexOf("function Test-ManagedProcess", healthStart);
+    const health = manager.slice(healthStart, healthEnd);
+    expect(health).toContain("Invoke-RestMethod -Uri $url -TimeoutSec 3");
+    expect(health).toContain("apiResponse = 'valid'");
+    expect(health).not.toContain("@($models).Count -gt 0");
+  });
+
   it("checks memory and disk before activation and health-checks before persisting active state", () => {
     const activationStart = manager.indexOf("function Invoke-Activate()");
     const activationEnd = manager.indexOf("function Get-InstalledModels()");
