@@ -60,6 +60,8 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(activation).toContain("Assert-ActivationResources $modelPath");
     expect(activation).toContain("Do not call");
     expect(activation).not.toContain("Invoke-VerifyModel $targetModel");
+    expect(activation).not.toContain("Get-AvailableProbePort");
+    expect(activation).toContain("Stop-ManagedProcess $priorState");
     expect(manager).toContain("function Get-AvailableMemoryBytes()");
     expect(manager).toContain("$requiredMemory = $modelBytes + (2GB)");
     expect(manager).toContain("Assert-FreeDisk $ModelsRoot (1GB)");

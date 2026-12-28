@@ -437,20 +437,6 @@ function Invoke-Activate() {
   if ($priorProcess) {
     $priorModelPath = Get-ModelPath ([string]$priorState.activeModel)
     $priorRuntimePath = Get-VerifiedRuntimePath ([string]$priorState.activeRuntimeFile)
-    $probePort = Get-AvailableProbePort
-    $probeProcess = $null
-    try {
-      $probeProcess = Start-Instance $runtimePath $modelPath $probePort $threadCount $context
-      $probeCim = Get-CimInstance Win32_Process -Filter "ProcessId = $($probeProcess.Id)" -ErrorAction SilentlyContinue
-      if (-not (Test-ManagedProcess $probeCim $runtimePath $modelPath $probePort) -or (Get-Health $probePort).state -ne 'healthy') { throw 'The candidate KoboldCpp model failed process-identity or health verification; the current model remains active.' }
-    } catch {
-      if ($probeProcess) {
-        $probeCim = Get-CimInstance Win32_Process -Filter "ProcessId = $($probeProcess.Id)" -ErrorAction SilentlyContinue
-        if ($probeCim -and (Test-ManagedProcess $probeCim $runtimePath $modelPath $probePort)) { Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $probePort }
-      }
-      throw
-    }
-    Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $probePort
     try {
       Stop-ManagedProcess $priorState
       $oldStopped = $true
