@@ -385,7 +385,7 @@ export async function activateLocalAiModel(ownerId: number, modelId: string) {
       try {
         if (previous?.running && previous.health === "healthy" && previous.activeModel) {
           if (previous.activeModel.toLowerCase() === name.toLowerCase()) {
-            rollback = "The previously active matching model was not stopped after the inference probe failed.";
+            rollback = `Activation failed for ${name}: actual inference verification did not complete successfully. The previously active matching model was left running; rollback was not needed.`;
           } else {
             await runKoboldCppManager("Activate", previous.activeModel);
             rollback = "The previously active model was reactivated after inference verification failed.";

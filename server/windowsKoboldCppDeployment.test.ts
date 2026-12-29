@@ -11,6 +11,7 @@ const update = readFileSync(path.join(root, "scripts", "windows", "Update-Ryze.p
 const packageBuilder = readFileSync(path.join(root, "scripts", "package-windows-source.py"), "utf8");
 const cmd = readFileSync(path.join(root, "Manage-KoboldCpp.cmd"), "utf8");
 const setupService = readFileSync(path.join(root, "server", "localAiSetup.ts"), "utf8");
+const localAiControl = readFileSync(path.join(root, "server", "localAiControl.ts"), "utf8");
 const router = readFileSync(path.join(root, "server", "routers", "ryze.ts"), "utf8");
 const dashboard = readFileSync(path.join(root, "client", "src", "components", "LocalAiControlCenter.tsx"), "utf8");
 
@@ -108,6 +109,12 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(manager).toContain("stdoutTail");
     expect(manager).toContain("stderrTail");
     expect(manager).toContain("elapsedSeconds");
+  });
+
+  it("reports same-model inference rejection as activation failure without a false rollback failure", () => {
+    expect(localAiControl).toContain("actual inference verification did not complete successfully");
+    expect(localAiControl).toContain("rollback was not needed");
+    expect(localAiControl).not.toContain("The previously active matching model was not stopped after the inference probe failed.");
   });
 
   it("verifies process executable, model, host and port identity before stopping a sidecar", () => {
