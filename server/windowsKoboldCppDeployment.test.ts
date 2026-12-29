@@ -117,6 +117,12 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(localAiControl).not.toContain("The previously active matching model was not stopped after the inference probe failed.");
   });
 
+  it("disables model reasoning in the bounded actual-inference probe", () => {
+    expect(localAiControl).toContain('chat_template_kwargs: { enable_thinking: false }');
+    expect(localAiControl).toContain('max_tokens: 32');
+    expect(localAiControl).toContain('RYZE-LOCAL-INFERENCE-VERIFIED-31');
+  });
+
   it("verifies process executable, model, host and port identity before stopping a sidecar", () => {
     expect(manager).toContain("function Test-ManagedProcess($Candidate");
     expect(manager).toContain("function Get-ManagedListenerProcess");

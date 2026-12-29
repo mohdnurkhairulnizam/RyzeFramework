@@ -326,7 +326,7 @@ async function proveActualInference(modelName: string): Promise<void> {
   const response = await fetch(url, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ model: "koboldcpp", temperature: 0, max_tokens: 32, stream: false, messages: [
+    body: JSON.stringify({ model: "koboldcpp", temperature: 0, max_tokens: 32, stream: false, chat_template_kwargs: { enable_thinking: false }, messages: [
       { role: "system", content: "Follow the user instruction exactly. Do not call tools." },
       { role: "user", content: `Reply with exactly this code and nothing else: ${expected}` },
     ] }),
