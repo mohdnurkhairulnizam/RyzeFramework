@@ -83,11 +83,11 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(manager).toContain("'Verify'");
     expect(manager).toContain("function Invoke-VerifyModel([string]$RequestedName)");
     expect(manager).toContain("$probePort = Get-AvailableProbePort");
-    expect(manager).toContain("Test-ListenerOwnedByProcess $probePort $probeProcess.Id");
+    expect(manager).toContain("Test-ListenerOwnedByProcess $probePort $probeProcess.ProcessId");
     expect(manager).toContain("/v1/chat/completions");
     expect(manager).toContain("RYZE-LOCAL-INFERENCE-VERIFIED-31");
     expect(manager).toContain("compatibility remains unverified");
-    expect(manager).toContain("Stop-ProcessByIdentity $probeProcess.Id $runtimePath $modelPath $probePort");
+    expect(manager).toContain("Stop-ProcessByIdentity $probeProcess.ProcessId $runtimePath $modelPath $probePort");
     expect(manager).toMatch(/active model was not replaced/i);
   });
 
@@ -116,6 +116,10 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(manager).toContain("Get-NetTCPConnection -LocalPort $Port -State Listen");
     expect(manager).toContain("KoboldCpp release launchers can hand the listening API to a child process");
     expect(manager).toContain("Set-Content -LiteralPath $PidPath -Value ([int]$listenerProcess.ProcessId)");
+    expect(manager).toContain("$managedProcess.ProcessId");
+    expect(manager).toContain("$newProcess.ProcessId");
+    expect(manager).not.toContain("$newProcess.Id");
+    expect(manager).not.toContain("$probeProcess.Id");
     expect(manager).toContain("function Stop-ProcessByIdentity(");
     expect(manager).toContain("if (-not (Test-ManagedProcess $current $RuntimePath $ModelPath $Port))");
     expect(manager).toContain("the new process was left untouched and the PID file was preserved");
