@@ -41,7 +41,7 @@ describe("KoboldCpp multi-model activation integration contracts", () => {
 
   it("stops an unverified replacement when no prior healthy model exists", () => {
     expect(activation).toContain("if ($oldStopped -and $priorRuntimePath -and $priorModelPath)");
-    expect(activation).toContain("Stop-ProcessByIdentity ([int]$currentTarget.ProcessId) $runtimePath $modelPath $DefaultPort -ClearPid");
+    expect(activation).toContain("Stop-AllManagedProcesses $runtimePath $modelPath $DefaultPort -ClearPid");
     expect(orchestration).toContain('await runKoboldCppManager("Stop");');
     expect(orchestration).toContain("The unverified model was stopped after inference verification failed.");
   });

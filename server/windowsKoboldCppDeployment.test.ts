@@ -87,9 +87,10 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(manager).toContain("$probePort = Get-AvailableProbePort");
     expect(manager).toContain("Test-ListenerOwnedByProcess $probePort $probeProcess.ProcessId");
     expect(manager).toContain("/v1/chat/completions");
+    expect(manager).toContain("chat_template_kwargs = @{ enable_thinking = $false }");
     expect(manager).toContain("RYZE-LOCAL-INFERENCE-VERIFIED-31");
     expect(manager).toContain("compatibility remains unverified");
-    expect(manager).toContain("Stop-ProcessByIdentity $probeProcess.ProcessId $runtimePath $modelPath $probePort");
+    expect(manager).toContain("Stop-AllManagedProcesses $runtimePath $modelPath $probePort");
     expect(manager).toMatch(/active model was not replaced/i);
   });
 

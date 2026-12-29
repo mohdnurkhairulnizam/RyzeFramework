@@ -205,6 +205,12 @@ function Test-ManagedProcess($Candidate, [string]$RuntimePath, [string]$ModelPat
   return ($Candidate.CommandLine -match ('--port\s+' + $Port + '($|\s)') -and $Candidate.CommandLine -match '--host\s+127\.0\.0\.1')
 }
 
+function Get-ManagedProcesses([string]$RuntimePath, [string]$ModelPath, [int]$Port) {
+  @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    Test-ManagedProcess $_ $RuntimePath $ModelPath $Port
+  })
+}
+
 function Get-ManagedListenerProcess([string]$RuntimePath, [string]$ModelPath, [int]$Port) {
   try {
     $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction Stop)
@@ -263,13 +269,21 @@ function Stop-ProcessByIdentity([int]$ProcessId, [string]$RuntimePath, [string]$
   throw "KoboldCpp PID $ProcessId did not exit within 10 seconds; its PID file was preserved."
 }
 
+function Stop-AllManagedProcesses([string]$RuntimePath, [string]$ModelPath, [int]$Port, [switch]$ClearPid) {
+  $processes = @(Get-ManagedProcesses $RuntimePath $ModelPath $Port)
+  foreach ($candidate in $processes) {
+    Stop-ProcessByIdentity ([int]$candidate.ProcessId) $RuntimePath $ModelPath $Port
+  }
+  if ($ClearPid) { Remove-Item -LiteralPath $PidPath -Force -ErrorAction SilentlyContinue }
+  return $processes.Count
+}
+
 function Stop-ManagedProcess($State) {
-  $process = Get-ManagedProcess $State
-  if (-not $process) { Write-Host 'Managed KoboldCpp is not running.'; return }
   $runtimePath = Get-ExpectedRuntimePath ([string]$State.activeRuntimeFile)
   $modelPath = Get-ExpectedModelPath ([string]$State.activeModel)
-  Stop-ProcessByIdentity ([int]$process.ProcessId) $runtimePath $modelPath $DefaultPort -ClearPid
-  Write-Host 'Managed KoboldCpp stopped.'
+  $stopped = Stop-AllManagedProcesses $runtimePath $modelPath $DefaultPort -ClearPid
+  if ($stopped -eq 0) { Write-Host 'Managed KoboldCpp is not running.'; return }
+  Write-Host "Managed KoboldCpp stopped ($stopped matching process instance(s))."
 }
 
 function Start-Instance([string]$RuntimePath, [string]$ModelPath, [int]$Port, [int]$ThreadCount, [int]$Context) {
@@ -445,7 +459,7 @@ function Invoke-VerifyModel([string]$RequestedName) {
     }
     Write-ManagerDiagnostic $probePort 'verify_inference' 'Temporary model is healthy; running the inference verification request.' @{ processId = $probeProcess.ProcessId }
     $expected = 'RYZE-LOCAL-INFERENCE-VERIFIED-31'
-    $body = @{ model = 'koboldcpp'; temperature = 0; max_tokens = 32; stream = $false; messages = @(
+    $body = @{ model = 'koboldcpp'; temperature = 0; max_tokens = 32; stream = $false; chat_template_kwargs = @{ enable_thinking = $false }; messages = @(
       @{ role = 'system'; content = 'Follow the user instruction exactly. Do not call tools.' },
       @{ role = 'user'; content = "Reply with exactly this code and nothing else: $expected" }
     ) } | ConvertTo-Json -Depth 6 -Compress
@@ -468,10 +482,8 @@ function Invoke-VerifyModel([string]$RequestedName) {
   } finally {
     if ($probeProcess) {
       $probeCim = Get-CimInstance Win32_Process -Filter "ProcessId = $($probeProcess.ProcessId)" -ErrorAction SilentlyContinue
-      if ($probeCim) {
-        if (Test-ManagedProcess $probeCim $runtimePath $modelPath $probePort) { Stop-ProcessByIdentity $probeProcess.ProcessId $runtimePath $modelPath $probePort }
-        else { throw 'Temporary verification process identity changed before cleanup; it was not stopped and compatibility remains unverified.' }
-      }
+      if ($probeCim -and -not (Test-ManagedProcess $probeCim $runtimePath $modelPath $probePort)) { throw 'Temporary verification process identity changed before cleanup; it was not stopped and compatibility remains unverified.' }
+      Stop-AllManagedProcesses $runtimePath $modelPath $probePort | Out-Null
     }
   }
   $result | ConvertTo-Json -Depth 4 -Compress
@@ -550,8 +562,7 @@ function Invoke-Activate() {
   } catch {
     $activationError = $_.Exception.Message
     Write-ManagerDiagnostic $DefaultPort 'activate_failed' 'Activation failed; beginning cleanup and possible rollback.' @{ requestedModel = $targetModel; error = $activationError }
-    $currentTarget = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { Test-ManagedProcess $_ $runtimePath $modelPath $DefaultPort } | Select-Object -First 1
-    if ($currentTarget) { Stop-ProcessByIdentity ([int]$currentTarget.ProcessId) $runtimePath $modelPath $DefaultPort -ClearPid }
+    Stop-AllManagedProcesses $runtimePath $modelPath $DefaultPort -ClearPid | Out-Null
     if ($oldStopped -and $priorRuntimePath -and $priorModelPath) {
       try {
         Write-ManagerDiagnostic $DefaultPort 'rollback_starting' 'Restoring the previous managed model after activation failure.' @{ previousModel = $priorState.activeModel }
