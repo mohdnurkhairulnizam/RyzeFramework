@@ -279,7 +279,10 @@ function Start-Instance([string]$RuntimePath, [string]$ModelPath, [int]$Port, [i
   $startedAt = Get-Date
   Write-ManagerDiagnostic $Port 'launching' 'Preparing KoboldCpp process.' @{ runtimePath = $RuntimePath; modelPath = $ModelPath; threads = $ThreadCount; contextSize = $Context; stdoutPath = $stdout; stderrPath = $stderr }
   $quotedModel = '"' + $ModelPath.Replace('"', '\"') + '"'
-  $arguments = @('--model', $quotedModel, '--host', $DefaultHost, '--port', "$Port", '--threads', "$ThreadCount", '--contextsize', "$Context")
+  # Qwen3 request-level chat_template_kwargs requires KoboldCpp Jinja mode.
+  # Keep thinking request-scoped so normal conversations are not globally forced
+  # into non-thinking mode; the Ryze verification probe disables it explicitly.
+  $arguments = @('--model', $quotedModel, '--host', $DefaultHost, '--port', "$Port", '--threads', "$ThreadCount", '--contextsize', "$Context", '--jinja')
   $process = Start-Process -FilePath $RuntimePath -ArgumentList $arguments -WorkingDirectory $RuntimeRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
   Write-ManagerDiagnostic $Port 'process_started' 'KoboldCpp process started; waiting for loopback health.' @{ processId = $process.Id; elapsedSeconds = 0; stdoutPath = $stdout; stderrPath = $stderr }
   # Large CPU-only GGUF files can require many minutes before /v1/models is ready.

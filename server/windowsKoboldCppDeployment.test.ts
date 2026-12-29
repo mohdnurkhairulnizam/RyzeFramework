@@ -50,6 +50,7 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(manager).toContain("[ValidateRange(512,4096)]");
     expect(manager).toContain("'--host', $DefaultHost");
     expect(manager).toContain("'--threads', \"$ThreadCount\", '--contextsize', \"$Context\"");
+    expect(manager).toContain("'--contextsize', \"$Context\", '--jinja'");
     expect(manager).toContain("cpuOnly = $true");
     expect(manager).not.toMatch(/--usegpu|--gpulayers|0\.0\.0\.0|ngrok|tunnel/i);
   });
