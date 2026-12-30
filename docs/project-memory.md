@@ -298,3 +298,8 @@ The owner saw three consistent failed tasks (`instruction_following`, `summarisa
 ## Instruction-following benchmark accepted harmless Markdown fencing — 30 December 2026
 
 The owner’s latest Qwen2.5 run completed but failed `instruction_following` with `Output did not exactly match the required code.` The task remains intentionally strict: explanatory prose, prefixes, suffixes, and altered content must still fail. The evaluator now accepts the exact required code `BLUE-ORBIT-17` either as plain trimmed text or wrapped in a single Markdown code fence, which is a presentation-only variation commonly emitted by small instruction models. Regression coverage confirms both fenced acceptance and prose rejection. A fresh Windows benchmark run is required; prior rows are not retroactively changed.
+
+
+## Instruction-following failure was not only Markdown fencing — 30 December 2026
+
+The next owner run after the fenced-output fix still failed `instruction_following` with `Output did not contain only the required code, with or without a Markdown code fence wrapper.` This proves the model returned additional visible content, not merely a code fence. The benchmark already sends `chat_template_kwargs.enable_thinking = false`; the evaluator now removes a bounded `<think>...</think>` reasoning block before checking the visible answer, then still requires exactly `BLUE-ORBIT-17` or that exact value inside one Markdown fence. Ordinary prose remains a failure. Regression tests cover reasoning-block acceptance and prose rejection.
