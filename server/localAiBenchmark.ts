@@ -211,7 +211,7 @@ function matchesExactCodeOrFence(output: string, expected: string): boolean {
 const TASKS: readonly BenchmarkTaskDefinition[] = [
   {
     id: "instruction_following", category: "Instruction following",
-    prompt: "Reply with exactly this code and nothing else: BLUE-ORBIT-17",
+    prompt: "Reply with exactly this literal text and nothing else. Do not write Python, do not use print(), and do not use a Markdown code fence: BLUE-ORBIT-17",
     check(outputs) { const ok = matchesExactCodeOrFence(outputs[0] ?? "", "BLUE-ORBIT-17"); return { checkIds: ["exact_required_code"], passedCheckIds: ok ? ["exact_required_code"] : [], reason: ok ? "Visible output matched the required code after removing a bounded reasoning block and allowing a Markdown code fence wrapper." : "Visible output did not contain only the required code after removing a bounded reasoning block and Markdown code fence wrapper." }; },
     limitation: "A single exact-string instruction does not measure broad instruction-following ability.",
   },

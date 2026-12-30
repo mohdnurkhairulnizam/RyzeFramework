@@ -132,6 +132,8 @@ describe("bounded loopback KoboldCpp benchmark", () => {
       const body = JSON.parse(String(init?.body));
       expect(body).toMatchObject({ model: "koboldcpp", stream: true, temperature: 0, max_tokens: 64, chat_template_kwargs: { enable_thinking: false } });
       expect(body.messages[1].content).toBeTruthy();
+      expect(body.messages[1].content).toContain("literal text");
+      expect(body.messages[1].content).toContain("Do not write Python");
       return sseResponse([textEvent("BLUE-ORBIT-17", { model: "observed-runtime" }), usageEvent(12)]);
     }) as typeof fetch;
     const result = await runLocalAiBenchmark({ baseUrl: "http://localhost:5001/", taskIds: ["instruction_following"], configuredModelId: "informational-model", dependencies: fakeDeps(fetcher) });
