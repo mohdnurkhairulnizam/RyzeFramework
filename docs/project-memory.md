@@ -318,3 +318,8 @@ The new bounded diagnostic preview identified the actual output: Qwen2.5 returne
 ## Repeated-request diagnostics no longer misattribute an earlier reply — 31 December 2026
 
 The diagnostics review found that if the first `response_consistency` request returned a valid answer but the second request failed, the task could be marked as a request failure while displaying a classification based on the first reply. The benchmark pass/fail result was already correct; only the diagnostic was misleading. Diagnostics are now suppressed whenever `taskFailure` is present, with regression coverage for a failed second repeated request.
+
+
+## Literal instruction fix confirmed; two remaining task prompts were underspecified — 31 December 2026
+
+The first Windows run after the literal-text prompt change no longer listed `instruction_following` as failed, confirming the earlier Python-code interpretation was fixed. The same run showed the remaining summarisation output omitted explicit watering, and the error explanation omitted the `name` attribute access. Their deterministic checks were behaving as designed, but their prompts did not explicitly require each checked fact. The prompts now explicitly request all three summary facts and explicitly require the None object, failed attribute access, and likely cause. The objective checks remain unchanged.

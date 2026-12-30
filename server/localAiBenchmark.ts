@@ -229,7 +229,7 @@ const TASKS: readonly BenchmarkTaskDefinition[] = [
   },
   {
     id: "summarisation", category: "Summarisation",
-    prompt: "Summarise the passage in one short sentence: 'On Saturday, the community planted native flowers in the school garden. The flowers are intended to attract bees and butterflies. Students will water the garden every morning.'",
+    prompt: "Summarise this passage in one short sentence and include all three facts: who planted flowers, that the garden attracts bees, and that students will water the garden every morning. Passage: 'On Saturday, the community planted native flowers in the school garden. The flowers are intended to attract bees and butterflies. Students will water the garden every morning.'",
     check(outputs) { const text = compact(outputs[0] ?? ""); const checks = ["garden", "bees", "water"].filter(word => text.includes(word)); return { checkIds: ["mentions_garden", "mentions_bees", "mentions_watering"], passedCheckIds: checks.map(word => ({ garden: "mentions_garden", bees: "mentions_bees", water: "mentions_watering" })[word]!), reason: checks.length === 3 ? "The summary retained all three rubric facts." : `The summary retained ${checks.length} of 3 required facts.` }; },
     limitation: "Keyword coverage rewards required facts but does not judge fluency, fidelity beyond those facts, or concise wording.",
   },
@@ -253,7 +253,7 @@ const TASKS: readonly BenchmarkTaskDefinition[] = [
   },
   {
     id: "error_explanation", category: "Error explanation",
-    prompt: "Explain this Python error in one sentence: AttributeError: 'NoneType' object has no attribute 'name'.",
+    prompt: "Explain this Python error in one sentence. State what object is None, which attribute access failed, and one likely cause: AttributeError: 'NoneType' object has no attribute 'name'.",
     check(outputs) { const text = compact(outputs[0] ?? ""); const hasNone = text.includes("none") || text.includes("null"); const hasAttribute = text.includes("attribute") || text.includes("name"); const hasCause = text.includes("initializ") || text.includes("assigned") || text.includes("value"); const passed = [hasNone && hasAttribute ? "explains_none_attribute" : "", hasCause ? "mentions_missing_value_cause" : ""].filter(Boolean); return { checkIds: ["explains_none_attribute", "mentions_missing_value_cause"], passedCheckIds: passed, reason: passed.length === 2 ? "Explanation covers a missing/null value and the attribute access cause." : `Explanation met ${passed.length} of 2 deterministic phrase checks.` }; },
     limitation: "Phrase checks can miss correct explanations phrased differently and cannot assess full technical accuracy.",
   },
