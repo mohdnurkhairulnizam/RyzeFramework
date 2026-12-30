@@ -550,7 +550,7 @@ export async function runLocalAiBenchmark(options: LocalAiBenchmarkOptions): Pro
         response = await fetcher(`${normalizedUrl}/chat/completions`, {
           method: "POST", redirect: "error", signal: controller.signal,
           headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-          body: JSON.stringify({ model: "koboldcpp", temperature: 0, max_tokens: maxTokens, stream: true, stream_options: { include_usage: true }, messages: [
+          body: JSON.stringify({ model: "koboldcpp", temperature: 0, max_tokens: maxTokens, stream: true, stream_options: { include_usage: true }, chat_template_kwargs: { enable_thinking: false }, messages: [
             { role: "system", content: "Follow the user request exactly. Do not call tools. Keep the answer within the requested format and length." },
             { role: "user", content: prompt },
           ] }),
