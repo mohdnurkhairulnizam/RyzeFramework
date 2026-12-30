@@ -167,6 +167,12 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(setupService).not.toContain('runKoboldCppManager("Activate"');
   });
 
+  it("keeps Verify & activate available when the active model is still unverified", () => {
+    expect(dashboard).toContain('const activationBlockedByActive = isActive && !unverified;');
+    expect(dashboard).toContain("activationBlockedByActive || !activationEnabled");
+    expect(dashboard).toContain("an active unverified model may be reverified");
+  });
+
   it("includes only source management files in the audited source ZIP, never runtime executables or weights", () => {
     expect(packageBuilder).toContain('"Manage-KoboldCpp.cmd"');
     expect(packageBuilder).toContain('"scripts/windows/Manage-KoboldCpp.ps1"');
