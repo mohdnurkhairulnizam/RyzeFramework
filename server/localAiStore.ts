@@ -575,8 +575,9 @@ export class LocalAiBenchmarkRecorder {
       this.demoteCompatibility(ownerId, modelId);
       throw new Error("Benchmark runner identity does not match the owner's registered model file; no run was recorded.");
     }
-    if (output.status !== "SUCCESS") throw new Error("Only a completed SUCCESS benchmark can be recorded as verified evidence.");
-    if (output.failureCategory !== undefined && output.failureCategory !== null) throw new Error("A SUCCESS benchmark cannot contain a failure category.");
+    if (output.status !== "SUCCESS" && output.status !== "FAILED" && output.status !== "CANCELLED") throw new Error("Benchmark runner returned an unsupported terminal status.");
+    const verified = output.status === "SUCCESS";
+    if (verified && output.failureCategory !== undefined && output.failureCategory !== null) throw new Error("A SUCCESS benchmark cannot contain a failure category.");
     if (output.measurementSource !== "loopback_http_runtime") throw new Error("Test-only injected transport evidence cannot be verified or scored.");
     if (!isLoopbackEndpointOrigin(output.endpointOrigin)) throw new Error("Benchmark endpoint must be a literal loopback HTTP origin.");
     validateBenchmarkEvidence(output.evidence, model.modelId, output.runtimeBinarySha256);
@@ -587,7 +588,7 @@ export class LocalAiBenchmarkRecorder {
     const configJson = JSON.stringify(normalizeJson(output.config, "Benchmark config", 16_384));
     const metricsJson = output.metrics === undefined || output.metrics === null ? null : JSON.stringify(normalizeJson(output.metrics, "Benchmark metrics", 32_768));
     const taskResultsJson = JSON.stringify(normalizeJson(output.evidence.tasks, "Benchmark task results", 32_768));
-    const overallScore = 100;
+    const overallScore = verified ? 100 : null;
     const failureCategory = output.failureCategory === undefined || output.failureCategory === null ? null : normalizeText(output.failureCategory, "Failure category", 120);
     const startedAt = validateTimestamp(output.startedAt, "Started at");
     const completedAt = validateTimestamp(output.completedAt, "Completed at");
@@ -596,8 +597,8 @@ export class LocalAiBenchmarkRecorder {
     const createdAt = Date.now();
     this.sqlite.transaction(() => {
       this.sqlite.prepare(`INSERT INTO ryze_local_ai_benchmark_runs (benchmarkId, modelId, ownerId, status, verified, modelFileSha256, runtimeVersion, runtimeBinarySha256, hardwareJson, configJson, metricsJson, taskResultsJson, overallScore, failureCategory, startedAt, completedAt, createdAt)
-        VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(benchmarkId, modelId, ownerId, "SUCCESS", model.fileSha256, runtimeVersion, runtimeBinarySha256, hardwareJson, configJson, metricsJson, taskResultsJson, overallScore, failureCategory, startedAt, completedAt, createdAt);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(benchmarkId, modelId, ownerId, output.status, verified ? 1 : 0, model.fileSha256, runtimeVersion, runtimeBinarySha256, hardwareJson, configJson, metricsJson, taskResultsJson, overallScore, failureCategory, startedAt, completedAt, createdAt);
       // Keep the newest 100 rows by startedAt, then benchmarkId. Deletes are doubly owner-scoped.
       this.sqlite.prepare(`DELETE FROM ryze_local_ai_benchmark_runs WHERE ownerId = ? AND benchmarkId IN (
         SELECT benchmarkId FROM ryze_local_ai_benchmark_runs WHERE ownerId = ? ORDER BY startedAt DESC, benchmarkId ASC LIMIT -1 OFFSET ?

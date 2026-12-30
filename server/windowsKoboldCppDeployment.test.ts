@@ -12,6 +12,7 @@ const packageBuilder = readFileSync(path.join(root, "scripts", "package-windows-
 const cmd = readFileSync(path.join(root, "Manage-KoboldCpp.cmd"), "utf8");
 const setupService = readFileSync(path.join(root, "server", "localAiSetup.ts"), "utf8");
 const localAiControl = readFileSync(path.join(root, "server", "localAiControl.ts"), "utf8");
+const localAiStore = readFileSync(path.join(root, "server", "localAiStore.ts"), "utf8");
 const router = readFileSync(path.join(root, "server", "routers", "ryze.ts"), "utf8");
 const dashboard = readFileSync(path.join(root, "client", "src", "components", "LocalAiControlCenter.tsx"), "utf8");
 
@@ -171,6 +172,12 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(dashboard).toContain('const activationBlockedByActive = isActive && !unverified;');
     expect(dashboard).toContain("activationBlockedByActive || !activationEnabled");
     expect(dashboard).toContain("an active unverified model may be reverified");
+  });
+
+  it("retains failed benchmark diagnostics without treating them as verified evidence", () => {
+    expect(localAiStore).toContain('const verified = output.status === "SUCCESS";');
+    expect(localAiStore).toContain('output.status, verified ? 1 : 0');
+    expect(dashboard).toContain("Failure category:");
   });
 
   it("includes only source management files in the audited source ZIP, never runtime executables or weights", () => {

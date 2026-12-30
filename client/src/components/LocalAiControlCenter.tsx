@@ -78,6 +78,7 @@ export type LocalAiControlSnapshot = {
     metrics?: unknown;
     taskResults?: unknown;
     overallScore?: number | null;
+    failureCategory?: string | null;
   }>;
   preferences: LocalAiPreferences | null;
 };
@@ -296,7 +297,7 @@ export default function LocalAiControlCenter({
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-300/10 bg-cyan-300/[0.025] p-3"><div><p className="text-xs font-semibold text-slate-200">Run benchmark</p><p className="mt-1 break-all text-[11px] text-slate-500">{selectedModel ? selectedModel.displayName : "Select a registered model"} · benchmark runner does not switch runtime models.</p></div><Button onClick={() => selectedModel && void onRunBenchmark?.(selectedModel.modelId)} disabled={!selectedModel || !onRunBenchmark || pending.runBenchmark} className="bg-cyan-400 text-slate-950 hover:bg-cyan-300">{pending.runBenchmark ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Activity className="mr-2 size-4" />}Run benchmark</Button></div>
         {errors.activateModel ? <ErrorNote message={errors.activateModel} /> : null}{errors.runBenchmark ? <ErrorNote message={errors.runBenchmark} /> : null}
-        <details className="mt-4 rounded-lg border border-white/[0.06] p-3"><summary className="cursor-pointer text-xs text-slate-400">Recent runs ({benchmarkRuns.length})</summary><div className="mt-3 space-y-2">{benchmarkRuns.slice(0, 10).map(run => <div key={run.benchmarkId} className="rounded-lg bg-black/20 p-3"><p className="break-all text-[11px] text-slate-300">{run.benchmarkId} · {models.find(model => model.modelId === run.modelId)?.displayName ?? run.modelId}</p><p className="mt-1 text-[10px] text-slate-500">{run.status} · {run.verified ? "verified" : "not verified"} · {formatDate(run.startedAt)}</p>{run.verified ? <MetricsLine value={run.metrics} verified /> : <p className="mt-1 text-[10px] text-slate-500">Metrics not measured for display: run is unverified.</p>}</div>)}</div></details>
+        <details className="mt-4 rounded-lg border border-white/[0.06] p-3"><summary className="cursor-pointer text-xs text-slate-400">Recent runs ({benchmarkRuns.length})</summary><div className="mt-3 space-y-2">{benchmarkRuns.slice(0, 10).map(run => <div key={run.benchmarkId} className="rounded-lg bg-black/20 p-3"><p className="break-all text-[11px] text-slate-300">{run.benchmarkId} · {models.find(model => model.modelId === run.modelId)?.displayName ?? run.modelId}</p><p className="mt-1 text-[10px] text-slate-500">{run.status} · {run.verified ? "verified" : "not verified"} · {formatDate(run.startedAt)}</p>{run.verified ? <MetricsLine value={run.metrics} verified /> : <p className="mt-1 text-[10px] text-slate-500">Metrics not measured for display: run is unverified.{run.failureCategory ? ` Failure category: ${run.failureCategory}.` : ""}</p>}</div>)}</div></details>
       </section>
 
       <section className="grid gap-5 xl:grid-cols-2">
