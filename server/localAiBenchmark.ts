@@ -680,7 +680,7 @@ export async function runLocalAiBenchmark(options: LocalAiBenchmarkOptions): Pro
         failureClass: taskFailure?.failureClass ?? (passed ? null : "quality_check_failed"),
         checkIds: checked.checkIds, passedCheckIds: checked.passedCheckIds,
         firstContentLatencyMs: taskFirstContentLatencyMs, outputChars: outputs.reduce((sum, output) => sum + output.length, 0),
-        diagnostic: passed ? null : diagnose(taskId, replies),
+        diagnostic: taskFailure || passed ? null : diagnose(taskId, replies),
       });
       if (!taskFailure && !passed) failureClasses.add("quality_check_failed");
       if (interruptedStatus) {

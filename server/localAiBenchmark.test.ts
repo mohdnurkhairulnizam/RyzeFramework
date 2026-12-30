@@ -337,6 +337,20 @@ describe("failed-task diagnostics", () => {
     expect(task.diagnostic).toBeNull();
   });
 
+  it("keeps no preview when a repeated request fails after an earlier reply", async () => {
+    let calls = 0;
+    const result = await runLocalAiBenchmark({
+      baseUrl, taskIds: ["response_consistency"],
+      dependencies: fakeDeps((async () => {
+        calls++;
+        if (calls === 1) return sseResponse([textEvent("CONSISTENT-LIME-29"), usageEvent()]);
+        throw new Error("simulated second request failure");
+      }) as typeof fetch),
+    });
+    expect(result.tasks[0].requestStatus).toBe("failed");
+    expect(result.tasks[0].diagnostic).toBeNull();
+  });
+
   it("bounds and escapes the preview", async () => {
     const task = await run("summarisation", `a\n${"x".repeat(400)}`);
     expect(task.diagnostic?.previewTruncated).toBe(true);
