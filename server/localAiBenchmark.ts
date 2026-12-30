@@ -139,14 +139,14 @@ export const LOCAL_AI_BENCHMARK_LIMITS = Object.freeze({
   maxOutputCharsPerRequest: 4_096,
   defaultOutputCharsPerRequest: 1_200,
   maxOutputTokensPerRequest: 256,
-  defaultOutputTokensPerRequest: 192,
+  defaultOutputTokensPerRequest: 64,
   minOutputTokensPerRequest: 16,
   maxResponseBytes: 128 * 1024,
   maxSseEventChars: 16 * 1024,
-  maxPerRequestTimeoutMs: 30_000,
-  defaultPerRequestTimeoutMs: 15_000,
-  maxTotalTimeoutMs: 180_000,
-  defaultTotalTimeoutMs: 120_000,
+  maxPerRequestTimeoutMs: 180_000,
+  defaultPerRequestTimeoutMs: 120_000,
+  maxTotalTimeoutMs: 900_000,
+  defaultTotalTimeoutMs: 600_000,
 });
 
 interface BenchmarkTaskDefinition {
@@ -499,8 +499,8 @@ export async function runLocalAiBenchmark(options: LocalAiBenchmarkOptions): Pro
     if (!taskIds.length || taskIds.length > LOCAL_AI_BENCHMARK_LIMITS.maxTasks || new Set(taskIds).size !== taskIds.length || taskIds.some(taskId => !TASK_BY_ID.has(taskId))) throw new Error("Select 1 to 10 unique fixed benchmark tasks.");
     if (!Number.isInteger(maxChars) || maxChars < 1 || maxChars > LOCAL_AI_BENCHMARK_LIMITS.maxOutputCharsPerRequest) throw new Error("maxOutputCharsPerRequest must be an integer from 1 to 4096.");
     if (!Number.isInteger(maxTokens) || maxTokens < LOCAL_AI_BENCHMARK_LIMITS.minOutputTokensPerRequest || maxTokens > LOCAL_AI_BENCHMARK_LIMITS.maxOutputTokensPerRequest) throw new Error("maxOutputTokensPerRequest must be an integer from 16 to 256.");
-    if (!Number.isInteger(requestTimeout) || requestTimeout < 1 || requestTimeout > LOCAL_AI_BENCHMARK_LIMITS.maxPerRequestTimeoutMs) throw new Error("perRequestTimeoutMs must be an integer from 1 to 30000.");
-    if (!Number.isInteger(totalTimeout) || totalTimeout < 1 || totalTimeout > LOCAL_AI_BENCHMARK_LIMITS.maxTotalTimeoutMs) throw new Error("totalTimeoutMs must be an integer from 1 to 180000.");
+    if (!Number.isInteger(requestTimeout) || requestTimeout < 1 || requestTimeout > LOCAL_AI_BENCHMARK_LIMITS.maxPerRequestTimeoutMs) throw new Error("perRequestTimeoutMs must be an integer from 1 to 180000.");
+    if (!Number.isInteger(totalTimeout) || totalTimeout < 1 || totalTimeout > LOCAL_AI_BENCHMARK_LIMITS.maxTotalTimeoutMs) throw new Error("totalTimeoutMs must be an integer from 1 to 900000.");
   } catch (error) {
     return makeEmptyResult({ id, status: "invalid_configuration", startedAt, completedAt: new Date().toISOString(), endpointOrigin: null, modelId, measurementSource, taskIds: taskIds.filter(taskId => TASK_BY_ID.has(taskId)).slice(0, LOCAL_AI_BENCHMARK_LIMITS.maxTasks), maxChars, maxTokens, requestTimeout, totalTimeout, reason: error instanceof Error ? error.message : "Invalid benchmark configuration." });
   }

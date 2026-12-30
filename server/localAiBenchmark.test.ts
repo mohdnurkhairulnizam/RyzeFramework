@@ -126,7 +126,7 @@ describe("bounded loopback KoboldCpp benchmark", () => {
       expect(new Headers(init?.headers).get("authorization")).toBeNull();
       expect(init?.redirect).toBe("error");
       const body = JSON.parse(String(init?.body));
-      expect(body).toMatchObject({ model: "koboldcpp", stream: true, temperature: 0, max_tokens: 192, chat_template_kwargs: { enable_thinking: false } });
+      expect(body).toMatchObject({ model: "koboldcpp", stream: true, temperature: 0, max_tokens: 64, chat_template_kwargs: { enable_thinking: false } });
       expect(body.messages[1].content).toBeTruthy();
       return sseResponse([textEvent("BLUE-ORBIT-17", { model: "observed-runtime" }), usageEvent(12)]);
     }) as typeof fetch;

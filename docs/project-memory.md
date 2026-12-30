@@ -276,3 +276,10 @@ The first retained benchmark diagnostic reported `Benchmark task instruction_fol
 ## Failed benchmark diagnostics were still blocked by strict evidence validation — 30 December 2026
 
 The owner retest with the first no-thinking benchmark package still returned `Benchmark task instruction_following did not complete every required objective check.` The retained-failure change had not reached the database because `validateBenchmarkEvidence()` ran before insertion and always required every task to be passed, even when the runner status was `FAILED`. The validator now receives the `requireSuccess` flag: failed/cancelled runs must still have the complete ten-task structure and identity evidence, but may contain failed task rows and are stored unverified; `SUCCESS` runs retain the strict all-checks-passed requirement.
+
+
+## Benchmark cancelled by timeout despite compatible active runtime — 30 December 2026
+
+Owner testing showed Qwen2.5 as `Active` and `compatible`, while the benchmark history recorded `CANCELLED · not verified · Failure category: timeout`. This is consistent with the supplied direct inference evidence: the active CPU runtime took 17.71 seconds to generate only 10 tokens. The benchmark had a 15-second per-request timeout and a 192-token default output allowance, so its first or later requests could time out even though ordinary short inference and activation verification succeeded. This was a benchmark-budget mismatch, not a KoboldCpp identity or compatibility failure.
+
+The production benchmark call is now calibrated for this measured CPU class: 64 maximum output tokens per task, 120 seconds per request, and 600 seconds total, within runner ceilings of 180 and 900 seconds. The benchmark still uses a single serial request stream, no retries, and strict objective checks; only a fully successful run becomes verified evidence. A new live retest is required because the prior cancelled run cannot be upgraded retroactively.

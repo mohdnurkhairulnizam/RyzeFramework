@@ -417,7 +417,7 @@ export async function runLocalAiBenchmarkForModel(ownerId: number, modelId: stri
     const recorder = await createLocalAiBenchmarkRecorder(ENV.koboldCppModelsDirectory);
     const result = await recorder.executeAndRecord(ownerId, modelId, async registered => {
       const before = await requireManagedModelIdentity(registered);
-      const benchmark = await runLocalAiBenchmark({ baseUrl: ENV.koboldCppBaseUrl, configuredModelId: registered.modelId, totalTimeoutMs: 180_000 });
+      const benchmark = await runLocalAiBenchmark({ baseUrl: ENV.koboldCppBaseUrl, configuredModelId: registered.modelId, maxOutputTokensPerRequest: 64, perRequestTimeoutMs: 120_000, totalTimeoutMs: 600_000 });
       const after = await requireManagedModelIdentity(registered);
       if (before.runtimeSha256 !== after.runtimeSha256 || before.activeModel?.toLowerCase() !== after.activeModel?.toLowerCase()) {
         throw new Error("KoboldCpp runtime or active model changed while benchmarking; no evidence was recorded.");
