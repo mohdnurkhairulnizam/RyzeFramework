@@ -288,3 +288,8 @@ The production benchmark call is now calibrated for this measured CPU class: 64 
 ## Benchmark completed but failed deterministic quality checks — 30 December 2026
 
 Owner testing after CPU timeout calibration produced `FAILED · not verified` with `Failure category: quality_check_failed`, rather than `CANCELLED · timeout`. This proves the longer benchmark execution completed far enough to evaluate task quality. The dashboard previously exposed only the aggregate category, so the exact failed task and reason were hidden. `LocalAiControlCenter.tsx` now renders up to three failed task IDs and their stored reasons from `taskResults` under Recent runs. This is diagnostic-only; a model must pass every fixed objective check before a run becomes `SUCCESS · verified`.
+
+
+## Benchmark task reasons were dropped during evidence mapping — 30 December 2026
+
+The owner saw three consistent failed tasks (`instruction_following`, `summarisation`, and `error_explanation`) but only the generic UI text `Objective checks did not pass.` Source tracing found that `runLocalAiBenchmarkForModel()` reduced each task to IDs, statuses, and check IDs when building persisted evidence, dropping the runner's more specific `reason` field. The evidence mapping now preserves `reason: task.reason`, so the next failed run will show the exact check explanation in Recent runs. Existing rows cannot be retroactively enriched because their stored task evidence does not contain the dropped reason.
