@@ -178,6 +178,7 @@ describe("Windows KoboldCpp sidecar deployment boundary", () => {
     expect(localAiStore).toContain('const verified = output.status === "SUCCESS";');
     expect(localAiStore).toContain('output.status, verified ? 1 : 0');
     expect(dashboard).toContain("Failure category:");
+    expect(dashboard).toContain("Objective checks did not pass.");
   });
 
   it("includes only source management files in the audited source ZIP, never runtime executables or weights", () => {
