@@ -580,7 +580,7 @@ export class LocalAiBenchmarkRecorder {
     if (verified && output.failureCategory !== undefined && output.failureCategory !== null) throw new Error("A SUCCESS benchmark cannot contain a failure category.");
     if (output.measurementSource !== "loopback_http_runtime") throw new Error("Test-only injected transport evidence cannot be verified or scored.");
     if (!isLoopbackEndpointOrigin(output.endpointOrigin)) throw new Error("Benchmark endpoint must be a literal loopback HTTP origin.");
-    validateBenchmarkEvidence(output.evidence, model.modelId, output.runtimeBinarySha256);
+    validateBenchmarkEvidence(output.evidence, model.modelId, output.runtimeBinarySha256, verified);
     const runtimeVersion = normalizeText(output.runtimeVersion, "Runtime version", 120)!;
     if (!Object.hasOwn(output, "runtimeBinarySha256")) throw new Error("Runtime binary hash must be supplied explicitly, using null when unavailable.");
     const runtimeBinarySha256 = output.runtimeBinarySha256 === null ? null : validateHash(output.runtimeBinarySha256, "Runtime binary hash");
@@ -645,7 +645,7 @@ function isLoopbackEndpointOrigin(value: unknown): value is string {
   } catch { return false; }
 }
 
-function validateBenchmarkEvidence(value: unknown, expectedModelId: string, runtimeBinarySha256: unknown): void {
+function validateBenchmarkEvidence(value: unknown, expectedModelId: string, runtimeBinarySha256: unknown, requireSuccess: boolean): void {
   if (!isPlainRecord(value) || !Array.isArray(value.requiredTaskIds) || !Array.isArray(value.tasks)) {
     throw new Error("Benchmark evidence must include task IDs and task-result rows.");
   }
@@ -670,9 +670,9 @@ function validateBenchmarkEvidence(value: unknown, expectedModelId: string, runt
     const row = rowsById.get(taskId);
     const required = REQUIRED_BENCHMARK_CHECK_IDS[taskId];
     const exactIds = (actual: unknown): boolean => Array.isArray(actual) && actual.length === required.length && required.every((checkId, index) => actual[index] === checkId);
-    if (!row || row.requestStatus !== "completed" || row.status !== "passed" ||
+    if (!row || (requireSuccess && (row.requestStatus !== "completed" || row.status !== "passed")) ||
         !exactIds(row.checkIds) || !exactIds(row.passedCheckIds)) {
-      throw new Error(`Benchmark task ${taskId} did not complete every required objective check.`);
+      if (requireSuccess) throw new Error(`Benchmark task ${taskId} did not complete every required objective check.`);
     }
   }
 }

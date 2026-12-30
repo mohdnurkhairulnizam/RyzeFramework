@@ -287,7 +287,7 @@ describe("runner-only benchmark persistence", () => {
     await expect(recorder.executeAndRecord(1, model.modelId, async () => runnerOutput(model.modelId, model.fileSha256, { config: tooDeep }))).rejects.toThrow(/nesting depth/);
     expect(store.listBenchmarkRuns(1)).toEqual([]);
   });
-  it("rejects injected, incomplete, failed, bad-check, and non-loopback evidence without verified or compatible state", async () => {
+  it("rejects unsafe evidence while retaining failed benchmark diagnostics as unverified history", async () => {
     const model = await registerDefault(1);
     await expect(recorder.executeAndRecord(1, model.modelId, async () => runnerOutput(model.modelId, model.fileSha256, { measurementSource: "test_only_injected_transport" })))
       .rejects.toThrow(/Test-only injected transport/);
@@ -295,14 +295,15 @@ describe("runner-only benchmark persistence", () => {
     await expect(recorder.executeAndRecord(1, model.modelId, async () => runnerOutput(model.modelId, model.fileSha256, { evidence: incompleteEvidence } as never)))
       .rejects.toThrow(/ten standard task IDs exactly once/);
     await expect(recorder.executeAndRecord(1, model.modelId, async () => runnerOutput(model.modelId, model.fileSha256, { status: "FAILED" })))
-      .rejects.toThrow(/SUCCESS/);
+      .resolves.toMatchObject({ status: "FAILED", verified: false, overallScore: null });
     const failedCheckEvidence = completeEvidence(model.modelId);
     (failedCheckEvidence.tasks[0] as { passedCheckIds: string[] }).passedCheckIds = [];
     await expect(recorder.executeAndRecord(1, model.modelId, async () => runnerOutput(model.modelId, model.fileSha256, { evidence: failedCheckEvidence } as never)))
       .rejects.toThrow(/every required objective check/);
     await expect(recorder.executeAndRecord(1, model.modelId, async () => runnerOutput(model.modelId, model.fileSha256, { endpointOrigin: "https://example.com" })))
       .rejects.toThrow(/loopback HTTP origin/);
-    expect(store.listBenchmarkRuns(1)).toEqual([]);
+    expect(store.listBenchmarkRuns(1)).toHaveLength(1);
+    expect(store.listBenchmarkRuns(1)[0]).toMatchObject({ status: "FAILED", verified: false });
     expect(store.getModel(1, model.modelId)).toMatchObject({ compatibilityStatus: "unverified", lastCompatibilityRuntimeVersion: null });
   });
 

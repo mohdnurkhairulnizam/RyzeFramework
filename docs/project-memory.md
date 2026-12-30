@@ -271,3 +271,8 @@ The recorder now persists terminal `FAILED` and `CANCELLED` benchmark attempts w
 ## Benchmark instruction-following check failed because benchmark requests omitted no-thinking kwargs — 30 December 2026
 
 The first retained benchmark diagnostic reported `Benchmark task instruction_following did not complete every required objective check.` Direct Qwen2.5 inference had already passed the equivalent exact-string test when the request included `chat_template_kwargs.enable_thinking = false`. Source tracing found that `server/localAiBenchmark.ts` used `stream: true` but omitted `chat_template_kwargs`, so reasoning-capable Qwen templates could spend output on hidden reasoning or return formatting that fails the exact `BLUE-ORBIT-17` check. The benchmark request now includes `chat_template_kwargs: { enable_thinking: false }`, with regression coverage. A fresh benchmark run is required; the previous failed run remains valid diagnostic history but cannot be upgraded retroactively.
+
+
+## Failed benchmark diagnostics were still blocked by strict evidence validation — 30 December 2026
+
+The owner retest with the first no-thinking benchmark package still returned `Benchmark task instruction_following did not complete every required objective check.` The retained-failure change had not reached the database because `validateBenchmarkEvidence()` ran before insertion and always required every task to be passed, even when the runner status was `FAILED`. The validator now receives the `requireSuccess` flag: failed/cancelled runs must still have the complete ten-task structure and identity evidence, but may contain failed task rows and are stored unverified; `SUCCESS` runs retain the strict all-checks-passed requirement.
