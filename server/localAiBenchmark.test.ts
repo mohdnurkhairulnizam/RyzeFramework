@@ -101,6 +101,7 @@ describe("fixed deterministic local-AI rubric", () => {
   it("covers the ten named categories with objective exact or element checks", () => {
     expect(LOCAL_AI_BENCHMARK_TASK_IDS).toHaveLength(10);
     expect(evaluateLocalAiBenchmarkTask("instruction_following", ["BLUE-ORBIT-17"]).passedCheckIds).toEqual(["exact_required_code"]);
+    expect(evaluateLocalAiBenchmarkTask("instruction_following", ["```\nBLUE-ORBIT-17\n```"]).passedCheckIds).toEqual(["exact_required_code"]);
     expect(evaluateLocalAiBenchmarkTask("english_comprehension", ["Three"]).passedCheckIds).toEqual(["expected_answer_three"]);
     expect(evaluateLocalAiBenchmarkTask("malay_comprehension", ["dua"]).passedCheckIds).toEqual(["expected_answer_dua"]);
     expect(evaluateLocalAiBenchmarkTask("summarisation", ["The garden has bees and students water flowers."]).passedCheckIds).toHaveLength(3);
@@ -112,7 +113,8 @@ describe("fixed deterministic local-AI rubric", () => {
     expect(evaluateLocalAiBenchmarkTask("context_retention", ["silver canoe, number 12"]).passedCheckIds).toHaveLength(2);
   });
 
-  it("does not accept unparseable/extra-key JSON or inconsistent repeat outputs", () => {
+  it("does not accept prose, unparseable/extra-key JSON, or inconsistent repeat outputs", () => {
+    expect(evaluateLocalAiBenchmarkTask("instruction_following", ["The answer is BLUE-ORBIT-17."]).passedCheckIds).toEqual([]);
     expect(evaluateLocalAiBenchmarkTask("json", ["```json\\n{\\\"ok\\\":true,\\\"count\\\":3}\\n```"]).passedCheckIds).toEqual([]);
     expect(evaluateLocalAiBenchmarkTask("json", ['{"ok":true,"count":3,"extra":0}']).passedCheckIds).toEqual([]);
     expect(evaluateLocalAiBenchmarkTask("response_consistency", ["CONSISTENT-LIME-29", "CONSISTENT-LIME-28"]).passedCheckIds).toEqual([]);

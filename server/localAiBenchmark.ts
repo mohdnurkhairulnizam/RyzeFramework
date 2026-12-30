@@ -162,11 +162,18 @@ function compact(value: string): string {
   return value.toLocaleLowerCase("en-US").replace(/[^a-z0-9_]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
+function matchesExactCodeOrFence(output: string, expected: string): boolean {
+  const trimmed = output.trim();
+  if (trimmed === expected) return true;
+  const fenced = trimmed.match(/^```(?:[a-z0-9_+-]+)?\s*\n([\s\S]*?)\n?```$/i);
+  return fenced?.[1].trim() === expected;
+}
+
 const TASKS: readonly BenchmarkTaskDefinition[] = [
   {
     id: "instruction_following", category: "Instruction following",
     prompt: "Reply with exactly this code and nothing else: BLUE-ORBIT-17",
-    check(outputs) { const ok = outputs[0]?.trim() === "BLUE-ORBIT-17"; return { checkIds: ["exact_required_code"], passedCheckIds: ok ? ["exact_required_code"] : [], reason: ok ? "Output exactly matched the required code." : "Output did not exactly match the required code." }; },
+    check(outputs) { const ok = matchesExactCodeOrFence(outputs[0] ?? "", "BLUE-ORBIT-17"); return { checkIds: ["exact_required_code"], passedCheckIds: ok ? ["exact_required_code"] : [], reason: ok ? "Output matched the required code, allowing a Markdown code fence wrapper." : "Output did not contain only the required code, with or without a Markdown code fence wrapper." }; },
     limitation: "A single exact-string instruction does not measure broad instruction-following ability.",
   },
   {
