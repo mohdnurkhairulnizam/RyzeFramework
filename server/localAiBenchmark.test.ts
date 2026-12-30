@@ -306,3 +306,38 @@ describe("bounded loopback KoboldCpp benchmark", () => {
     expect(duplicate.status).toBe("invalid_configuration");
   });
 });
+
+describe("failed-task diagnostics", () => {
+  const run = (taskId: LocalAiBenchmarkTaskId, reply: string, finish = "stop") => runLocalAiBenchmark({
+    baseUrl, taskIds: [taskId],
+    dependencies: fakeDeps((async () => sseResponse([
+      event({ choices: [{ delta: { role: "assistant" }, finish_reason: null }] }),
+      ...Array.from(reply, char => textEvent(char)),
+      event({ choices: [{ delta: {}, finish_reason: finish }] }),
+      usageEvent(),
+    ])) as typeof fetch),
+  }).then(result => result.tasks[0]);
+
+  it.each([
+    ["The code is BLUE-ORBIT-17.", "stop", "expected_text_with_extra_content"],
+    ["blue orbit 17", "stop", "expected_text_altered"],
+    ["I cannot do that.", "stop", "expected_text_absent"],
+    ["Sure, here is", "length", "token_limit_reached"],
+  ])("classifies %s without passing it", async (reply, finish, classification) => {
+    const task = await run("instruction_following", reply, finish);
+    expect(task.status).toBe("failed");
+    expect(task.diagnostic).toMatchObject({ classification, preview: reply, finishReason: finish });
+  });
+
+  it("keeps no preview for a passing task", async () => {
+    const task = await run("instruction_following", "BLUE-ORBIT-17");
+    expect(task.status).toBe("passed");
+    expect(task.diagnostic).toBeNull();
+  });
+
+  it("bounds and escapes the preview", async () => {
+    const task = await run("summarisation", `a\n${"x".repeat(400)}`);
+    expect(task.diagnostic?.previewTruncated).toBe(true);
+    expect(task.diagnostic?.preview).toBe(`a\\n${"x".repeat(198)}`);
+  });
+});

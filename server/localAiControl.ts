@@ -436,7 +436,7 @@ export async function runLocalAiBenchmarkForModel(ownerId: number, modelId: stri
         endpointOrigin: benchmark.configuration.endpointOrigin,
         evidence: {
           requiredTaskIds: benchmark.configuration.taskIds,
-          tasks: benchmark.tasks.map(task => ({ taskId: task.taskId, status: task.status, requestStatus: task.requestStatus, reason: task.reason, checkIds: task.checkIds, passedCheckIds: task.passedCheckIds })),
+          tasks: benchmark.tasks.map(task => ({ taskId: task.taskId, status: task.status, requestStatus: task.requestStatus, reason: task.reason, rawOutputSha256: task.rawOutputSha256, diagnostic: task.diagnostic, checkIds: task.checkIds, passedCheckIds: task.passedCheckIds })),
           configuredModelId: benchmark.configuration.configuredModelId,
           runtimeModelId: benchmark.runtime.runtimeModelId,
           runtimeSha256: after.runtimeSha256,

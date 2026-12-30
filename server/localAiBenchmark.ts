@@ -32,6 +32,44 @@ export interface LocalAiBenchmarkTaskResult {
   passedCheckIds: string[];
   firstContentLatencyMs: number | null;
   outputChars: number;
+  /** Present only when a task with visible output did not pass. Prompts are fixed and synthetic, so no user text is sent. */
+  diagnostic: LocalAiBenchmarkDiagnostic | null;
+}
+
+export interface LocalAiBenchmarkDiagnostic {
+  classification: "token_limit_reached" | "expected_text_with_extra_content" | "expected_text_altered" | "expected_text_absent" | "objective_checks_missed";
+  /** JSON-escaped, so whitespace and control tokens are visible. Bounded to LOCAL_AI_BENCHMARK_PREVIEW_CHARS before escaping. */
+  preview: string;
+  previewTruncated: boolean;
+  finishReason: string | null;
+}
+
+export const LOCAL_AI_BENCHMARK_PREVIEW_CHARS = 200;
+
+const EXACT_CODES: Partial<Record<LocalAiBenchmarkTaskId, string>> = {
+  instruction_following: "BLUE-ORBIT-17",
+  response_consistency: "CONSISTENT-LIME-29",
+};
+
+function diagnose(taskId: LocalAiBenchmarkTaskId, replies: ReadonlyArray<{ output: string; finishReason: string | null }>): LocalAiBenchmarkDiagnostic | null {
+  const expected = EXACT_CODES[taskId];
+  // For repeated probes, show the reply that differs from the expected code.
+  const reply = replies.find(item => item.output.trim() !== expected) ?? replies[0];
+  if (!reply) return null;
+  const letters = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const classification: LocalAiBenchmarkDiagnostic["classification"] =
+    reply.finishReason === "length" ? "token_limit_reached"
+    : !expected ? "objective_checks_missed"
+    : reply.output.includes(expected) ? "expected_text_with_extra_content"
+    : letters(reply.output).includes(letters(expected)) ? "expected_text_altered"
+    : "expected_text_absent";
+  const characters = Array.from(reply.output);
+  return {
+    classification,
+    preview: JSON.stringify(characters.slice(0, LOCAL_AI_BENCHMARK_PREVIEW_CHARS).join("")).slice(1, -1),
+    previewTruncated: characters.length > LOCAL_AI_BENCHMARK_PREVIEW_CHARS,
+    finishReason: reply.finishReason,
+  };
 }
 
 export interface LocalAiHostResourceSample {
@@ -244,7 +282,7 @@ const GENERAL_LIMITATIONS = [
 ];
 
 type SseUsage = { promptTokens: number | null; completionTokens: number | null; totalTokens: number | null };
-interface StreamReadResult { output: string; firstContentAtMs: number | null; modelId: string | null; systemFingerprint: string | null; usage: SseUsage; bytesRead: number; contentType: string | null }
+interface StreamReadResult { output: string; firstContentAtMs: number | null; modelId: string | null; systemFingerprint: string | null; usage: SseUsage; bytesRead: number; contentType: string | null; finishReason: string | null }
 
 export class LocalAiBenchmarkError extends Error {
   constructor(readonly failureClass: LocalAiBenchmarkFailureClass, message: string, readonly httpStatus: number | null = null) { super(message); this.name = "LocalAiBenchmarkError"; }
@@ -265,16 +303,18 @@ function parseUsage(value: unknown, current: SseUsage): SseUsage {
   };
 }
 
-function readContentDelta(value: unknown): { text: string; modelId: string | null; systemFingerprint: string | null; usage: unknown } {
+function readContentDelta(value: unknown): { text: string; modelId: string | null; systemFingerprint: string | null; usage: unknown; finishReason: string | null } {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new LocalAiBenchmarkError("invalid_response", "Malformed SSE data object.");
   const root = value as Record<string, unknown>;
   if (root.error !== undefined) throw new LocalAiBenchmarkError("invalid_response", "Runtime streamed an error event.");
   let text = "";
+  let finishReason: string | null = null;
   if (root.choices !== undefined) {
     if (!Array.isArray(root.choices)) throw new LocalAiBenchmarkError("invalid_response", "Malformed streamed choices.");
     for (const item of root.choices) {
       if (!item || typeof item !== "object" || Array.isArray(item)) throw new LocalAiBenchmarkError("invalid_response", "Malformed streamed choice.");
       const choice = item as Record<string, unknown>;
+      if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason.slice(0, 32);
       const delta = choice.delta;
       if (delta === undefined) continue;
       if (!delta || typeof delta !== "object" || Array.isArray(delta)) throw new LocalAiBenchmarkError("invalid_response", "Malformed streamed delta.");
@@ -288,6 +328,7 @@ function readContentDelta(value: unknown): { text: string; modelId: string | nul
     modelId: typeof root.model === "string" && root.model.trim() ? root.model.slice(0, 256) : null,
     systemFingerprint: typeof root.system_fingerprint === "string" && root.system_fingerprint.trim() ? root.system_fingerprint.slice(0, 256) : null,
     usage: root.usage,
+    finishReason,
   };
 }
 
@@ -319,6 +360,7 @@ export async function readBoundedOpenAiSse(
   let firstContentAtMs: number | null = null;
   let modelId: string | null = null;
   let systemFingerprint: string | null = null;
+  let finishReason: string | null = null;
   let usage: SseUsage = { promptTokens: null, completionTokens: null, totalTokens: null };
   let line = "";
   let dataLines: string[] = [];
@@ -336,6 +378,7 @@ export async function readBoundedOpenAiSse(
     usage = parseUsage(event.usage, usage);
     modelId = event.modelId ?? modelId;
     systemFingerprint = event.systemFingerprint ?? systemFingerprint;
+    finishReason = event.finishReason ?? finishReason;
     if (event.text.length > 0) {
       if (firstContentAtMs === null) firstContentAtMs = Math.max(0, now() - startedAt);
       if (output.length + event.text.length > maxChars) throw new LocalAiBenchmarkError("output_limit", "Generated content exceeded the configured character limit.", response.status);
@@ -393,7 +436,7 @@ export async function readBoundedOpenAiSse(
       throw new LocalAiBenchmarkError("invalid_response", "KoboldCpp emitted an invalid final SSE fragment.", response.status);
     }
     if (output.length === 0) throw new LocalAiBenchmarkError("empty_output", "KoboldCpp completed without non-empty streamed content.", response.status);
-    return { output, firstContentAtMs, modelId, systemFingerprint, usage, bytesRead, contentType: response.headers.get("content-type") };
+    return { output, firstContentAtMs, modelId, systemFingerprint, usage, bytesRead, contentType: response.headers.get("content-type"), finishReason };
   } catch (error) {
     try { await reader.cancel(); } catch { /* best-effort cancellation after a bounded-read failure */ }
     if (error instanceof LocalAiBenchmarkError) throw error;
@@ -470,7 +513,7 @@ function makeEmptyResult(args: {
 }): LocalAiBenchmarkResult {
   const tasks: LocalAiBenchmarkTaskResult[] = args.taskIds.map(taskId => {
     const definition = TASK_BY_ID.get(taskId)!;
-    return { taskId, category: definition.category, status: "failed", reason: args.reason, rawOutputSha256: null, requestStatus: "skipped", failureClass: args.status === "timed_out" ? "timeout" : args.status === "aborted" ? "aborted" : null, checkIds: [], passedCheckIds: [], firstContentLatencyMs: null, outputChars: 0 };
+    return { taskId, category: definition.category, status: "failed", reason: args.reason, rawOutputSha256: null, requestStatus: "skipped", failureClass: args.status === "timed_out" ? "timeout" : args.status === "aborted" ? "aborted" : null, checkIds: [], passedCheckIds: [], firstContentLatencyMs: null, outputChars: 0, diagnostic: null };
   });
   return {
     resultVersion: 1, benchmarkId: args.id, status: args.status, measurementSource: args.measurementSource, verified: false, startedAt: args.startedAt, completedAt: args.completedAt,
@@ -541,7 +584,7 @@ export async function runLocalAiBenchmark(options: LocalAiBenchmarkOptions): Pro
   const overallDeadline = startedMono + totalTimeout;
   let interruptedStatus: "aborted" | "timed_out" | null = options.signal?.aborted ? "aborted" : null;
 
-  const requestOne = async (prompt: string): Promise<{ output: string; latency: number | null }> => {
+  const requestOne = async (prompt: string): Promise<{ output: string; latency: number | null; finishReason: string | null }> => {
     if (options.signal?.aborted) throw new LocalAiBenchmarkError("aborted", "Benchmark was cancelled by the caller.");
     const remaining = overallDeadline - wallNow();
     if (remaining <= 0) throw new LocalAiBenchmarkError("timeout", "Total benchmark timeout elapsed.");
@@ -591,7 +634,7 @@ export async function runLocalAiBenchmark(options: LocalAiBenchmarkOptions): Pro
       const requestToFirstContentMs = streamed.firstContentAtMs === null ? null : Math.max(0, streamStartedAt - requestStartedAt + streamed.firstContentAtMs);
       const benchmarkToFirstContentMs = requestToFirstContentMs === null ? null : Math.max(0, requestStartedAt - startedMono + requestToFirstContentMs);
       if (firstContentLatency === null && benchmarkToFirstContentMs !== null) firstContentLatency = benchmarkToFirstContentMs;
-      return { output: streamed.output, latency: requestToFirstContentMs };
+      return { output: streamed.output, latency: requestToFirstContentMs, finishReason: streamed.finishReason };
     } catch (error) {
       if (options.signal?.aborted) throw new LocalAiBenchmarkError("aborted", "Benchmark was cancelled by the caller.");
       if (timedOut) throw new LocalAiBenchmarkError("timeout", "KoboldCpp request timed out.");
@@ -607,6 +650,7 @@ export async function runLocalAiBenchmark(options: LocalAiBenchmarkOptions): Pro
     for (const taskId of taskIds) {
       const definition = TASK_BY_ID.get(taskId)!;
       const outputs: string[] = [];
+      const replies: Array<{ output: string; finishReason: string | null }> = [];
       let taskFirstContentLatencyMs: number | null = null;
       let taskFailure: LocalAiBenchmarkError | null = null;
       const repeatCount = definition.consistencyRepeat ? 2 : 1;
@@ -614,6 +658,7 @@ export async function runLocalAiBenchmark(options: LocalAiBenchmarkOptions): Pro
         try {
           const result = await requestOne(definition.prompt);
           outputs.push(result.output);
+          replies.push(result);
           allOutputs.push(result.output);
           if (taskFirstContentLatencyMs === null) taskFirstContentLatencyMs = result.latency;
         } catch (error) {
@@ -635,13 +680,14 @@ export async function runLocalAiBenchmark(options: LocalAiBenchmarkOptions): Pro
         failureClass: taskFailure?.failureClass ?? (passed ? null : "quality_check_failed"),
         checkIds: checked.checkIds, passedCheckIds: checked.passedCheckIds,
         firstContentLatencyMs: taskFirstContentLatencyMs, outputChars: outputs.reduce((sum, output) => sum + output.length, 0),
+        diagnostic: passed ? null : diagnose(taskId, replies),
       });
       if (!taskFailure && !passed) failureClasses.add("quality_check_failed");
       if (interruptedStatus) {
         for (const remainingId of taskIds.slice(tasks.length)) {
           const remainingTask = TASK_BY_ID.get(remainingId)!;
           const skippedChecks = remainingTask.check([]);
-          tasks.push({ taskId: remainingId, category: remainingTask.category, status: "failed", reason: interruptedStatus === "aborted" ? "Not run because the benchmark was cancelled." : "Not run because the total benchmark timeout elapsed.", rawOutputSha256: null, requestStatus: "skipped", failureClass: interruptedStatus === "aborted" ? "aborted" : "timeout", checkIds: skippedChecks.checkIds, passedCheckIds: [], firstContentLatencyMs: null, outputChars: 0 });
+          tasks.push({ taskId: remainingId, category: remainingTask.category, status: "failed", reason: interruptedStatus === "aborted" ? "Not run because the benchmark was cancelled." : "Not run because the total benchmark timeout elapsed.", rawOutputSha256: null, requestStatus: "skipped", failureClass: interruptedStatus === "aborted" ? "aborted" : "timeout", checkIds: skippedChecks.checkIds, passedCheckIds: [], firstContentLatencyMs: null, outputChars: 0, diagnostic: null });
         }
         break;
       }

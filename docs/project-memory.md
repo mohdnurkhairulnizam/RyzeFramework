@@ -303,3 +303,8 @@ The owner’s latest Qwen2.5 run completed but failed `instruction_following` wi
 ## Instruction-following failure was not only Markdown fencing — 30 December 2026
 
 The next owner run after the fenced-output fix still failed `instruction_following` with `Output did not contain only the required code, with or without a Markdown code fence wrapper.` This proves the model returned additional visible content, not merely a code fence. The benchmark already sends `chat_template_kwargs.enable_thinking = false`; the evaluator now removes a bounded `<think>...</think>` reasoning block before checking the visible answer, then still requires exactly `BLUE-ORBIT-17` or that exact value inside one Markdown fence. Ordinary prose remains a failure. Regression tests cover reasoning-block acceptance and prose rejection.
+
+## KoboldCpp benchmark diagnostics (31/12/2026)
+
+- Failed tasks now persist a classification, finish reason, output SHA-256 and an escaped preview of at most 200 characters (fixed synthetic prompts only; passing tasks keep no preview). Recent runs lists every failed task, not just the first three.
+- Pass/fail rules, prompts and the streaming request are unchanged. The cause of the instruction_following failure is not yet known; a fresh Windows run is needed.
