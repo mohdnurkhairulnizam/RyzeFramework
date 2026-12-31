@@ -13,6 +13,7 @@ export const LOCAL_AI_MODEL_REGISTRY_LIMIT = 100;
 
 export type LocalAiCompatibilityStatus = "unverified" | "compatible" | "incompatible";
 export type LocalAiSelectionProfile = "BALANCE" | "PERFORMANCE" | "FAST";
+export type LocalAiProviderMode = "AUTO" | "FREELLMAPI" | "KOBOLDCPP";
 
 export interface LocalAiModel {
   modelId: string;
@@ -58,6 +59,7 @@ export interface LocalAiBenchmarkRun {
 export interface LocalAiPreferences {
   ownerId: number;
   selectionProfile: LocalAiSelectionProfile;
+  providerMode: LocalAiProviderMode;
   selectedModelId: string | null;
   automaticSwitchingEnabled: boolean;
   fastMinimumQualityScore: number | null;
@@ -82,7 +84,7 @@ export interface RegisterLocalAiModelInput {
 }
 
 export type LocalAiPreferencesPatch = Partial<Pick<LocalAiPreferences,
-  "selectionProfile" | "selectedModelId" | "automaticSwitchingEnabled" |
+  "selectionProfile" | "providerMode" | "selectedModelId" | "automaticSwitchingEnabled" |
   "fastMinimumQualityScore" | "fastMinimumReliabilityScore" |
   "maxPeakRamMb" | "maxCpuUtilizationPercent" | "scoringWeights"
 >>;
@@ -212,6 +214,7 @@ function mapBenchmark(row: Record<string, unknown>): LocalAiBenchmarkRun {
 const DEFAULT_WEIGHTS = { quality: 0.35, speed: 0.25, ramEfficiency: 0.2, reliability: 0.15, startup: 0.05 } as const;
 const PREFERENCE_DEFAULTS = {
   selectionProfile: "BALANCE" as LocalAiSelectionProfile,
+  providerMode: "AUTO" as LocalAiProviderMode,
   selectedModelId: null as string | null,
   automaticSwitchingEnabled: false,
   fastMinimumQualityScore: null as number | null,
@@ -225,6 +228,7 @@ function mapPreferences(row: Record<string, unknown> | undefined, ownerId: numbe
   if (!row) return { ownerId, ...PREFERENCE_DEFAULTS, scoringWeights: { ...DEFAULT_WEIGHTS }, updatedAt: Date.now() };
   return {
     ownerId: Number(row.ownerId), selectionProfile: row.selectionProfile as LocalAiSelectionProfile,
+    providerMode: (row.providerMode ?? "AUTO") as LocalAiProviderMode,
     selectedModelId: row.selectedModelId === null ? null : String(row.selectedModelId),
     automaticSwitchingEnabled: Number(row.automaticSwitchingEnabled) === 1,
     fastMinimumQualityScore: row.fastMinimumQualityScore === null ? null : Number(row.fastMinimumQualityScore),
@@ -408,10 +412,12 @@ export class LocalAiStore implements LocalAiReadStore {
   updatePreferences(ownerIdInput: number, patch: LocalAiPreferencesPatch): LocalAiPreferences {
     const ownerId = requireOwnerId(ownerIdInput);
     if (!isPlainRecord(patch)) throw new Error("Preference update must be a plain object.");
-    onlyKeys(patch as Record<string, unknown>, ["selectionProfile", "selectedModelId", "automaticSwitchingEnabled", "fastMinimumQualityScore", "fastMinimumReliabilityScore", "maxPeakRamMb", "maxCpuUtilizationPercent", "scoringWeights"], "Preference update");
+    onlyKeys(patch as Record<string, unknown>, ["selectionProfile", "providerMode", "selectedModelId", "automaticSwitchingEnabled", "fastMinimumQualityScore", "fastMinimumReliabilityScore", "maxPeakRamMb", "maxCpuUtilizationPercent", "scoringWeights"], "Preference update");
     const current = this.getPreferences(ownerId);
     const selectionProfile = patch.selectionProfile ?? current.selectionProfile;
     if (!(selectionProfile === "BALANCE" || selectionProfile === "PERFORMANCE" || selectionProfile === "FAST")) throw new Error("Selection profile is not a supported safe profile.");
+    const providerMode = patch.providerMode ?? current.providerMode;
+    if (!(providerMode === "AUTO" || providerMode === "FREELLMAPI" || providerMode === "KOBOLDCPP")) throw new Error("Provider mode is not supported.");
     const selectedModelId = patch.selectedModelId === undefined ? current.selectedModelId : patch.selectedModelId === null ? null : validateId(patch.selectedModelId, "Selected model ID");
     if (selectedModelId && !this.getModel(ownerId, selectedModelId)) throw new Error("Selected model does not belong to this owner.");
     const automaticSwitchingEnabled = patch.automaticSwitchingEnabled ?? current.automaticSwitchingEnabled;
@@ -422,11 +428,11 @@ export class LocalAiStore implements LocalAiReadStore {
     const maxCpuUtilizationPercent = patch.maxCpuUtilizationPercent === undefined ? current.maxCpuUtilizationPercent : nullableBoundedNumber(patch.maxCpuUtilizationPercent, "Maximum CPU utilization", 0, 100);
     const scoringWeights = patch.scoringWeights === undefined ? current.scoringWeights : normalizeScoringWeights(patch.scoringWeights);
     const updatedAt = Date.now();
-    this.sqlite.prepare(`INSERT INTO ryze_local_ai_preferences (ownerId, selectionProfile, selectedModelId, automaticSwitchingEnabled, fastMinimumQualityScore, fastMinimumReliabilityScore, maxPeakRamMb, maxCpuUtilizationPercent, scoringWeightsJson, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(ownerId) DO UPDATE SET selectionProfile = excluded.selectionProfile, selectedModelId = excluded.selectedModelId, automaticSwitchingEnabled = excluded.automaticSwitchingEnabled, fastMinimumQualityScore = excluded.fastMinimumQualityScore, fastMinimumReliabilityScore = excluded.fastMinimumReliabilityScore, maxPeakRamMb = excluded.maxPeakRamMb, maxCpuUtilizationPercent = excluded.maxCpuUtilizationPercent, scoringWeightsJson = excluded.scoringWeightsJson, updatedAt = excluded.updatedAt
+    this.sqlite.prepare(`INSERT INTO ryze_local_ai_preferences (ownerId, selectionProfile, providerMode, selectedModelId, automaticSwitchingEnabled, fastMinimumQualityScore, fastMinimumReliabilityScore, maxPeakRamMb, maxCpuUtilizationPercent, scoringWeightsJson, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(ownerId) DO UPDATE SET selectionProfile = excluded.selectionProfile, providerMode = excluded.providerMode, selectedModelId = excluded.selectedModelId, automaticSwitchingEnabled = excluded.automaticSwitchingEnabled, fastMinimumQualityScore = excluded.fastMinimumQualityScore, fastMinimumReliabilityScore = excluded.fastMinimumReliabilityScore, maxPeakRamMb = excluded.maxPeakRamMb, maxCpuUtilizationPercent = excluded.maxCpuUtilizationPercent, scoringWeightsJson = excluded.scoringWeightsJson, updatedAt = excluded.updatedAt
       WHERE ryze_local_ai_preferences.ownerId = ?`)
-      .run(ownerId, selectionProfile, selectedModelId, automaticSwitchingEnabled ? 1 : 0, fastMinimumQualityScore, fastMinimumReliabilityScore, maxPeakRamMb, maxCpuUtilizationPercent, JSON.stringify(scoringWeights), updatedAt, ownerId);
+      .run(ownerId, selectionProfile, providerMode, selectedModelId, automaticSwitchingEnabled ? 1 : 0, fastMinimumQualityScore, fastMinimumReliabilityScore, maxPeakRamMb, maxCpuUtilizationPercent, JSON.stringify(scoringWeights), updatedAt, ownerId);
     return this.getPreferences(ownerId);
   }
 

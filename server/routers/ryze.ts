@@ -970,6 +970,7 @@ export const ryzeRouter = router({
   localAiUpdatePreferences: protectedProcedure
     .input(z.object({
       selectionProfile: z.enum(["BALANCE", "PERFORMANCE", "FAST"]).optional(),
+      providerMode: z.enum(["AUTO", "FREELLMAPI", "KOBOLDCPP"]).optional(),
       selectedModelId: z.string().regex(/^localai_[a-f0-9]{32}$/).nullable().optional(),
       automaticSwitchingEnabled: z.boolean().optional(),
       fastMinimumQualityScore: z.number().min(0).max(100).nullable().optional(),

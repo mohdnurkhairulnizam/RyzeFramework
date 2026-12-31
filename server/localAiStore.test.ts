@@ -20,11 +20,13 @@ mkdirSync(managedModels, { recursive: true });
 mkdirSync(externalModels, { recursive: true });
 const migrationSql = readFileSync(path.resolve(process.cwd(), "drizzle/sqlite/0035_local_ai_registry_and_benchmarks.sql"), "utf8")
   .replace(/^--> statement-breakpoint\s*$/gm, "");
+const providerModeMigrationSql = readFileSync(path.resolve(process.cwd(), "drizzle/sqlite/0039_local_ai_provider_mode.sql"), "utf8");
 const sqlite = new Database(":memory:");
 sqlite.pragma("foreign_keys = ON");
 sqlite.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, openId TEXT NOT NULL UNIQUE);");
 sqlite.prepare("INSERT INTO users(id, openId) VALUES (?, ?), (?, ?)").run(1, "test-owner-one", 2, "test-owner-two");
 sqlite.exec(migrationSql);
+sqlite.exec(providerModeMigrationSql);
 const store = new LocalAiStore(sqlite, managedModels);
 const recorder = new LocalAiBenchmarkRecorder(sqlite, managedModels);
 let sequence = 0;

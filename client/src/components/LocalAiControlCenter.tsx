@@ -21,9 +21,11 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 
 export type OperatingProfile = "BALANCE" | "PERFORMANCE" | "FAST";
+export type LocalAiProviderMode = "AUTO" | "FREELLMAPI" | "KOBOLDCPP";
 export type PreferenceValue = string | number | boolean | null;
 export type LocalAiPreferences = {
   selectionProfile: OperatingProfile;
+  providerMode: LocalAiProviderMode;
   selectedModelId: string | null;
   automaticSwitchingEnabled: boolean;
   fastMinimumQualityScore: number | null;
@@ -263,6 +265,16 @@ export default function LocalAiControlCenter({
             <Button onClick={() => profileDraft && void onSaveProfile?.(profileDraft)} disabled={!profileDraft || !onSaveProfile || pending.saveProfile || profileDraft === snapshot?.preferences?.selectionProfile} className="bg-cyan-400 text-slate-950 hover:bg-cyan-300">{pending.saveProfile ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldCheck className="mr-2 size-4" />}Save profile</Button>
           </div>
           <p className="mt-3 text-[11px] text-slate-500">Saved profile: <span className="text-slate-300">{snapshot?.preferences?.selectionProfile ?? "Not reported"}</span></p>
+          <div className="mt-5 border-t border-white/[0.07] pt-4">
+            <label htmlFor="local-ai-provider-mode" className="block text-xs text-slate-400">Provider mode
+              <select id="local-ai-provider-mode" value={snapshot?.preferences?.providerMode ?? "AUTO"} onChange={event => void onUpdatePreference?.("providerMode", event.target.value)} disabled={!onUpdatePreference || pending.updatePreference} className="mt-1 h-10 w-full rounded-lg border border-white/10 bg-[#080c15] px-3 text-sm text-slate-200">
+                <option value="AUTO">Auto (FreeLLMAPI first, KoboldCpp fallback)</option>
+                <option value="FREELLMAPI">FreeLLMAPI only</option>
+                <option value="KOBOLDCPP">KoboldCpp only</option>
+              </select>
+            </label>
+            <p className="mt-2 text-[11px] leading-5 text-slate-500">This controls the dashboard text test only. KoboldCpp is not treated as a planner or tool-calling provider.</p>
+          </div>
           {errors.saveProfile ? <ErrorNote message={errors.saveProfile} /> : null}
         </section>
         <section className="ryze-glass rounded-[1.5rem] p-5 sm:p-6" aria-labelledby="recommendation-heading">

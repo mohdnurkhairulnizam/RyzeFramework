@@ -274,6 +274,13 @@
       "when": 1798502400000,
       "tag": "0038_telegram_private_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798724820000,
+      "tag": "0039_local_ai_provider_mode",
+      "breakpoints": true
     }
   ]
 }

@@ -790,6 +790,7 @@ export const ryzeLocalAiBenchmarkRuns = sqliteTable("ryze_local_ai_benchmark_run
 export const ryzeLocalAiPreferences = sqliteTable("ryze_local_ai_preferences", {
   ownerId: integer("ownerId").primaryKey().references(() => users.id, { onDelete: "cascade" }),
   selectionProfile: text("selectionProfile", { enum: ["BALANCE", "PERFORMANCE", "FAST"] }).default("BALANCE").notNull(),
+  providerMode: text("providerMode", { enum: ["AUTO", "FREELLMAPI", "KOBOLDCPP"] }).default("AUTO").notNull(),
   selectedModelId: text("selectedModelId").references(() => ryzeLocalAiModels.modelId, { onDelete: "set null" }),
   automaticSwitchingEnabled: integer("automaticSwitchingEnabled", { mode: "boolean" }).default(false).notNull(),
   fastMinimumQualityScore: real("fastMinimumQualityScore"),
@@ -800,6 +801,7 @@ export const ryzeLocalAiPreferences = sqliteTable("ryze_local_ai_preferences", {
   updatedAt: timestampMs("updatedAt"),
 }, (table) => [
   check("ryze_local_ai_preferences_profile_ck", sql`${table.selectionProfile} IN ('BALANCE','PERFORMANCE','FAST')`),
+  check("ryze_local_ai_preferences_provider_mode_ck", sql`${table.providerMode} IN ('AUTO','FREELLMAPI','KOBOLDCPP')`),
   check("ryze_local_ai_preferences_automatic_switching_ck", sql`${table.automaticSwitchingEnabled} IN (0,1)`),
   check("ryze_local_ai_preferences_quality_ck", sql`${table.fastMinimumQualityScore} IS NULL OR ${table.fastMinimumQualityScore} BETWEEN 0 AND 100`),
   check("ryze_local_ai_preferences_reliability_ck", sql`${table.fastMinimumReliabilityScore} IS NULL OR ${table.fastMinimumReliabilityScore} BETWEEN 0 AND 1`),

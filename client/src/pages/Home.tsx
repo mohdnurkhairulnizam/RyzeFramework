@@ -346,7 +346,7 @@ export default function Home() {
       localAiUpdatePreferences.mutate({ scoringWeights: weights });
       return;
     }
-    const allowed = ["selectedModelId", "automaticSwitchingEnabled", "fastMinimumQualityScore", "fastMinimumReliabilityScore", "maxPeakRamMb", "maxCpuUtilizationPercent"] as const;
+    const allowed = ["providerMode", "selectedModelId", "automaticSwitchingEnabled", "fastMinimumQualityScore", "fastMinimumReliabilityScore", "maxPeakRamMb", "maxCpuUtilizationPercent"] as const;
     if (!allowed.includes(key as typeof allowed[number])) { toast.error("Unsupported Local AI preference."); return; }
     const next = value === "" ? null : value;
     localAiUpdatePreferences.mutate({ [key]: next } as Parameters<typeof localAiUpdatePreferences.mutate>[0]);

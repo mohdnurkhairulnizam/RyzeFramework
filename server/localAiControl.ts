@@ -483,11 +483,24 @@ export async function runHybridInferenceTest(ownerId: number, prompt: string) {
     const requestDigestInput = `You are Ryze's bounded local-AI text test. Answer the owner's prompt in plain text. Do not claim to perform actions.\n\n${prompt}`;
     const eventStore = await createLocalAiRouteEventStore();
     try {
-      const result: HybridInferenceResult = await createHybridInferenceRouter().complete({
+      const input = {
         system: "You are a text-only assistant for an owner-requested inference test. Reply concisely, do not execute tools, and do not claim actions were performed.",
         user: prompt,
         maxOutputChars: 8_000,
-      });
+      };
+      const preferences = (await ensureStore())?.getPreferences(ownerId);
+      const mode = preferences?.providerMode ?? "AUTO";
+      let result: HybridInferenceResult;
+      if (mode === "AUTO") {
+        result = await createHybridInferenceRouter().complete(input);
+      } else {
+        const providerId = mode === "KOBOLDCPP" ? "koboldcpp" : "freellmapi";
+        const provider = createModelProvider({ ...modelProviderSettingsFromEnvironment(), selected: providerId });
+        const health = await provider.health();
+        if (health !== "connected") throw new Error(`The selected ${providerId} provider is ${health}.`);
+        const text = await provider.completeStructured(input);
+        result = { text, providerId, fallbackFrom: null, fallbackReason: null };
+      }
       const event = eventStore.recordSuccess(ownerId, requestDigestInput, result);
       return { ...result, routeEvent: event };
     } catch (error) {
