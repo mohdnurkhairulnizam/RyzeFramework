@@ -15,6 +15,7 @@ export type OpenCodeToolRequest = {
   input: unknown;
   ownerId: number;
   origin: OpenCodeToolCallContext["origin"];
+  taskId?: string;
   ownerConfirmed: boolean;
   maximumRisk: OpenCodeToolCallContext["maximumRisk"];
 };
@@ -44,6 +45,7 @@ export async function executeOpenCodeToolRequest(
   return executeOpenCodeToolCall(registry, request.toolName, request.input, {
     ownerId: request.ownerId,
     origin: request.origin,
+    taskId: request.taskId,
     requestedBy: "model",
     ownerConfirmed: request.ownerConfirmed,
     runtime,

@@ -133,6 +133,7 @@ import { catalogAdapterPromotionCommandSchema, parseCatalogAdapterPromotionComma
 import { createExactSelfEvolutionProposal, createImageProposal, createSelfModificationApproval, createSelfModificationMasterApproval, consumeSelfModificationApproval, consumeSelfModificationMasterApproval, executeApprovedImageProposal, getSelfModificationProposal, listSelfModificationProposals } from "../selfModification";
 import { buildExactSelfEvolutionProposal } from "../governedSelfEvolution";
 import { readRyzeClock, RYZE_WAKE_INTERVAL_MS } from "../ryzeWakeLoop";
+import { bindOpenCodeTaskContext } from "../openCodeTaskContext";
 
 const maxUploadBytes = 5 * 1024 * 1024;
 const allowedMimeTypes = new Set([
@@ -501,6 +502,7 @@ export type OpenCodeChatOptions = {
   /** Capability questions are answered from a fresh runtime inspection for the owner only. */
   allowCapabilityAnswer?: boolean;
   capabilityDependencies?: CapabilityReportDependencies;
+  telegramOrigin?: { chatId: string; senderId: string; messageId: string };
 };
 
 class RyzeSpecialistExecutionError extends Error {
@@ -718,8 +720,6 @@ async function runOpenCodeChatInternal(
         const results = await Promise.allSettled(ready.map(async subtask => {
           const childSessionId = sessions.get(subtask.id)!;
           const runStoreInput = { ownerId: userId, contractId: plannerContractId!, subtaskId: subtask.id };
-          // Retain already received evidence so a transport failure cannot discard
-          // effects reported by earlier assignments in this plan.
           const receivedEvidence = Array.from(completed.values()).flatMap(item => item.toolEvidence);
           const send = async () => {
             const dependencyResults = subtask.dependsOn.map(id => ({ id, text: completed.get(id)?.text ?? "" }));
@@ -728,9 +728,12 @@ async function runOpenCodeChatInternal(
             activeRun.phase = "dispatching";
             activeRun.dispatchStarted = true;
             if (!activeRun.dispatchedSessionIds.includes(childSessionId)) activeRun.dispatchedSessionIds.push(childSessionId);
-            return typeof detailedPrompt === "function"
-              ? detailedPrompt(childSessionId, childPrompt, { signal: activeRun.controller.signal })
-              : { text: await openCodeAdapter.sendOpenCodePrompt(childSessionId, childPrompt, { signal: activeRun.controller.signal }), toolEvidence: [] };
+            const unbind = options.telegramOrigin ? bindOpenCodeTaskContext(childSessionId, { ownerId: userId, taskId: task.id, telegramOrigin: options.telegramOrigin }) : undefined;
+            try {
+              return typeof detailedPrompt === "function"
+                ? await detailedPrompt(childSessionId, childPrompt, { signal: activeRun.controller.signal })
+                : { text: await openCodeAdapter.sendOpenCodePrompt(childSessionId, childPrompt, { signal: activeRun.controller.signal }), toolEvidence: [] };
+            } finally { unbind?.(); }
           };
           await addTaskLog(userId, task.id, "ryze", "info", `Dispatching ${subtask.specialist} specialist subtask ${subtask.id}; dependencies=${subtask.dependsOn.join(",") || "none"}.`);
           try {
@@ -756,25 +759,20 @@ async function runOpenCodeChatInternal(
             return { id: subtask.id, result };
           } catch (error) {
             const row = subtaskRuns.get(userId, childSessionId) as { status?: string } | null;
-            if (row?.status === "RUNNING") {
-              subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: activeRun.controller.signal.aborted ? "BLOCKED" : "INTERRUPTED", failureReason: activeRun.controller.signal.aborted ? "Owner cancellation is unconfirmed; no replay is permitted." : "The dispatched specialist result is uncertain; no automatic replay is permitted." });
-            }
+            if (row?.status === "RUNNING") subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: activeRun.controller.signal.aborted ? "BLOCKED" : "INTERRUPTED", failureReason: activeRun.controller.signal.aborted ? "Owner cancellation is unconfirmed; no replay is permitted." : "The dispatched specialist result is uncertain; no automatic replay is permitted." });
             await addTaskLog(userId, task.id, "nerd", "error", `Specialist subtask ${subtask.id} did not complete; dependent subtasks will not run.`);
             throw error;
           }
         }));
         for (let index = 0; index < results.length; index += 1) {
-          const settled = results[index]!;
-          const subtask = ready[index]!;
-          pending.delete(subtask.id);
+          const settled = results[index]!; const subtask = ready[index]!; pending.delete(subtask.id);
           if (settled.status === "fulfilled") completed.set(settled.value.id, settled.value.result);
           else if (!dispatchFailure) dispatchFailure = settled.reason instanceof Error ? settled.reason : new Error("Specialist execution failed.");
         }
       }
       if (dispatchFailure) {
         for (const subtaskId of Array.from(pending)) {
-          const childSessionId = sessions.get(subtaskId)!;
-          const row = subtaskRuns.get(userId, childSessionId) as { status?: string } | null;
+          const childSessionId = sessions.get(subtaskId)!; const row = subtaskRuns.get(userId, childSessionId) as { status?: string } | null;
           if (row?.status === "PLANNED") subtaskRuns.transition({ ownerId: userId, contractId: plannerContractId, subtaskId, expected: "PLANNED", status: "BLOCKED", failureReason: "A required specialist dependency did not complete." });
         }
         const earlierEvidence = Array.from(completed.values()).flatMap(item => item.toolEvidence);
@@ -784,18 +782,13 @@ async function runOpenCodeChatInternal(
       openCodeResult = { text: outputs.map(item => `## ${item.id} (${item.specialist})\n${item.text}`).join("\n\n").slice(0, 10_000), toolEvidence: plannerPlan.contract.subtasks.flatMap(subtask => completed.get(subtask.id)?.toolEvidence ?? []).slice(0, 160) };
     } else {
       let openCodeSessionId = await getOpenCodeSessionId(userId, sessionId) ?? "";
-      if (!openCodeSessionId) {
-        openCodeSessionId = await openCodeAdapter.createOpenCodeConversation(`Ryze ${sessionId}`);
-        await saveOpenCodeSessionId(userId, sessionId, openCodeSessionId);
-      }
+      if (!openCodeSessionId) { openCodeSessionId = await openCodeAdapter.createOpenCodeConversation(`Ryze ${sessionId}`); await saveOpenCodeSessionId(userId, sessionId, openCodeSessionId); }
       activeRun.openCodeSessionId = openCodeSessionId;
       throwIfOpenCodeRunCancelled(activeRun);
-      activeRun.dispatchStarted = true;
-      activeRun.dispatchedSessionIds.push(openCodeSessionId);
-      activeRun.phase = "dispatching";
-      openCodeResult = typeof detailedPrompt === "function"
-        ? await detailedPrompt(openCodeSessionId, dispatchPrompt, { signal: activeRun.controller.signal })
-        : { text: await openCodeAdapter.sendOpenCodePrompt(openCodeSessionId, dispatchPrompt, { signal: activeRun.controller.signal }), toolEvidence: [] };
+      activeRun.dispatchStarted = true; activeRun.dispatchedSessionIds.push(openCodeSessionId); activeRun.phase = "dispatching";
+      const unbind = options.telegramOrigin ? bindOpenCodeTaskContext(openCodeSessionId, { ownerId: userId, taskId: task.id, telegramOrigin: options.telegramOrigin }) : undefined;
+      try { openCodeResult = typeof detailedPrompt === "function" ? await detailedPrompt(openCodeSessionId, dispatchPrompt, { signal: activeRun.controller.signal }) : { text: await openCodeAdapter.sendOpenCodePrompt(openCodeSessionId, dispatchPrompt, { signal: activeRun.controller.signal }), toolEvidence: [] }; }
+      finally { unbind?.(); }
     }
     activeRun.phase = "verifying";
     throwIfOpenCodeRunCancelled(activeRun);

@@ -1,4 +1,4 @@
-name: Windows specialist security acceptance
+name: Windows specialist security acceptance # final plug-and-play validation
 
 on:
   workflow_dispatch:
@@ -29,6 +29,12 @@ jobs:
       - name: Run TASK 002 bounded temp-text-file and Telegram delivery regression tests
         shell: pwsh
         run: pnpm exec vitest run server/tempTextFileSmokeTest.test.ts server/telegramFileTransfer.test.ts server/ryzeDemo.test.ts
+      - name: Run plug-and-play text-file workflow regression tests
+        shell: pwsh
+        run: pnpm exec vitest run server/localTextArtifact.test.ts server/openCodeTaskContext.test.ts server/windowsOpenCodeConfig.test.ts server/telegramFileTransfer.test.ts
+      - name: Run bounded OpenCode tool registry contract tests
+        shell: pwsh
+        run: pnpm exec vitest run server/openCodeLiveTools.test.ts -t "registers only the bounded owner-scoped tools|validates the result contracts before a live result can be returned"
       - name: Run Python worker tests
         shell: pwsh
         run: python3 -m unittest discover -s worker -p "test_*.py"

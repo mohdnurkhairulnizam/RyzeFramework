@@ -6,7 +6,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
@@ -14,7 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 describe("managed Windows OpenCode configuration", () => {
   it("exposes Browser Use MCP and desktop metadata without Ryze-owned browser tools", async () => {
     const tempRoot = mkdtempSync(
-      path.join(os.tmpdir(), "ryze-opencode-config-")
+      path.join(process.cwd(), "ryze-opencode-config-")
     );
     const installDir = path.join(tempRoot, "install");
     const localAppData = path.join(tempRoot, "local-app-data");
@@ -88,6 +87,7 @@ describe("managed Windows OpenCode configuration", () => {
         "ryze_write_memory",
         "ryze_list_files",
         "ryze_generate_note",
+        "ryze_create_text_file",
         "ryze_search_public_api_catalog",
         "ryze_get_weather",
         "ryze_prepare_catalog_adapter_proposal",
@@ -116,6 +116,7 @@ describe("managed Windows OpenCode configuration", () => {
       expect(tools.some(tool => tool.name === "ryze_desktop_list_windows")).toBe(true);
       expect(config.permissions.some(permission => permission.action === "ryze_browser_bridge_browse" || permission.action.startsWith("ryze_browser_"))).toBe(false);
       expect(config.permissions).toContainEqual({ action: "browser_use_*", resource: "*", effect: "allow" });
+      expect(config.permissions).toContainEqual({ action: "ryze_create_text_file", resource: "*", effect: "allow" });
       expect(config.mcp?.servers?.browser_use).toEqual({
         type: "local",
         command: [browserUseCommand, "--cli-mcp"],

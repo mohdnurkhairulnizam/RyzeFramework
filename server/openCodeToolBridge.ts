@@ -6,6 +6,7 @@ import { ENV } from "./_core/env";
 import { executeOpenCodeToolRequest } from "./openCodeToolIntegration";
 import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
 import { approvalInputDigest } from "./approvalRequests";
+import { getOpenCodeTaskContext } from "./openCodeTaskContext";
 import { bindResearchSession, createResearchToolRegistry, findActiveResearchRunByToken, researchBroker, reserveResearchToolCall } from "./governedResearchRuns";
 import { ownerDirectModeEnabled } from "./ownerDirectMode";
 
@@ -130,11 +131,20 @@ export function registerOpenCodeToolBridge(app: Express): void {
       const approved = await consumeApprovedApprovalRequest({ userId: owner.id, sessionId: parsed.data.sessionId, toolName: parsed.data.toolName, inputDigest });
       if (approved) await persistToolAudit({ ownerId: owner.id, sessionId: ryzeSession!.id, ...(boundTaskId ? { taskId: boundTaskId } : {}), event: "decision", toolName: parsed.data.toolName, inputDigest, argumentKeys, risk: "L2_CONTROLLED_EXECUTION", decision: "owner_approval_consumed", approvalId: "consumed" });
       if (directMode && !approved) await persistToolAudit({ ownerId: owner.id, sessionId: ryzeSession!.id, ...(boundTaskId ? { taskId: boundTaskId } : {}), event: "decision", toolName: parsed.data.toolName, inputDigest, argumentKeys, risk: "L4_CRITICAL", decision: "owner_direct_mode", approvalId: "owner-direct-mode" });
+      const taskContext = getOpenCodeTaskContext(parsed.data.sessionId);
+      if (taskContext && taskContext.ownerId !== owner.id) {
+        res.status(403).json({ error: "OpenCode task context is not bound to the authenticated owner." });
+        return;
+      }
+      const origin = taskContext?.telegramOrigin
+        ? { kind: "telegram" as const, ownerId: owner.id, ...taskContext.telegramOrigin }
+        : { kind: "dashboard" as const, ownerId: owner.id, senderId: "opencode" };
       const result = await executeOpenCodeToolRequest(createOpenCodeLiveToolRegistry(), {
         ...parsed.data,
         ownerId: owner.id,
-        origin: { kind: "dashboard", ownerId: owner.id, senderId: "opencode" },
-        // Owner Direct Mode: the authenticated owner's instruction is the approval.
+        origin,
+        taskId: taskContext?.taskId ?? boundTaskId,
+        // Owner Direct Mode remains limited to this authenticated owner request.
         ownerConfirmed: Boolean(approved) || directMode,
         maximumRisk: directMode ? "L4_CRITICAL" : "L2_CONTROLLED_EXECUTION",
       }, "enabled");
