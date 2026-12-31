@@ -38,6 +38,7 @@ export type ModelProvider = {
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = 64 * 1024;
+const MAX_HEALTH_CATALOG_BYTES = 512 * 1024;
 const DEFAULT_MAX_OUTPUT_CHARS = 16_000;
 export function modelProviderSettingsFromEnvironment(): ModelProviderSettings {
   const env = ENV as typeof ENV & { ryzeModelProvider?: ModelProviderId; ollamaBaseUrl?: string; ollamaModel?: string; koboldCppBaseUrl?: string; koboldCppModel?: string };
@@ -106,12 +107,12 @@ function urlFor(settings: ModelProviderSettings, path: string) {
   return new URL(path.replace(/^\//, ""), `${base}/`).toString();
 }
 
-async function readBoundedJson(response: Response): Promise<unknown> {
+async function readBoundedJson(response: Response, maxBytes = MAX_RESPONSE_BYTES): Promise<unknown> {
   const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) throw new Error("The model provider response exceeded the configured limit.");
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error("The model provider response exceeded the configured limit.");
   if (!response.body) {
     const text = await response.text();
-    if (Buffer.byteLength(text, "utf8") > MAX_RESPONSE_BYTES) throw new Error("The model provider response exceeded the configured limit.");
+    if (Buffer.byteLength(text, "utf8") > maxBytes) throw new Error("The model provider response exceeded the configured limit.");
     return JSON.parse(text);
   }
   const reader = response.body.getReader();
@@ -122,7 +123,7 @@ async function readBoundedJson(response: Response): Promise<unknown> {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_RESPONSE_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel();
         throw new Error("The model provider response exceeded the configured limit.");
       }
@@ -207,7 +208,7 @@ export function createModelProvider(settings = modelProviderSettingsFromEnvironm
       if (response.status === 401 || response.status === 403) return "unauthorized";
       if (!response.ok) return "unavailable";
       try {
-        const parsed = await readBoundedJson(response) as Record<string, unknown>;
+        const parsed = await readBoundedJson(response, MAX_HEALTH_CATALOG_BYTES) as Record<string, unknown>;
         if (profile.id === "ollama" && profile.model) {
           const models = Array.isArray(parsed.models) ? parsed.models : [];
           const found = models.some(model => model && typeof model === "object" && ((model as Record<string, unknown>).name === profile.model || (model as Record<string, unknown>).model === profile.model));

@@ -164,4 +164,13 @@ describe("model provider adapter", () => {
     const unavailable = createModelProvider(freeSettings, (async () => { throw new Error("network down"); }) as typeof fetch);
     await expect(unavailable.health()).resolves.toBe("unavailable");
   });
+
+  it("accepts a valid large FreeLLMAPI model catalog without enlarging chat-response limits", async () => {
+    const catalog = Array.from({ length: 3_000 }, (_, index) => ({ id: `model-${index}`, object: "model" }));
+    const payload = { object: "list", data: catalog };
+    expect(Buffer.byteLength(JSON.stringify(payload), "utf8")).toBeGreaterThan(64 * 1024);
+    const response = jsonResponse(payload);
+    const provider = createModelProvider(freeSettings, (async () => response.clone()) as typeof fetch);
+    await expect(provider.health()).resolves.toBe("connected");
+  });
 });
