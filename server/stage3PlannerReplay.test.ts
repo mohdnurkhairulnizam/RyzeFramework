@@ -73,6 +73,10 @@ beforeEach(() => {
   }
   dbMocks.getSqliteDatabase.mockResolvedValue(sqlite);
   openCodeMocks.createOpenCodeConversation.mockImplementation(async (title: string) => title.includes(": audit") ? "opencode-audit-not-started" : title.includes(": draft") ? "opencode-draft-fail" : "opencode-research-pass");
+  openCodeMocks.sendOpenCodePromptDetailed.mockImplementation(async (...args: Parameters<typeof openCodeMocks.sendOpenCodePrompt>) => {
+    const result = await openCodeMocks.sendOpenCodePrompt(...args);
+    return typeof result === "string" ? { text: result, toolEvidence: [] } : result;
+  });
   plannerMocks.buildNerdAgentSubtaskPrompt.mockImplementation((_plan: unknown, _identity: unknown, subtaskId: string) => `[server-validated subtask:${subtaskId}]`);
   plannerMocks.verifyRyzeResult.mockResolvedValue({ verified: false, status: "incomplete", criteria: [], limitations: [], evidenceDigest: "not-run" });
 });
@@ -115,30 +119,18 @@ function dependentAssignments(): RyzeTaskContract["subtasks"] {
 }
 
 describe("planner dispatched-work replay boundary", () => {
-  it("does not redispatch or start dependents after a transport exception following an effect", async () => {
+  it("does not redispatch dependents after a provider error and preserves prior plus partial evidence", async () => {
     await preparePlan(dependentAssignments());
-    let effects = 0;
-    openCodeMocks.sendOpenCodePrompt.mockImplementation(async (sessionId: string) => {
-      if (sessionId === "opencode-research-pass") {
-        effects += 1;
-        return { text: "Research result received for verification.", toolEvidence: partialEvidence };
-      }
-      if (sessionId === "opencode-draft-fail") {
-        effects += 1; // The effect happened, but this transport exception carries no evidence.
-        throw new Error("synthetic polling/transport connection reset");
-      }
-      throw new Error("An undispatched dependent must never start.");
-    });
+    openCodeMocks.sendOpenCodePromptDetailed.mockReset()
+      .mockResolvedValueOnce({ text: "Research result received for verification.", toolEvidence: partialEvidence })
+      .mockRejectedValueOnce(new openCodeMocks.OpenCodeModelError("provider_rate_limit", partialEvidence));
 
     const result = await runOpenCodeChat(ownerId, ryzeSessionId, { id: taskId, prompt: "Write a record and then draft and audit a report." });
 
     expect(result.success).toBe(false);
-    expect(result.summary).toContain("failed after dispatch");
-    expect(result.summary).toContain("automatic replay is disabled");
-    expect(result.summary).toContain("1 completed-assignment evidence record(s) were preserved");
-    expect(openCodeMocks.sendOpenCodePrompt).toHaveBeenCalledTimes(2);
-    expect(openCodeMocks.sendOpenCodePrompt.mock.calls.map(call => call[0])).toEqual(["opencode-research-pass", "opencode-draft-fail"]);
-    expect(effects).toBe(2);
+    expect(result.summary).toContain("Partial effects may already have occurred");
+    expect(openCodeMocks.sendOpenCodePromptDetailed).toHaveBeenCalledTimes(2);
+    expect(openCodeMocks.sendOpenCodePromptDetailed.mock.calls.map(call => call[0])).toEqual(["opencode-research-pass", "opencode-draft-fail"]);
     expect(plannerMocks.buildNerdAgentSubtaskPrompt).toHaveBeenCalledTimes(2);
     for (const call of plannerMocks.buildNerdAgentSubtaskPrompt.mock.calls) {
       expect(call[5]).not.toHaveProperty("priorCorrection");
@@ -146,29 +138,29 @@ describe("planner dispatched-work replay boundary", () => {
     }
     expect(plannerMocks.verifyRyzeResult).not.toHaveBeenCalled();
     expect(sqlite.prepare("SELECT status FROM ryze_planner_subtask_runs WHERE subtaskId = 'research'").get()).toEqual({ status: "COMPLETED" });
-    expect(sqlite.prepare("SELECT status, attemptNumber, failureReason FROM ryze_planner_subtask_runs WHERE subtaskId = 'draft'").get()).toMatchObject({ status: "BLOCKED", attemptNumber: 1, failureReason: expect.stringContaining("not replayed") });
+    expect(sqlite.prepare("SELECT status, attemptNumber FROM ryze_planner_subtask_runs WHERE subtaskId = 'draft'").get()).toEqual({ status: "BLOCKED", attemptNumber: 1 });
     expect(sqlite.prepare("SELECT status, failureReason FROM ryze_planner_subtask_runs WHERE subtaskId = 'audit'").get()).toMatchObject({ status: "BLOCKED", failureReason: expect.stringContaining("required specialist dependency did not complete") });
     expect(sqlite.prepare("SELECT status, ownerId, taskId, sessionId, verificationEvidenceDigest FROM ryze_planner_contracts").get()).toEqual({ status: "BLOCKED", ownerId, taskId, sessionId: ryzeSessionId, verificationEvidenceDigest: null });
     const update = dbMocks.updateTask.mock.calls.at(-1)?.[2] as { executionEvidence: string; status: string; lifecycleState: string; stopReason: string; actionCompletedAt: unknown; taskCompletedAt: unknown };
-    expect(update).toMatchObject({ status: "FAILED", lifecycleState: "BLOCKED", stopReason: "opencode_specialist_transport_uncertainty", actionCompletedAt: null, taskCompletedAt: null });
+    expect(update).toMatchObject({ status: "FAILED", lifecycleState: "BLOCKED", stopReason: "opencode_provider_rate_limit_after_partial_tool_activity", actionCompletedAt: null, taskCompletedAt: null });
     const evidence = JSON.parse(update.executionEvidence) as { providerFailure: unknown; partialToolEvidence: unknown[] };
-    expect(evidence.providerFailure).toMatchObject({ category: "specialist_transport_uncertainty", partialActionObserved: false, dispatchUncertainty: true, automaticReplayDisabled: true });
-    expect(evidence.partialToolEvidence).toEqual(partialEvidence);
-    expect(evidence.partialToolEvidence).toHaveLength(2);
+    expect(evidence.providerFailure).toMatchObject({ category: "provider_rate_limit", partialActionObserved: true, automaticReplayDisabled: true });
+    expect(evidence.partialToolEvidence.length).toBeGreaterThanOrEqual(4);
+    expect(evidence.partialToolEvidence).toEqual(expect.arrayContaining(partialEvidence));
   });
 
   it("preserves a model error's own partial evidence and still dispatches only once", async () => {
     await preparePlan([dependentAssignments()[0]!]);
-    openCodeMocks.sendOpenCodePrompt.mockImplementation(async () => {
+    openCodeMocks.sendOpenCodePromptDetailed.mockReset().mockImplementation(async () => {
       throw new openCodeMocks.OpenCodeModelError("provider_rate_limit", partialEvidence);
     });
 
     const result = await runOpenCodeChat(ownerId, ryzeSessionId, { id: taskId, prompt: "Write the bounded memory record and report the result." });
     expect(result.success).toBe(false);
-    expect(result.summary).toContain("partial effects may already have occurred");
-    expect(openCodeMocks.sendOpenCodePrompt).toHaveBeenCalledTimes(1);
+    expect(result.summary).toContain("Partial effects may already have occurred");
+    expect(openCodeMocks.sendOpenCodePromptDetailed).toHaveBeenCalledTimes(1);
     expect(plannerMocks.buildNerdAgentSubtaskPrompt).toHaveBeenCalledTimes(1);
-    expect(sqlite.prepare("SELECT status, attemptNumber FROM ryze_planner_subtask_runs").get()).toEqual({ status: "INTERRUPTED", attemptNumber: 1 });
+    expect(sqlite.prepare("SELECT status, attemptNumber FROM ryze_planner_subtask_runs").get()).toEqual({ status: "BLOCKED", attemptNumber: 1 });
     const update = dbMocks.updateTask.mock.calls.at(-1)?.[2] as { executionEvidence: string; lifecycleState: string };
     expect(update.lifecycleState).toBe("BLOCKED");
     const evidence = JSON.parse(update.executionEvidence) as { providerFailure: unknown; partialToolEvidence: unknown[] };

@@ -5,7 +5,20 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, appendFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("./governedOpenCodeRunner", async importOriginal => {
+  const actual = await importOriginal<typeof import("./governedOpenCodeRunner")>();
+  const { createGovernedTestExecutionFixture } = await import("./governedTestExecutionFixture");
+  return {
+    ...actual,
+    runGovernedOpenCodeProcess: (input: Parameters<typeof actual.runGovernedOpenCodeProcess>[0], overrides?: Parameters<typeof actual.runGovernedOpenCodeProcess>[1]) =>
+      actual.runGovernedOpenCodeProcess(input, {
+        ...overrides,
+        resolveExecutionProvider: async () => createGovernedTestExecutionFixture(),
+      }),
+  };
+});
 
 /**
  * WP-10/11/12/14 synthetic acceptance: a natural-language Telegram request

@@ -1,5 +1,6 @@
 import { runGovernedResearchProcess } from "./governedResearchRunner";
 import { runGovernedOpenCodeProcess } from "./governedOpenCodeRunner";
+import type { GovernedExecutionProviderResolver } from "./governedOpenCodeRunner";
 import { createGovernedWorkspaceForOpenCode } from "./governedOpenCodeRunner";
 import { cleanupWorkspace } from "./governedOpenCodeWorkspace";
 import { materializeApprovedGitSnapshot, type ApprovedSourceSnapshot } from "./governedSourceSnapshot";
@@ -19,6 +20,7 @@ export type SpecialistProcessOverrides = {
     kill(signal?: NodeJS.Signals): boolean;
   };
   command?: string;
+  resolveExecutionProvider?: GovernedExecutionProviderResolver;
 };
 
 function boundedSummary(stdout: string, stderr: string) {

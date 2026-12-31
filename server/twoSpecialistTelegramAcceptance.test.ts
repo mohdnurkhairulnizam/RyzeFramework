@@ -7,6 +7,22 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+vi.mock("./governedSpecialistRuntime", async importOriginal => {
+  const actual = await importOriginal<typeof import("./governedSpecialistRuntime")>();
+  const { createGovernedTestExecutionFixture } = await import("./governedTestExecutionFixture");
+  return {
+    ...actual,
+    executeSpecialistThroughGovernedOpenCode: (input: Parameters<typeof actual.executeSpecialistThroughGovernedOpenCode>[0]) =>
+      actual.executeSpecialistThroughGovernedOpenCode({
+        ...input,
+        overrides: {
+          ...input.overrides,
+          resolveExecutionProvider: async () => createGovernedTestExecutionFixture(),
+        },
+      }),
+  };
+});
+
 const root = mkdtempSync(`${os.tmpdir()}/ryze-specialist-telegram-`);
 const source = path.join(root, "source");
 const bin = path.join(root, "bin");
@@ -158,7 +174,7 @@ describe("authenticated Telegram two-specialist acceptance", () => {
     expect(delivery).toMatchObject({ chatId: "710001" });
     expect(String(delivery.text)).toContain("independently verified");
     expect(String(delivery.text)).toContain(body.taskId);
-    expect(String(delivery.text)).toContain("Verification evidence digest");
+    expect(String(delivery.text)).toContain("Consolidated evidence digest");
     expect(String(delivery.text)).toContain(evidence.consolidationDigest);
     expect(readFileSync(path.join(source, "src/parser.ts"), "utf8")).toContain("baseline");
     expect((await reconcileSpecialistAssignments(ownerId)).interrupted).toEqual([]);

@@ -74,6 +74,8 @@ type RunnerDeps = {
   resolveExecutionProvider?: () => Promise<{ boundary: SandboxBoundary; provider: VerifiedSandboxProvider | null }>;
 };
 
+export type GovernedExecutionProviderResolver = NonNullable<RunnerDeps["resolveExecutionProvider"]>;
+
 function boundedPrompt(prompt: string) {
   const normalized = prompt.trim();
   if (!normalized || Buffer.byteLength(normalized, "utf8") > MAX_PROMPT_BYTES) throw new Error("OpenCode prompt is empty or exceeds the governed limit.");

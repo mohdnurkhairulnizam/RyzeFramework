@@ -337,7 +337,7 @@ describe("approved skill guidance at OpenCode runtime", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM ryze_planner_subtask_runs WHERE status = 'COMPLETED'").get()).toEqual({ count: 3 });
   });
 
-  it("retries only the failed specialist with a scoped correction and still requires Ryze verification", async () => {
+  it("does not replay an uncertain dispatched specialist failure or run final verification", async () => {
     plannerMocks.shouldUseRyzePlanner.mockReturnValue(true);
     const contract = {
       objective: "Produce and verify a report", userIntent: "The owner requests a verified report",
@@ -365,14 +365,14 @@ describe("approved skill guidance at OpenCode runtime", () => {
     const result = await runOpenCodeChat(73, "session-73", { id: "task-contract", prompt: "Build a report and verify each finding" });
 
     expect(result.success).toBe(false);
-    expect(openCodeMocks.sendOpenCodePrompt.mock.calls.map(call => call[0])).toEqual(["opencode-research-fail", "opencode-draft-pass", "opencode-research-fail"]);
+    expect(openCodeMocks.sendOpenCodePrompt.mock.calls.map(call => call[0])).toEqual(["opencode-research-fail", "opencode-draft-pass"]);
     const researchPrompts = plannerMocks.buildNerdAgentSubtaskPrompt.mock.calls.filter(call => call[2] === "research");
-    expect(researchPrompts).toHaveLength(2);
-    expect(researchPrompts[1]?.[5]).toMatchObject({ priorCorrection: expect.stringContaining("Retry only this named subtask once") });
+    expect(researchPrompts).toHaveLength(1);
     expect(plannerMocks.buildNerdAgentSubtaskPrompt.mock.calls.filter(call => call[2] === "draft")).toHaveLength(1);
-    expect(plannerMocks.verifyRyzeResult).toHaveBeenCalledTimes(1);
-    expect(dbMocks.updateTask).toHaveBeenLastCalledWith(73, "task-contract", expect.objectContaining({ status: "IN_PROGRESS", lifecycleState: "CONTINUING" }));
-    expect(sqlite.prepare("SELECT status FROM ryze_planner_contracts WHERE taskId = 'task-contract'").get()).toMatchObject({ status: "INCOMPLETE" });
+    expect(plannerMocks.verifyRyzeResult).not.toHaveBeenCalled();
+    expect(dbMocks.updateTask).toHaveBeenLastCalledWith(73, "task-contract", expect.objectContaining({ status: "FAILED", lifecycleState: "BLOCKED", stopReason: "opencode_specialist_transport_uncertainty" }));
+    expect(sqlite.prepare("SELECT status FROM ryze_planner_contracts WHERE taskId = 'task-contract'").get()).toMatchObject({ status: "BLOCKED" });
+    expect(sqlite.prepare("SELECT status FROM ryze_planner_subtask_runs WHERE subtaskId = 'research'").get()).toMatchObject({ status: "BLOCKED" });
   });
 
   it("owner-cancels an active planner run without verification or automatic replay", async () => {

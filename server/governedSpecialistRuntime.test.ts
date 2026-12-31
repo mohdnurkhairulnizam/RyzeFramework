@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createGovernedTestExecutionFixture } from "./governedTestExecutionFixture";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -68,7 +69,7 @@ describe("governed specialist production composition", () => {
       sourceSnapshot: approvedSourceSnapshot.manifestSha256,
       approvedSourceSnapshot,
       verificationCommand: { executable: "node", args: ["-e", "process.exit(0)"] },
-      overrides: { command: "fake-opencode", spawn: () => child as never },
+      overrides: { command: "fake-opencode", spawn: () => child as never, resolveExecutionProvider: async () => createGovernedTestExecutionFixture() },
     });
     await new Promise(resolve => setTimeout(resolve, 20));
     const changed = `export const parserMode = "implemented";\n`;

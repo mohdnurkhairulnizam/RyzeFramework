@@ -117,9 +117,13 @@ describe.skipIf(!provider)("verified Linux executable skill lifecycle (real OS s
     expect(store.listEvents(1, "bounded-math").some(event => event.action === "RUN_STARTED")).toBe(false);
     expect((await runActiveExecutableSkill(1, "bounded-math", { value: 7 }, options())).output).toEqual({ sum: 14 });
     const interrupted = store.event(1, "bounded-math", first.revisionId!, "RUN_STARTED", { contentDigest: revision1.contentDigest });
-    expect(store.reconcileRunning(1)).toContain(interrupted.eventId);
+    let exitedProcessId = 2_147_483_647;
+    while (fs.existsSync(`/proc/${exitedProcessId}/stat`)) exitedProcessId -= 1;
+    sqlite.prepare("UPDATE ryze_executable_skill_runtimes SET processId = ?, processInstanceDigest = ? WHERE ownerId = ?")
+      .run(exitedProcessId, "a".repeat(64), 1);
+    expect(store.reconcileRunning(1, { startup: true })).toContain(interrupted.eventId);
     expect(store.listEvents(1, "bounded-math").find(event => event.eventId === interrupted.eventId)?.action).toBe("RUN_INTERRUPTED");
-    expect(store.reconcileRunning(1)).toEqual([]);
+    expect(() => store.reconcileRunning(1, { startup: true })).toThrow(/live or its termination cannot be proven/);
     expect((await getExecutableSkillStatus(1, "bounded-math", options())).boundary.noAutoApproval).toBe(true);
   }, 45_000);
 });

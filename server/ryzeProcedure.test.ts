@@ -9,6 +9,7 @@ const dbMocks = vi.hoisted(() => ({
   createTask: vi.fn(),
   ensureSession: vi.fn(),
   exportUserSandbox: vi.fn(),
+  getDb: vi.fn(),
   getDashboard: vi.fn(),
   getTask: vi.fn(),
   listFiles: vi.fn(),
@@ -207,8 +208,7 @@ describe("authenticated PROJECT RYZE procedures", () => {
     const persistedLogs: Array<Record<string, unknown>> = [];
     dbMocks.ensureSession.mockResolvedValue({ id: "session-1", userId: 1 });
     dbMocks.createTask.mockResolvedValue(persistedTask);
-    dbMocks.searchMemory.mockResolvedValue([]);
-    dbMocks.addMemory.mockResolvedValue({ id: "memory-wp7", userId: 1 });
+    dbMocks.getDb.mockResolvedValue({ select: () => ({ from: () => ({ where: async () => [] }) }) });
     dbMocks.updateTask.mockImplementation(async (_userId: number, _taskId: string, values: Record<string, unknown>) => Object.assign(persistedTask, values));
     dbMocks.addTaskLog.mockImplementation(async (_userId: number, taskId: string, actor: string, level: string, message: string) => {
       persistedLogs.push({ id: persistedLogs.length + 1, userId: 1, taskId, actor, level, message });
@@ -227,11 +227,10 @@ describe("authenticated PROJECT RYZE procedures", () => {
     const dashboard = await callerFor(1).ryze.dashboard();
 
     expect(result).toEqual({ taskId: "task_retrydemo01", mode: "demo", success: true });
-    expect(dbMocks.searchMemory).toHaveBeenCalledWith(1, expect.stringContaining("wp7"));
-    expect(dbMocks.addMemory).toHaveBeenCalledTimes(2);
-    expect(dbMocks.addMemory).toHaveBeenNthCalledWith(1, 1, expect.objectContaining({ kind: "wp7_method_attempt", outcome: "FAIL", content: expect.stringContaining("goal=retry demo with a safe local task") }));
-    expect(dbMocks.addMemory).toHaveBeenNthCalledWith(1, 1, expect.objectContaining({ content: expect.stringContaining("method=demo:retry:primary") }));
-    expect(dbMocks.addMemory).toHaveBeenNthCalledWith(2, 1, expect.objectContaining({ kind: "wp7_method_attempt", outcome: "SUCCESS", content: expect.stringContaining("method=demo:retry:fallback") }));
+    expect(dbMocks.searchMemory).not.toHaveBeenCalled();
+    expect(dbMocks.getDb).toHaveBeenCalledTimes(1);
+    expect(dbMocks.addMemory).toHaveBeenNthCalledWith(1, 1, expect.objectContaining({ scope: "evolving", kind: "wp7_method_attempt", outcome: "FAIL", tags: expect.arrayContaining(["wp7", "method-attempt", "failed"]) }));
+    expect(dbMocks.addMemory).toHaveBeenNthCalledWith(2, 1, expect.objectContaining({ scope: "evolving", kind: "wp7_method_attempt", outcome: "SUCCESS", tags: expect.arrayContaining(["wp7", "method-attempt", "success"]) }));
     expect(dbMocks.updateTask).toHaveBeenLastCalledWith(1, "task_retrydemo01", expect.objectContaining({ status: "COMPLETED", retryCount: 1 }));
     expect(dashboard.logs).toEqual(expect.arrayContaining([
       expect.objectContaining({ message: expect.stringContaining("WP-7 attempt 1") }),

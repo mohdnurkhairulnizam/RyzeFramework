@@ -52,10 +52,9 @@ describe("durable approval expiry migration", () => {
     migrateRyzeDatabase(drizzle(sqlite), sqlite, migrationsFolder);
 
     expect(journal.entries.length).toBeGreaterThan(0);
-    expect(journal.entries.at(-1)?.tag).toBe("0037_owner_subagents");
     const applied = sqlite.prepare("SELECT created_at FROM __drizzle_migrations ORDER BY created_at").all() as Array<{ created_at: number }>;
     expect(applied).toHaveLength(journal.entries.length);
-    expect(applied.some(migration => migration.created_at === journal.entries.at(-1)?.when)).toBe(true);
+    expect(applied.at(-1)?.created_at).toBe(journal.entries.at(-1)?.when);
     expect(sqlite.pragma("table_info('ryze_approval_requests')")).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "expiresAt", type: "INTEGER" }),
     ]));
