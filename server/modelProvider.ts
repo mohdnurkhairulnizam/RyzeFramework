@@ -37,6 +37,7 @@ export type ModelProvider = {
 };
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+const KOBOLDCPP_COMPLETION_TIMEOUT_MS = 120_000;
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const MAX_HEALTH_CATALOG_BYTES = 512 * 1024;
 const DEFAULT_MAX_OUTPUT_CHARS = 16_000;
@@ -187,7 +188,8 @@ export function createModelProvider(settings = modelProviderSettingsFromEnvironm
           : { model: profile.model, stream: false, format: "json", options: { temperature: 0, num_predict: 1800 }, messages };
       const headers = new Headers({ "Content-Type": "application/json", Accept: "application/json" });
       if (settings.selected === "freellmapi") headers.set("Authorization", `Bearer ${settings.freeLlmApiKey}`);
-      const response = await request(url, { method: "POST", headers, body: JSON.stringify(body) });
+      const completionTimeout = settings.selected === "koboldcpp" ? KOBOLDCPP_COMPLETION_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
+      const response = await request(url, { method: "POST", headers, body: JSON.stringify(body) }, completionTimeout);
       if (response.status === 401 || response.status === 403) throw new ModelProviderError(profile.id, "unauthorized");
       if (!response.ok) throw new ModelProviderError(profile.id, "unavailable");
       let parsed: unknown;
