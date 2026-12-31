@@ -7,6 +7,7 @@ import {
   awardSkill,
   createSession,
   deleteSessionForUser,
+  deleteSessionsForUser,
   createTask,
   ensureSession,
   exportUserSandbox,
@@ -98,12 +99,21 @@ import { validateFileMetadata, validateGeneratedArtifact } from "../resultValida
 import { runProviderFaultSelfTest } from "../providerFaultSelfTest";
 import { ENV } from "../_core/env";
 import { adminProcedure, protectedProcedure, router } from "../_core/trpc";
+import { activateLocalAiModel, deleteLocalAiModel, discoverLocalAiModels, getLocalAiControlSnapshot, getLocalAiRecommendation, renameLocalAiModel, runHybridInferenceTest, runKoboldCppConversation, runLocalAiBenchmarkForModel, stopLocalAiModel, updateLocalAiPreferences } from "../localAiControl";
+import { getHuggingFaceGgufFiles, getKoboldCppRuntimeRelease, getLocalAiSetupJob, searchHuggingFaceGgufModels, startHuggingFaceModelDownload, startKoboldCppRuntimeInstall } from "../localAiSetup";
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { readWatchdogActivity } from "../watchdogActivity";
+import { listRecoveryIncidentLessons, resolveRecoveryIncidentLesson } from "../recoveryIncidentLearning";
+import { describeOwnerDirectMode } from "../ownerDirectMode";
+import { createOwnerAutomation, deleteOwnerAutomation, listOwnerAutomations, setOwnerAutomationStatus } from "../ownerAutomations";
+import { listOwnerSubagents, spawnOwnerSubagent } from "../ownerSubagents";
+import { listRecoveryIncidentNotifications, retryRecoveryIncidentNotification } from "../recoveryIncidentNotifications";
 import { ownerAuthorization } from "../ownerAuthorization";
 import { requestLocalRyzeRestart } from "../localRyzeRestart";
 import { browseSkillCatalog, getSkillCatalogEntry } from "../skillCatalog";
 import { activateSkillCatalogProposal, approveSkillCatalogProposal, createSkillCatalogProposal, disableSkillTreeEntry, reviewSkillCatalogProposal, rollbackSkillTreeEntry, validateSkillCatalogProposal } from "../skillCatalogGovernance";
+import { activateCapabilityGapSkillDraft, approveCapabilityGapSkillDraft, disableCapabilityGapSkill, listCapabilityGapProposals, prepareCapabilityGapSkillDraft, reviewCapabilityGapSkillDraft, rollbackCapabilityGapSkill, validateCapabilityGapSkillDraft } from "../capabilityGapSkillDraft";
+import { activateCoreSkillRevision, approveCoreSkillRevision, disableCoreSkill, listCoreSkills, registerCoreSkills, reviewCoreSkillRevision, rollbackCoreSkill, validateCoreSkillRevision } from "../coreSkills";
 import { planGitHubBrowserOperation } from "../githubBrowserExecutor";
 import { createCatalogAdapterProposal } from "../catalogAdapterEvolution";
 import { approveCatalogAdapterProposal, blockCatalogAdapterProposal, editCatalogAdapterProposal, getCatalogAdapterProposal, listCatalogAdapterProposals, removeCatalogAdapterProposal, restoreCatalogAdapterProposal, retryBlockedCatalogAdapterProposal, saveCatalogAdapterProposal, validateStoredCatalogAdapterProposal } from "../catalogAdapterPersistence";
@@ -493,6 +503,35 @@ export type OpenCodeChatOptions = {
   capabilityDependencies?: CapabilityReportDependencies;
 };
 
+class RyzeSpecialistExecutionError extends Error {
+  readonly dispatched = true;
+  constructor(message: string, readonly failureCategory: string, readonly toolEvidence: import("../openCode").OpenCodeToolEvidence[]) {
+    super(message);
+    this.name = "RyzeSpecialistExecutionError";
+  }
+}
+
+function isOpenCodeModelFailure(error: unknown): error is InstanceType<typeof openCodeAdapter.OpenCodeModelError> {
+  return error instanceof openCodeAdapter.OpenCodeModelError || Boolean(error && typeof error === "object"
+    && "failureCategory" in error && typeof error.failureCategory === "string"
+    && "toolEvidence" in error && Array.isArray(error.toolEvidence));
+}
+
+function preserveSpecialistUncertainty(error: unknown, toolEvidence: import("../openCode").OpenCodeToolEvidence[]) {
+  if (isOpenCodeModelFailure(error)) {
+    return new openCodeAdapter.OpenCodeModelError(error.failureCategory, [...toolEvidence, ...error.toolEvidence]);
+  }
+  if (error instanceof RyzeSpecialistExecutionError) {
+    return new RyzeSpecialistExecutionError(error.message, error.failureCategory, [...toolEvidence, ...error.toolEvidence]);
+  }
+  // A transport exception may not contain the effect or correlated tool evidence.
+  // Preserve only records actually received, never invent a successful write.
+  return new RyzeSpecialistExecutionError(
+    "Specialist execution failed after dispatch; the requested outcome is unverified and automatic replay is disabled pending owner reconciliation.",
+    "specialist_transport_uncertainty", toolEvidence,
+  );
+}
+
 type ActiveOpenCodeRun = {
   controller: AbortController;
   phase: "planning" | "preparing" | "dispatching" | "verifying";
@@ -585,7 +624,7 @@ async function runOpenCodeChatInternal(
     task.id,
     "system",
     "warning",
-    "Bounded tool mode is active: OpenCode may use only the allowlisted Ryze tools, while shell execution, credentials, arbitrary files, generic HTTP, and external delivery remain denied."
+    "Owner-directed tool mode is active: OpenCode may use the Ryze tools and configured MCP integrations exposed to this agent. Each tool enforces its own owner scope, permissions, and approval requirements; use connected authentication without exposing passwords or long-lived tokens."
   );
   if (fileContext) {
     await addTaskLog(userId, task.id, "system", "warning", `An authorized private-chat ${fileContext.mimeType} document was supplied as untrusted data; file content is excluded from task logs.`);
@@ -679,10 +718,13 @@ async function runOpenCodeChatInternal(
         const results = await Promise.allSettled(ready.map(async subtask => {
           const childSessionId = sessions.get(subtask.id)!;
           const runStoreInput = { ownerId: userId, contractId: plannerContractId!, subtaskId: subtask.id };
-          const send = async (correction?: string) => {
+          // Retain already received evidence so a transport failure cannot discard
+          // effects reported by earlier assignments in this plan.
+          const receivedEvidence = Array.from(completed.values()).flatMap(item => item.toolEvidence);
+          const send = async () => {
             const dependencyResults = subtask.dependsOn.map(id => ({ id, text: completed.get(id)?.text ?? "" }));
-            const childPrompt = buildNerdAgentSubtaskPrompt(plannerPlan, plannerDelegationIdentity!, subtask.id, task.prompt, runtimeContext, { priorCorrection: correction, attachmentContent: fileContext?.content, dependencyResults });
-            subtaskRuns.transition({ ...runStoreInput, expected: correction ? "FAILED" : "PLANNED", status: "RUNNING" });
+            const childPrompt = buildNerdAgentSubtaskPrompt(plannerPlan, plannerDelegationIdentity!, subtask.id, task.prompt, runtimeContext, { attachmentContent: fileContext?.content, dependencyResults });
+            subtaskRuns.transition({ ...runStoreInput, expected: "PLANNED", status: "RUNNING" });
             activeRun.phase = "dispatching";
             activeRun.dispatchStarted = true;
             if (!activeRun.dispatchedSessionIds.includes(childSessionId)) activeRun.dispatchedSessionIds.push(childSessionId);
@@ -701,17 +743,12 @@ async function runOpenCodeChatInternal(
                 throw firstError;
               }
               if (activeRun.controller.signal.aborted) {
-                subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "CANCELLED", failureReason: "Owner cancellation interrupted specialist work." });
+                subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "BLOCKED", failureReason: "Owner cancellation was requested, but provider interruption was not yet confirmed. Automatic replay is disabled; reconcile the session and effects." });
                 throw firstError;
               }
-              if (firstError instanceof openCodeAdapter.OpenCodeModelError && firstError.toolEvidence.length) {
-                subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "INTERRUPTED", failureReason: "Provider/model failure followed tool activity; automatic replay is disabled pending reconciliation." });
-                await addTaskLog(userId, task.id, "ryze", "warning", `Provider/model failure followed tool activity in ${subtask.id}; partial effects may exist, so the subtask was not replayed.`);
-                throw firstError;
-              }
-              subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "FAILED", failureReason: "First specialist attempt failed before a result could be verified." });
-              await addTaskLog(userId, task.id, "ryze", "warning", `Scoped correction for ${subtask.id}: retry only this assignment once; report the blocker and do not expand scope.`);
-              result = await send("The prior attempt failed before Ryze could verify a result. Retry only this named subtask once, following the same contract and tool/approval scope; return a concise result or the precise blocker.");
+              subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "BLOCKED", failureReason: "Specialist execution failed after dispatch. The requested outcome is unverified; automatic replay is disabled pending owner review of possible effects." });
+              await addTaskLog(userId, task.id, "ryze", "warning", `Specialist ${subtask.id} failed after dispatch; the assignment was not replayed. Review any partial effects before a new owner-authorized request.`);
+              throw preserveSpecialistUncertainty(firstError, receivedEvidence);
             }
             const resultDigest = sha256Hex(JSON.stringify({ text: result.text.slice(0, 10_000), toolEvidence: result.toolEvidence }));
             subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: "COMPLETED", resultDigest });
@@ -720,7 +757,7 @@ async function runOpenCodeChatInternal(
           } catch (error) {
             const row = subtaskRuns.get(userId, childSessionId) as { status?: string } | null;
             if (row?.status === "RUNNING") {
-              subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: activeRun.controller.signal.aborted ? "CANCELLED" : "FAILED", failureReason: activeRun.controller.signal.aborted ? "Owner cancellation interrupted specialist work." : "Specialist retry failed before verified completion." });
+              subtaskRuns.transition({ ...runStoreInput, expected: "RUNNING", status: activeRun.controller.signal.aborted ? "BLOCKED" : "INTERRUPTED", failureReason: activeRun.controller.signal.aborted ? "Owner cancellation is unconfirmed; no replay is permitted." : "The dispatched specialist result is uncertain; no automatic replay is permitted." });
             }
             await addTaskLog(userId, task.id, "nerd", "error", `Specialist subtask ${subtask.id} did not complete; dependent subtasks will not run.`);
             throw error;
@@ -740,11 +777,8 @@ async function runOpenCodeChatInternal(
           const row = subtaskRuns.get(userId, childSessionId) as { status?: string } | null;
           if (row?.status === "PLANNED") subtaskRuns.transition({ ownerId: userId, contractId: plannerContractId, subtaskId, expected: "PLANNED", status: "BLOCKED", failureReason: "A required specialist dependency did not complete." });
         }
-        if (dispatchFailure instanceof openCodeAdapter.OpenCodeModelError) {
-          const earlierEvidence = Array.from(completed.values()).flatMap(item => item.toolEvidence);
-          throw new openCodeAdapter.OpenCodeModelError(dispatchFailure.failureCategory, [...earlierEvidence, ...dispatchFailure.toolEvidence]);
-        }
-        throw dispatchFailure;
+        const earlierEvidence = Array.from(completed.values()).flatMap(item => item.toolEvidence);
+        throw preserveSpecialistUncertainty(dispatchFailure, earlierEvidence);
       }
       const outputs = plannerPlan.contract.subtasks.map(subtask => ({ id: subtask.id, specialist: subtask.specialist, text: completed.get(subtask.id)?.text ?? "" }));
       openCodeResult = { text: outputs.map(item => `## ${item.id} (${item.specialist})\n${item.text}`).join("\n\n").slice(0, 10_000), toolEvidence: plannerPlan.contract.subtasks.flatMap(subtask => completed.get(subtask.id)?.toolEvidence ?? []).slice(0, 160) };
@@ -853,16 +887,19 @@ async function runOpenCodeChatInternal(
       stallInterruptionConfirmed = interruptionResults.length > 0 && interruptionResults.every(Boolean);
       activeRun.interruptionConfirmed = stallInterruptionConfirmed;
     }
-    const modelError = error instanceof openCodeAdapter.OpenCodeModelError ? error : null;
+    const modelError = isOpenCodeModelFailure(error) ? error : null;
+    const specialistError = error instanceof RyzeSpecialistExecutionError ? error : null;
     const partialToolEvidence = modelError?.toolEvidence ?? [];
+    const partialEvidenceRecords = modelError?.toolEvidence ?? specialistError?.toolEvidence ?? [];
+    const uncertainDispatch = specialistError?.dispatched === true;
     const partialActionObserved = partialToolEvidence.length > 0;
-    const safePartialToolEvidence = partialToolEvidence.map(item => ({
+    const safePartialToolEvidence = partialEvidenceRecords.map(item => ({
       kind: item.kind, callId: item.callId, name: item.name, status: item.status,
       inputKeys: item.inputKeys.slice(0, 20), resultKeys: item.resultKeys.slice(0, 20), verifiedResult: item.verifiedResult,
     }));
-    const failedTask = modelError ? await getTask(userId, task.id) : null;
-    const modelFailureEvidence = modelError ? mergeTaskEvidence(failedTask?.executionEvidence, {
-      providerFailure: { category: modelError.failureCategory, partialActionObserved, recordedAt: new Date().toISOString() },
+    const failedTask = modelError || specialistError ? await getTask(userId, task.id) : null;
+    const modelFailureEvidence = modelError || specialistError ? mergeTaskEvidence(failedTask?.executionEvidence, {
+      providerFailure: { category: modelError?.failureCategory ?? specialistError?.failureCategory, partialActionObserved, dispatchUncertainty: uncertainDispatch, automaticReplayDisabled: true, recordedAt: new Date().toISOString() },
       partialToolEvidence: safePartialToolEvidence,
     }) : undefined;
     const partialToolNames = Array.from(new Set(partialToolEvidence.map(item => item.name).filter((name): name is string => Boolean(name))));
@@ -874,12 +911,14 @@ async function runOpenCodeChatInternal(
         ? partialActionObserved
           ? `${modelError.message} ${partialToolEvidence.length} partial tool evidence record(s)${partialToolNames.length ? ` from ${partialToolNames.join(", ").slice(0, 300)}` : ""} were preserved. Partial effects may already have occurred; the requested outcome is unverified. Inspect and reconcile before retrying.`
           : `${modelError.message} No tool evidence was captured, and the requested outcome is unverified. Check the provider configuration before retrying.`
+      : specialistError
+        ? `${specialistError.message} ${safePartialToolEvidence.length} completed-assignment evidence record(s) were preserved when available; tool-level effects are not inferred from a transport exception.`
       : error instanceof Error
         ? error.message
         : "OpenCode chat failed. Check the local integration status and logs.";
     const plannerFailureStatus = noProgressError
       ? stallInterruptionConfirmed ? "INTERRUPTED" : "BLOCKED"
-      : error instanceof RyzePlannerError || (modelError && partialActionObserved) ? "BLOCKED" : "FAILED";
+      : error instanceof RyzePlannerError || uncertainDispatch || (modelError && (partialActionObserved || activeRun.dispatchStarted)) ? "BLOCKED" : "FAILED";
     await addTaskLog(userId, task.id, "system", noProgressError && stallInterruptionConfirmed ? "warning" : "error", summary);
     if (modelError && partialActionObserved) await addTaskLog(userId, task.id, "system", "warning", `Preserved ${partialToolEvidence.length} partial OpenCode tool evidence record(s). Reconcile possible effects before any retry; automatic replay was not performed.`);
     if (plannerContractStore && plannerContractId && plannerContractDigest) {
@@ -894,8 +933,8 @@ async function runOpenCodeChatInternal(
       status: "FAILED",
       ...(noProgressError
         ? { lifecycleState: "BLOCKED", actionCompletedAt: null as unknown as Date, responseCompletedAt: null as unknown as Date, taskCompletedAt: null as unknown as Date, executionEvidence: JSON.stringify(responseEvidence(summary, "opencode-no-progress-watchdog")), nextAction: stallInterruptionConfirmed ? "Review partial effects and the interruption evidence before starting another owner-authorized run." : "Inspect the OpenCode session and any external effects; execution may still be active, so do not retry until reconciled.", stopReason: stallInterruptionConfirmed ? "opencode_no_progress_interrupted" : "opencode_no_progress_interruption_unconfirmed" }
-        : modelError ? { lifecycleState: "BLOCKED", actionCompletedAt: null as unknown as Date, responseCompletedAt: null as unknown as Date, taskCompletedAt: null as unknown as Date, executionEvidence: modelFailureEvidence, nextAction: partialActionObserved ? "Inspect the preserved partial tool evidence and reconcile external effects before retrying; automatic replay is disabled." : "Repair the provider authentication, rate limit, quota, or model configuration issue before retrying.", stopReason: partialActionObserved ? `opencode_${modelError.failureCategory}_after_partial_tool_activity` : `opencode_${modelError.failureCategory}` }
-        : error instanceof RyzePlannerError ? { lifecycleState: "BLOCKED", nextAction: "Repair the selected provider or review the rejected plan/verification result before retrying.", stopReason: `Ryze blocked the delegated flow: ${error.category}.` } : {}),
+        : modelError || specialistError ? { lifecycleState: "BLOCKED", actionCompletedAt: null as unknown as Date, responseCompletedAt: null as unknown as Date, taskCompletedAt: null as unknown as Date, executionEvidence: modelFailureEvidence, nextAction: partialActionObserved || uncertainDispatch ? "Inspect the preserved partial tool evidence and reconcile external effects before retrying; automatic replay is disabled." : "Repair the provider authentication, rate limit, quota, or model configuration issue before retrying.", stopReason: partialActionObserved ? `opencode_${modelError?.failureCategory ?? specialistError?.failureCategory}_after_partial_tool_activity` : uncertainDispatch ? "opencode_specialist_transport_uncertainty" : `opencode_${modelError?.failureCategory ?? "provider_failure"}` }
+        : error instanceof RyzePlannerError ? { lifecycleState: "BLOCKED", nextAction: "Repair the selected provider or review the rejected plan/verification result before retrying.", stopReason: `Ryze blocked the delegated flow: ${error.category}` } : {}),
       summary,
       completedAt: new Date(),
     });
@@ -905,6 +944,108 @@ async function runOpenCodeChatInternal(
 
 export const ryzeRouter = router({
   dashboard: protectedProcedure.query(({ ctx }) => getDashboard(ctx.user.id)),
+  localAiControl: protectedProcedure.query(async ({ ctx }) => {
+    try { return await getLocalAiControlSnapshot(ctx.user.id); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Local AI status is unavailable." }); }
+  }),
+  localAiModelSearch: protectedProcedure
+    .input(z.object({ query: z.string().trim().min(2).max(100) }).strict())
+    .query(async ({ input }) => {
+      try { return await searchHuggingFaceGgufModels(input.query); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Hugging Face model search failed." }); }
+    }),
+  localAiModelFiles: protectedProcedure
+    .input(z.object({ repoId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/) }).strict())
+    .query(async ({ input }) => {
+      try { return await getHuggingFaceGgufFiles(input.repoId); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "GGUF file metadata is unavailable." }); }
+    }),
+  localAiRuntimeRelease: protectedProcedure.query(async () => {
+    try { return await getKoboldCppRuntimeRelease(); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Official KoboldCpp release metadata is unavailable." }); }
+  }),
+  localAiInstallRuntime: protectedProcedure
+    .input(z.object({ tag: z.string().min(1).max(100), sizeBytes: z.number().int().min(1).max(500 * 1024 ** 2), sha256: z.string().regex(/^[a-f0-9]{64}$/i) }).strict())
+    .mutation(async ({ ctx, input }) => {
+    try { return await startKoboldCppRuntimeInstall(ctx.user.id, input); }
+    catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Runtime installation could not be started." }); }
+  }),
+  localAiDownloadModel: protectedProcedure
+    .input(z.object({
+      repoId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/),
+      filename: z.string().min(1).max(500),
+      revision: z.string().regex(/^[a-f0-9]{40}$/i),
+      expectedSha256: z.string().regex(/^[a-f0-9]{64}$/i),
+      expectedSizeBytes: z.number().int().min(4).max(200 * 1024 ** 3),
+    }).strict())
+    .mutation(async ({ ctx, input }) => {
+      try { return await startHuggingFaceModelDownload(ctx.user.id, input); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "GGUF download could not be started." }); }
+    }),
+  localAiSetupJob: protectedProcedure
+    .input(z.object({ jobId: z.string().regex(/^[a-f0-9]{32}$/) }).strict())
+    .query(({ ctx, input }) => {
+      try { return getLocalAiSetupJob(ctx.user.id, input.jobId); }
+      catch (error) { throw new TRPCError({ code: "NOT_FOUND", message: error instanceof Error ? error.message : "Setup job is unavailable." }); }
+    }),
+  localAiDiscoverModels: protectedProcedure.mutation(async ({ ctx }) => {
+    try { return await discoverLocalAiModels(ctx.user.id); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Local model discovery failed." }); }
+  }),
+  localAiRecommendation: protectedProcedure.query(async ({ ctx }) => {
+    try { return await getLocalAiRecommendation(ctx.user.id); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "A local model recommendation could not be calculated." }); }
+  }),
+  localAiUpdatePreferences: protectedProcedure
+    .input(z.object({
+      selectionProfile: z.enum(["BALANCE", "PERFORMANCE", "FAST"]).optional(),
+      providerMode: z.enum(["AUTO", "FREELLMAPI", "KOBOLDCPP"]).optional(),
+      selectedModelId: z.string().regex(/^localai_[a-f0-9]{32}$/).nullable().optional(),
+      automaticSwitchingEnabled: z.boolean().optional(),
+      fastMinimumQualityScore: z.number().min(0).max(100).nullable().optional(),
+      fastMinimumReliabilityScore: z.number().min(0).max(1).nullable().optional(),
+      maxPeakRamMb: z.number().positive().nullable().optional(),
+      maxCpuUtilizationPercent: z.number().min(0).max(100).nullable().optional(),
+      scoringWeights: z.object({ quality: z.number().min(0).max(1), speed: z.number().min(0).max(1), ramEfficiency: z.number().min(0).max(1), reliability: z.number().min(0).max(1), startup: z.number().min(0).max(1) }).optional(),
+    }).strict())
+    .mutation(async ({ ctx, input }) => {
+      try { return await updateLocalAiPreferences(ctx.user.id, input); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Local AI preferences could not be saved." }); }
+    }),
+  localAiActivateModel: protectedProcedure
+    .input(z.object({ modelId: z.string().regex(/^localai_[a-f0-9]{32}$/) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await activateLocalAiModel(ctx.user.id, input.modelId); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Model activation failed verification." }); }
+    }),
+  localAiRenameModel: protectedProcedure
+    .input(z.object({ modelId: z.string().regex(/^localai_[a-f0-9]{32}$/), filename: z.string().trim().min(1).max(160) }).strict())
+    .mutation(async ({ ctx, input }) => {
+      try { return await renameLocalAiModel(ctx.user.id, input.modelId, input.filename); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Model rename failed." }); }
+    }),
+  localAiDeleteModel: protectedProcedure
+    .input(z.object({ modelId: z.string().regex(/^localai_[a-f0-9]{32}$/) }).strict())
+    .mutation(async ({ ctx, input }) => {
+      try { return await deleteLocalAiModel(ctx.user.id, input.modelId); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Model deletion failed." }); }
+    }),
+  localAiRunBenchmark: protectedProcedure
+    .input(z.object({ modelId: z.string().regex(/^localai_[a-f0-9]{32}$/) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await runLocalAiBenchmarkForModel(ctx.user.id, input.modelId); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Local model benchmark did not complete with verified evidence." }); }
+    }),
+  localAiStopModel: protectedProcedure.mutation(async () => {
+    try { return await stopLocalAiModel(); }
+    catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "KoboldCpp shutdown was not verified." }); }
+  }),
+  localAiHybridTest: protectedProcedure
+    .input(z.object({ prompt: z.string().trim().min(2).max(2_000) }))
+    .mutation(async ({ ctx, input }) => {
+      try { return await runHybridInferenceTest(ctx.user.id, input.prompt); }
+      catch (error) { throw new TRPCError({ code: "PRECONDITION_FAILED", message: error instanceof Error ? error.message : "Hybrid inference did not complete." }); }
+    }),
   selfCapabilityInspection: protectedProcedure.query(({ ctx }) => requestSelfCapabilityInspection(ctx.user.id)),
   capabilityAwareness: protectedProcedure.query(async ({ ctx }) => {
     const report = await buildCapabilityReport(ctx.user.id);
@@ -985,11 +1126,203 @@ export const ryzeRouter = router({
       try { return await rollbackSkillTreeEntry(ctx.user.id, input.skillId, input.targetRevision); }
       catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill rollback failed." }); }
     }),
+  capabilityGapProposals: adminProcedure.query(({ ctx }) => {
+    ownerAuthorization(ctx.user.id, "dashboard");
+    return listCapabilityGapProposals(ctx.user.id);
+  }),
+  prepareCapabilityGapSkillDraft: adminProcedure
+    .input(z.object({
+      proposalRevisionId: z.string().trim().regex(/^skillprop_[A-Za-z0-9_-]{10,30}$/),
+      instructionContent: z.string().trim().min(20).max(3600),
+      name: z.string().trim().min(1).max(160).optional(),
+      description: z.string().trim().min(1).max(2000).optional(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await prepareCapabilityGapSkillDraft(ctx.user.id, input); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Capability-gap skill draft could not be prepared." }); }
+    }),
+  capabilityGapSkillDraftReview: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/) }))
+    .query(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await reviewCapabilityGapSkillDraft(ctx.user.id, input.revisionId); }
+      catch (error) { throw new TRPCError({ code: "NOT_FOUND", message: error instanceof Error ? error.message : "Capability-gap skill draft was not found." }); }
+    }),
+  validateCapabilityGapSkillDraft: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await validateCapabilityGapSkillDraft(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill draft validation failed." }); }
+    }),
+  approveCapabilityGapSkillDraft: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await approveCapabilityGapSkillDraft(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill draft approval failed." }); }
+    }),
+  activateCapabilityGapSkillDraft: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await activateCapabilityGapSkillDraft(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill draft activation failed." }); }
+    }),
+  disableCapabilityGapSkill: adminProcedure
+    .input(z.object({ skillId: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await disableCapabilityGapSkill(ctx.user.id, input.skillId); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill could not be disabled." }); }
+    }),
+  rollbackCapabilityGapSkill: adminProcedure
+    .input(z.object({ skillId: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80), targetRevision: z.string().trim().regex(/^(?:v?[1-9]\d*(?:\.\d+){0,2})$/i).max(40) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await rollbackCapabilityGapSkill(ctx.user.id, input.skillId, input.targetRevision); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Skill rollback failed." }); }
+    }),
+  coreSkillsList: adminProcedure.query(({ ctx }) => {
+    ownerAuthorization(ctx.user.id, "dashboard");
+    return listCoreSkills(ctx.user.id);
+  }),
+  coreSkillsRegister: adminProcedure.mutation(async ({ ctx }) => {
+    ownerAuthorization(ctx.user.id, "dashboard");
+    try { return await registerCoreSkills(ctx.user.id); }
+    catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skills could not be registered." }); }
+  }),
+  coreSkillRevisionReview: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/) }))
+    .query(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await reviewCoreSkillRevision(ctx.user.id, input.revisionId); }
+      catch (error) { throw new TRPCError({ code: "NOT_FOUND", message: error instanceof Error ? error.message : "Core skill revision was not found." }); }
+    }),
+  validateCoreSkillRevision: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await validateCoreSkillRevision(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skill validation failed." }); }
+    }),
+  approveCoreSkillRevision: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await approveCoreSkillRevision(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skill approval failed." }); }
+    }),
+  activateCoreSkillRevision: adminProcedure
+    .input(z.object({ revisionId: z.string().regex(/^skill_rev_[A-Za-z0-9_-]{14}$/), contentHash: z.string().regex(/^[a-f0-9]{64}$/i) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await activateCoreSkillRevision(ctx.user.id, input.revisionId, input.contentHash); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skill activation failed." }); }
+    }),
+  disableCoreSkill: adminProcedure
+    .input(z.object({ skillId: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await disableCoreSkill(ctx.user.id, input.skillId); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skill could not be disabled." }); }
+    }),
+  rollbackCoreSkill: adminProcedure
+    .input(z.object({ skillId: z.string().trim().regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/).max(80), targetRevision: z.string().trim().regex(/^(?:v?[1-9]\d*(?:\.\d+){0,2})$/i).max(40) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await rollbackCoreSkill(ctx.user.id, input.skillId, input.targetRevision); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Core skill rollback failed." }); }
+    }),
   pendingApprovalRequests: protectedProcedure.query(({ ctx }) => listPendingApprovalRequests(ctx.user.id)),
+  ownerDirectMode: protectedProcedure.query(({ ctx }) => {
+    ownerAuthorization(ctx.user.id, "dashboard");
+    return describeOwnerDirectMode();
+  }),
+  automations: protectedProcedure.query(async ({ ctx }) => {
+    ownerAuthorization(ctx.user.id, "dashboard");
+    return listOwnerAutomations(ctx.user.id);
+  }),
+  createAutomation: protectedProcedure
+    .input(z.object({ name: z.string().trim().min(1).max(120), instruction: z.string().trim().min(1).max(4000), intervalMinutes: z.number().int().min(1).max(525600), firstRunInMinutes: z.number().int().min(0).max(525600).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await createOwnerAutomation({ ownerId: ctx.user.id, ...input }); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Automation could not be created." }); }
+    }),
+  setAutomationStatus: protectedProcedure
+    .input(z.object({ automationId: z.string().min(1).max(100), status: z.enum(["active", "paused"]) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try { return await setOwnerAutomationStatus(ctx.user.id, input.automationId, input.status); }
+      catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Automation could not be updated." }); }
+    }),
+  deleteAutomation: protectedProcedure
+    .input(z.object({ automationId: z.string().min(1).max(100) }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      return { deleted: await deleteOwnerAutomation(ctx.user.id, input.automationId) };
+    }),
+  subagents: protectedProcedure
+    .input(z.object({ parentTaskId: z.string().max(100).optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      return listOwnerSubagents(ctx.user.id, { limit: 30, ...(input?.parentTaskId ? { parentTaskId: input.parentTaskId } : {}) });
+    }),
+  spawnSubagent: protectedProcedure
+    .input(z.object({ goal: z.string().trim().min(8).max(2000), context: z.string().max(4000).optional(), parentTaskId: z.string().max(100).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try {
+        const spawned = await spawnOwnerSubagent({ ownerId: ctx.user.id, goal: input.goal, ...(input.context ? { context: input.context } : {}), ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}) });
+        void spawned.done.catch(() => undefined);
+        return { subagentId: spawned.subagentId, childTaskId: spawned.childTaskId, status: spawned.status };
+      } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Sub-agent could not be spawned." }); }
+    }),
   watchdogIncidents: protectedProcedure.query(({ ctx }) => {
     if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Watchdog incidents are available only in local owner mode." });
     return listRecoveryIncidents(ctx.user.id, 30);
   }),
+  recoveryIncidentLessons: protectedProcedure
+    .input(z.object({ limit: z.number().int().min(1).max(50).optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Recovery incident lessons are available only in local owner mode." });
+      ownerAuthorization(ctx.user.id, "dashboard");
+      return listRecoveryIncidentLessons(ctx.user.id, input?.limit ?? 30);
+    }),
+  resolveRecoveryIncidentLesson: protectedProcedure
+    .input(z.object({
+      memoryId: z.string().trim().min(1).max(100),
+      decision: z.enum(["approve", "reject"]),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Recovery incident lessons are available only in local owner mode." });
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try {
+        return await resolveRecoveryIncidentLesson(ctx.user.id, input.memoryId, input.decision);
+      } catch (error) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Recovery incident lesson could not be resolved." });
+      }
+    }),
+  recoveryIncidentNotifications: protectedProcedure
+    .input(z.object({ limit: z.number().int().min(1).max(50).optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Recovery incident notifications are available only in local owner mode." });
+      ownerAuthorization(ctx.user.id, "dashboard");
+      return listRecoveryIncidentNotifications(ctx.user.id, input?.limit ?? 30);
+    }),
+  retryRecoveryIncidentNotification: protectedProcedure
+    .input(z.object({ incidentId: z.string().trim().min(1).max(64) }))
+    .mutation(async ({ ctx, input }) => {
+      if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Recovery incident notifications are available only in local owner mode." });
+      ownerAuthorization(ctx.user.id, "dashboard");
+      try {
+        return await retryRecoveryIncidentNotification(ctx.user.id, input.incidentId);
+      } catch (error) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Recovery incident notification could not be retried." });
+      }
+    }),
   watchdogActivity: protectedProcedure.query(() => {
     if (!ENV.localMode) throw new TRPCError({ code: "FORBIDDEN", message: "Watchdog activity is available only in local owner mode." });
     return readWatchdogActivity();
@@ -1211,6 +1544,9 @@ export const ryzeRouter = router({
   deleteSession: protectedProcedure
     .input(z.object({ sessionId: z.string().trim().min(1).max(100) }))
     .mutation(({ ctx, input }) => deleteSessionForUser(ctx.user.id, input.sessionId)),
+  deleteSessions: protectedProcedure
+    .input(z.object({ sessionIds: z.array(z.string().trim().min(1).max(100)).min(1).max(1000) }))
+    .mutation(({ ctx, input }) => deleteSessionsForUser(ctx.user.id, input.sessionIds)),
   summarizeSession: protectedProcedure
     .input(z.object({ sessionId: z.string().trim().min(1).max(100) }))
     .mutation(async ({ ctx, input }) => {
@@ -1280,17 +1616,22 @@ export const ryzeRouter = router({
           ? "Task accepted by the local Ryze dashboard."
           : "Task accepted by the PROJECT RYZE hosted sandbox."
       );
+      const directKoboldCppResult =
+        ENV.localMode && action === "safe_analysis"
+          ? await runKoboldCppConversation(owner.userId, task)
+          : null;
       const useOpenCode =
+        !directKoboldCppResult &&
         ENV.localMode &&
         Boolean(ENV.freeLlmApiKey) &&
         action === "safe_analysis";
-      const chatResult = useOpenCode
+      const chatResult = directKoboldCppResult ?? (useOpenCode
         ? await runOpenCodeChat(owner.userId, session.id, task)
-        : await runSafeDemo(owner.userId, { ...task, action });
+        : await runSafeDemo(owner.userId, { ...task, action }));
       const generatedFileId = !useOpenCode && "fileId" in chatResult ? chatResult.fileId : undefined;
       return {
         taskId: task.id,
-        mode: useOpenCode ? ("opencode" as const) : ("demo" as const),
+        mode: directKoboldCppResult ? ("koboldcpp" as const) : useOpenCode ? ("opencode" as const) : ("demo" as const),
         success: chatResult.success,
         ...(generatedFileId ? { fileId: generatedFileId } : {}),
         ...(action === "create_temp_text_file"

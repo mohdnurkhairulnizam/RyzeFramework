@@ -48,6 +48,20 @@ describe("approved immutable Git source snapshots", () => {
     expect(readFileSync(path.join(workspace, "scripts", "check.sh"), "utf8")).toContain("echo safe");
   });
 
+  it("accepts only exact pre-existing regular files and never overwrites mismatched workspace data", () => {
+    const repo = makeRepo();
+    const commit = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    const snapshot = inspectApprovedGitSnapshot({ repositoryRoot: repo, commit, snapshotId: "snapshot_existing_1" });
+    const workspace = mkdtempSync(path.join(os.tmpdir(), "ryze-source-workspace-existing-")); roots.push(workspace);
+    mkdirSync(path.join(workspace, "src"));
+    writeFileSync(path.join(workspace, "src", "safe.ts"), "export const safe = true;\n", { flag: "wx" });
+    expect(() => materializeApprovedGitSnapshot({ snapshot, workspaceRoot: workspace, allowedPaths: ["src"] })).not.toThrow();
+    writeFileSync(path.join(workspace, "src", "safe.ts"), "owner data\n");
+    expect(() => materializeApprovedGitSnapshot({ snapshot, workspaceRoot: workspace, allowedPaths: ["src"] }))
+      .toThrow(/differs from the approved source snapshot/);
+    expect(readFileSync(path.join(workspace, "src", "safe.ts"), "utf8")).toBe("owner data\n");
+  });
+
   it("rejects a full commit that contains a symlink", () => {
     const repo = makeRepo(); symlinkSync("src/safe.ts", path.join(repo, "link.ts"));
     execFileSync("git", ["-C", repo, "add", "link.ts"]); execFileSync("git", ["-C", repo, "commit", "-qm", "symlink"]);

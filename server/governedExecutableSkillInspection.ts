@@ -7,6 +7,7 @@ export type ExecutableSkillPermission = (typeof EXECUTABLE_SKILL_PERMISSIONS)[nu
 export const MAX_SKILL_FILES = 256;
 export const MAX_SKILL_FILE_BYTES = 256 * 1024;
 export const MAX_SKILL_BYTES = 8 * 1024 * 1024;
+export const MAX_SKILL_ARRAY_ITEMS = 100;
 
 export type ExecutableSkillFinding = {
   code: string;
@@ -120,9 +121,11 @@ export function validateSkillJsonSchema(schema: Record<string, unknown>, value: 
     for (const [key, child] of Object.entries(props)) if (key in record) issues.push(...validateSkillJsonSchema(child, record[key], `${where}.${key}`, depth + 1));
   } else if (schema.type === "array") {
     if (!Array.isArray(value)) return [`${where}: array required`];
+    // Validate every item, not just a prefix. No schema can widen this bound.
+    if (value.length > MAX_SKILL_ARRAY_ITEMS) return [`${where}: array exceeds the bounded item limit`];
     if (typeof schema.maxItems === "number" && value.length > schema.maxItems) issues.push(`${where}: too many items`);
     if (typeof schema.minItems === "number" && value.length < schema.minItems) issues.push(`${where}: too few items`);
-    if (schema.items) value.slice(0, 100).forEach((item, index) => issues.push(...validateSkillJsonSchema(schema.items as Record<string, unknown>, item, `${where}[${index}]`, depth + 1)));
+    if (schema.items) value.forEach((item, index) => issues.push(...validateSkillJsonSchema(schema.items as Record<string, unknown>, item, `${where}[${index}]`, depth + 1)));
   } else if (schema.type === "string") {
     if (typeof value !== "string") issues.push(`${where}: string required`);
     else if ((typeof schema.maxLength === "number" && value.length > schema.maxLength) || (typeof schema.minLength === "number" && value.length < schema.minLength)) issues.push(`${where}: string length out of bounds`);

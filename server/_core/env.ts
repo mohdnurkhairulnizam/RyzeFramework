@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { RUNTIME_CONFIG_SCHEMA_VERSION } from "../runtimeConfig";
 import { normalizeFreeLlmApiBaseUrl } from "../freeLlmApiUrl";
-import { normalizeOllamaBaseUrl, parseModelProviderId } from "../modelProviderConfig";
+import { normalizeKoboldCppBaseUrl, normalizeOllamaBaseUrl, parseModelProviderId } from "../modelProviderConfig";
 
 const localDataDir = path.resolve(
   process.env.RYZE_DATA_DIR ||
@@ -34,10 +34,29 @@ function getOllamaBaseUrl() {
   catch { throw new Error("RYZE_OLLAMA_BASE_URL must point to an HTTP loopback Ollama service; remote Ollama endpoints are not allowed."); }
 }
 
+function getKoboldCppBaseUrl() {
+  if (!localMode) return "";
+  const raw = process.env.RYZE_KOBOLDCPP_BASE_URL?.trim() || "http://127.0.0.1:5001/v1";
+  try { return normalizeKoboldCppBaseUrl(raw); }
+  catch { throw new Error("RYZE_KOBOLDCPP_BASE_URL must point to the KoboldCpp HTTP loopback API; remote endpoints are not allowed."); }
+}
+
+function getKoboldCppModelsDirectory() {
+  if (!localMode) return "";
+  const configured = process.env.RYZE_KOBOLDCPP_MODELS_DIR?.trim();
+  const windowsDefault = process.platform === "win32" && process.env.LOCALAPPDATA
+    ? path.join(process.env.LOCALAPPDATA, "RyzeFramework", "RyzeTools", "KoboldCpp", "models")
+    : "";
+  const directory = configured || windowsDefault;
+  if (!directory) return "";
+  if (!path.isAbsolute(directory)) throw new Error("RYZE_KOBOLDCPP_MODELS_DIR must be an absolute local directory.");
+  return path.resolve(directory);
+}
+
 function getModelProvider() {
   if (!localMode) return "freellmapi" as const;
   try { return parseModelProviderId(process.env.RYZE_MODEL_PROVIDER); }
-  catch { throw new Error("RYZE_MODEL_PROVIDER must be 'freellmapi' or 'ollama'."); }
+  catch { throw new Error("RYZE_MODEL_PROVIDER must be 'freellmapi', 'ollama', or 'koboldcpp'."); }
 }
 
 export const ENV = {
@@ -58,6 +77,9 @@ export const ENV = {
   ryzeModelProvider: getModelProvider(),
   ollamaBaseUrl: getOllamaBaseUrl(),
   ollamaModel: localMode ? process.env.RYZE_OLLAMA_MODEL?.trim() ?? "" : "",
+  koboldCppBaseUrl: getKoboldCppBaseUrl(),
+  koboldCppModel: localMode ? process.env.RYZE_KOBOLDCPP_MODEL?.trim() ?? "" : "",
+  koboldCppModelsDirectory: getKoboldCppModelsDirectory(),
   openCodeBaseUrl: localMode ? process.env.RYZE_OPENCODE_BASE_URL ?? "http://127.0.0.1:4096" : "",
   openCodeServerUsername: localMode ? process.env.RYZE_OPENCODE_SERVER_USERNAME ?? "opencode" : "",
   openCodeServerPassword: localMode ? process.env.RYZE_OPENCODE_SERVER_PASSWORD ?? "" : "",

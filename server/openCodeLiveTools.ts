@@ -1,6 +1,7 @@
 import { assertNonSecretContent } from "./nonSecretContent";
 import { configureExecutableSkillApprovalVerifier, registerExecutableSkillTools } from "./governedExecutableSkills";
 import { verifyAndConsumeExecutableSkillApproval } from "./executableSkillApproval";
+import { verifyExecutableSkillApprovalWithOwnerDirect } from "./ownerDirectMode";
 import { registerGovernedDesktopTool } from "./governedDesktopTools";
 import { registerGovernedAccountTools } from "./governedAccountServices";
 import { z } from "zod";
@@ -18,6 +19,8 @@ import { requestSelfCapabilityInspection } from "./selfCapabilityInspection";
 import { buildCapabilityReport, inspectCapabilityReportWithoutPersistence } from "./capabilityAnswer";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
+import { OWNER_AUTOMATION_MAX_INTERVAL_MINUTES, OWNER_AUTOMATION_MIN_INTERVAL_MINUTES, createOwnerAutomation, listOwnerAutomations, setOwnerAutomationStatus } from "./ownerAutomations";
+import { OWNER_SUBAGENT_CONTEXT_MAX, OWNER_SUBAGENT_GOAL_MAX, OWNER_SUBAGENT_GOAL_MIN, getOwnerSubagent, listOwnerSubagents, spawnOwnerSubagent } from "./ownerSubagents";
 
 const selfCapabilityInput = z.object({}).strict();
 const selfCapabilityResult = z.object({
@@ -325,6 +328,118 @@ export function createOpenCodeLiveToolRegistry(): OpenCodeToolRegistry {
     timeoutMs: 5_000,
     maxResultBytes: 5_000,
   });
-  configureExecutableSkillApprovalVerifier(verifyAndConsumeExecutableSkillApproval); registerExecutableSkillTools(registry); registerGovernedDesktopTool(registry); registerGovernedAccountTools(registry);
+  configureExecutableSkillApprovalVerifier(verifyExecutableSkillApprovalWithOwnerDirect); registerExecutableSkillTools(registry); registerGovernedDesktopTool(registry); registerGovernedAccountTools(registry); registerOwnerAutomationTools(registry); registerOwnerSubagentTools(registry);
   return registry;
+}
+
+const subagentSpawnInput = z.object({ goal: z.string().trim().min(OWNER_SUBAGENT_GOAL_MIN).max(OWNER_SUBAGENT_GOAL_MAX), context: z.string().max(OWNER_SUBAGENT_CONTEXT_MAX).optional() }).strict();
+const subagentViewSchema = z.object({
+  id: z.string().max(100), parentTaskId: z.string().max(100).nullable(), goal: z.string().max(2000), status: z.enum(["running", "completed", "failed"]),
+  childTaskId: z.string().max(100), summary: z.string().max(4000).nullable(), createdAt: z.string().max(40).nullable(), completedAt: z.string().max(40).nullable(),
+}).strict();
+const subagentSpawnResult = z.object({ subagentId: z.string().max(100), childTaskId: z.string().max(100), status: z.literal("running"), note: z.string().max(300) }).strict();
+const subagentStatusInput = z.object({ subagentId: z.string().min(1).max(100).optional() }).strict();
+const subagentStatusResult = z.object({ subagents: z.array(subagentViewSchema).max(50) }).strict();
+
+export function registerOwnerSubagentTools(registry: OpenCodeToolRegistry): void {
+  registry.register({
+    name: "ryze_spawn_subagent",
+    description: "Spawn a bounded sub-agent that works on one goal in its own session and task while the main agent continues. Returns immediately with a subagentId; poll ryze_subagent_status for the outcome and summary.",
+    risk: "L2_CONTROLLED_EXECUTION",
+    inputSchema: { type: "object", properties: { goal: { type: "string", minLength: OWNER_SUBAGENT_GOAL_MIN, maxLength: OWNER_SUBAGENT_GOAL_MAX }, context: { type: "string", maxLength: OWNER_SUBAGENT_CONTEXT_MAX } }, required: ["goal"], additionalProperties: false },
+    validateInput: value => subagentSpawnInput.parse(value),
+    execute: async (rawInput, context) => {
+      if (!context) throw new Error("Owner context is required.");
+      const input = subagentSpawnInput.parse(rawInput);
+      const spawned = await spawnOwnerSubagent({ ownerId: context.ownerId, goal: input.goal, ...(input.context ? { context: input.context } : {}) });
+      void spawned.done.catch(() => undefined);
+      return { subagentId: spawned.subagentId, childTaskId: spawned.childTaskId, status: spawned.status, note: "The sub-agent runs in the background. Call ryze_subagent_status to read its status and summary." };
+    },
+    validateResult: value => subagentSpawnResult.parse(value),
+    timeoutMs: 10_000,
+    maxResultBytes: 4_000,
+  });
+  registry.register({
+    name: "ryze_subagent_status",
+    description: "Read the status, goal and summary of the authenticated owner's sub-agents, or one sub-agent when subagentId is given.",
+    risk: "L0_READ",
+    inputSchema: { type: "object", properties: { subagentId: { type: "string", minLength: 1, maxLength: 100 } }, additionalProperties: false },
+    validateInput: value => subagentStatusInput.parse(value),
+    execute: async (rawInput, context) => {
+      if (!context) throw new Error("Owner context is required.");
+      const input = subagentStatusInput.parse(rawInput);
+      if (input.subagentId) {
+        const found = await getOwnerSubagent(context.ownerId, input.subagentId);
+        if (!found) throw new Error("Sub-agent not found for this owner.");
+        return { subagents: [found] };
+      }
+      return { subagents: await listOwnerSubagents(context.ownerId, { limit: 20 }) };
+    },
+    validateResult: value => subagentStatusResult.parse(value),
+    timeoutMs: 5_000,
+    maxResultBytes: 40_000,
+  });
+}
+
+const automationScheduleInput = z.object({
+  name: z.string().trim().min(1).max(120),
+  instruction: z.string().trim().min(1).max(4000),
+  intervalMinutes: z.number().int().min(OWNER_AUTOMATION_MIN_INTERVAL_MINUTES).max(OWNER_AUTOMATION_MAX_INTERVAL_MINUTES),
+  firstRunInMinutes: z.number().int().min(0).max(OWNER_AUTOMATION_MAX_INTERVAL_MINUTES).optional(),
+}).strict();
+const automationViewSchema = z.object({
+  id: z.string().max(100), name: z.string().max(120), instruction: z.string().max(4000), intervalMinutes: z.number().int(), status: z.enum(["active", "paused"]),
+  nextRunAt: z.string().max(40), lastRunAt: z.string().max(40).nullable(), lastTaskId: z.string().max(100).nullable(), lastOutcome: z.enum(["completed", "failed"]).nullable(), runCount: z.number().int(), createdAt: z.string().max(40).nullable(),
+}).strict();
+const automationScheduleResult = z.object({ automationId: z.string().max(100), name: z.string().max(120), status: z.enum(["active", "paused"]), intervalMinutes: z.number().int(), nextRunAt: z.string().max(40), note: z.string().max(300) }).strict();
+const automationListResult = z.object({ automations: z.array(automationViewSchema).max(50) }).strict();
+const automationStatusInput = z.object({ automationId: z.string().min(1).max(100), status: z.enum(["active", "paused"]) }).strict();
+
+export function registerOwnerAutomationTools(registry: OpenCodeToolRegistry): void {
+  registry.register({
+    name: "ryze_schedule_automation",
+    description: "Create a recurring owner automation: an instruction Ryze re-runs on a fixed interval (minutes) while it is running. Each run is a normal owner task executed through the same agent pipeline and audited.",
+    risk: "L1_LOCAL_WRITE",
+    inputSchema: { type: "object", properties: { name: { type: "string", minLength: 1, maxLength: 120 }, instruction: { type: "string", minLength: 1, maxLength: 4000 }, intervalMinutes: { type: "integer", minimum: OWNER_AUTOMATION_MIN_INTERVAL_MINUTES, maximum: OWNER_AUTOMATION_MAX_INTERVAL_MINUTES }, firstRunInMinutes: { type: "integer", minimum: 0, maximum: OWNER_AUTOMATION_MAX_INTERVAL_MINUTES } }, required: ["name", "instruction", "intervalMinutes"], additionalProperties: false },
+    validateInput: value => automationScheduleInput.parse(value),
+    execute: async (rawInput, context) => {
+      if (!context) throw new Error("Owner context is required.");
+      const input = automationScheduleInput.parse(rawInput);
+      const created = await createOwnerAutomation({ ownerId: context.ownerId, ...input });
+      return { automationId: created.id, name: created.name, status: created.status, intervalMinutes: created.intervalMinutes, nextRunAt: created.nextRunAt, note: "The automation runs while Ryze is running. Pause or delete it from Settings or with ryze_set_automation_status." };
+    },
+    validateResult: value => automationScheduleResult.parse(value),
+    timeoutMs: 5_000,
+    maxResultBytes: 4_000,
+  });
+  registry.register({
+    name: "ryze_list_automations",
+    description: "List the authenticated owner's recurring automations with status, interval, next run time, run count and last outcome.",
+    risk: "L0_READ",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    validateInput: value => z.object({}).strict().parse(value),
+    execute: async (_input, context) => {
+      if (!context) throw new Error("Owner context is required.");
+      const rows = await listOwnerAutomations(context.ownerId, 50);
+      return { automations: rows };
+    },
+    validateResult: value => automationListResult.parse(value),
+    timeoutMs: 5_000,
+    maxResultBytes: 40_000,
+  });
+  registry.register({
+    name: "ryze_set_automation_status",
+    description: "Pause or resume one of the authenticated owner's recurring automations. Resuming schedules the next run immediately.",
+    risk: "L1_LOCAL_WRITE",
+    inputSchema: { type: "object", properties: { automationId: { type: "string", minLength: 1, maxLength: 100 }, status: { type: "string", enum: ["active", "paused"] } }, required: ["automationId", "status"], additionalProperties: false },
+    validateInput: value => automationStatusInput.parse(value),
+    execute: async (rawInput, context) => {
+      if (!context) throw new Error("Owner context is required.");
+      const input = automationStatusInput.parse(rawInput);
+      return setOwnerAutomationStatus(context.ownerId, input.automationId, input.status);
+    },
+    validateResult: value => automationViewSchema.parse(value),
+    timeoutMs: 5_000,
+    maxResultBytes: 10_000,
+  });
 }

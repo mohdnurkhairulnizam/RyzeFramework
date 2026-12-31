@@ -16,6 +16,7 @@ const journal = await import("./governedActionJournal");
 const evolution = await import("./governedSelfEvolution");
 const materializer = await import("./governedOpenCodeArtifactMaterializer");
 const revisionStore = await import("./governedRevisionStore");
+const sandbox = await import("./sandboxBoundary");
 
 class FakeChild extends EventEmitter {
   stdout = new EventEmitter();
@@ -24,6 +25,25 @@ class FakeChild extends EventEmitter {
   killed: string[] = [];
   kill(signal?: NodeJS.Signals) { this.killed.push(signal ?? "SIGTERM"); setImmediate(() => this.emit("close", null, signal ?? "SIGTERM")); return true; }
 }
+
+function authorizedDirectFixture(boundary = sandbox.ownerAuthorizedUnsafeBoundary({
+  id: "unsafe-host",
+  mechanism: "owner-authorized-direct-host-execution-uncontained",
+  launcherDigest: () => crypto.createHash("sha256").update("test-only-unsafe-host-fixture").digest("hex"),
+  run: async () => { throw new Error("The direct-launch fixture must never invoke provider.run."); },
+}, "TEST ONLY — synthetic OpenCode process, not production containment evidence.")) {
+  return {
+    boundary,
+    provider: {
+      id: "unsafe-host" as const,
+      mechanism: "owner-authorized-direct-host-execution-uncontained",
+      launcherDigest: () => crypto.createHash("sha256").update("test-only-unsafe-host-fixture").digest("hex"),
+      run: async () => { throw new Error("The direct-launch fixture must never invoke provider.run."); },
+    },
+  };
+}
+
+const directExecution = { resolveExecutionProvider: async () => authorizedDirectFixture() };
 
 beforeAll(async () => { await db.getDb(); await db.ensureLocalOwner(); });
 afterAll(async () => { await db.closeDb(); vi.unstubAllEnvs(); rmSync(dataRoot, { recursive: true, force: true }); });
@@ -43,7 +63,7 @@ describe("governed OpenCode process runner", () => {
   it("uses the fixed command and records bounded successful output", async () => {
     const child = new FakeChild();
     const calls: string[][] = [];
-    const promise = runner.runGovernedOpenCodeProcess(makeInput("success"), { command: "fake-opencode", spawn: (command, args) => { calls.push([command, ...args]); return child as never; } });
+    const promise = runner.runGovernedOpenCodeProcess(makeInput("success"), { ...directExecution, command: "fake-opencode", spawn: (command, args) => { calls.push([command, ...args]); return child as never; } });
     await new Promise(resolve => setTimeout(resolve, 20));
     child.stdout.emit("data", "safe-result");
     child.emit("close", 0, null);
@@ -59,7 +79,7 @@ describe("governed OpenCode process runner", () => {
   it("cancels and kills a running process", async () => {
     const child = new FakeChild();
     const controller = new AbortController();
-    const promise = runner.runGovernedOpenCodeProcess(makeInput("cancel", controller.signal), { spawn: () => child as never });
+    const promise = runner.runGovernedOpenCodeProcess(makeInput("cancel", controller.signal), { ...directExecution, spawn: () => child as never });
     await new Promise(resolve => setTimeout(resolve, 20));
     controller.abort();
     const result = await promise;
@@ -72,7 +92,7 @@ describe("governed OpenCode process runner", () => {
     const controller = new AbortController();
     const removeListener = vi.spyOn(controller.signal, "removeEventListener");
     const input = makeInput("late-cancel", controller.signal);
-    const promise = runner.runGovernedOpenCodeProcess(input, { spawn: () => child as never });
+    const promise = runner.runGovernedOpenCodeProcess(input, { ...directExecution, spawn: () => child as never });
     await new Promise(resolve => setTimeout(resolve, 20));
     child.emit("close", 0, null);
     const result = await promise;
@@ -92,7 +112,7 @@ describe("governed OpenCode process runner", () => {
     const child = new FakeChild();
     const input = makeInput("output");
     (input.workspace as { limits: typeof input.workspace.limits }).limits = { ...input.workspace.limits, maxBytes: 16 };
-    const promise = runner.runGovernedOpenCodeProcess(input, { spawn: () => child as never });
+    const promise = runner.runGovernedOpenCodeProcess(input, { ...directExecution, spawn: () => child as never });
     await new Promise(resolve => setTimeout(resolve, 20));
     child.stdout.emit("data", "12345678901234567890");
     const result = await promise;
@@ -104,7 +124,7 @@ describe("governed OpenCode process runner", () => {
     const child = new FakeChild();
     const input = makeInput("timeout");
     (input.workspace as { limits: typeof input.workspace.limits }).limits = { ...input.workspace.limits, maxSeconds: 0.01 };
-    const result = await runner.runGovernedOpenCodeProcess(input, { spawn: () => child as never });
+    const result = await runner.runGovernedOpenCodeProcess(input, { ...directExecution, spawn: () => child as never });
     expect(result.status).toBe("timed_out");
     expect(child.killed.length).toBeGreaterThan(0);
   });
@@ -112,7 +132,7 @@ describe("governed OpenCode process runner", () => {
   it("records unexpected OpenCode termination as a bounded failed execution", async () => {
     const child = new FakeChild();
     const input = makeInput("signal");
-    const promise = runner.runGovernedOpenCodeProcess(input, { spawn: () => child as never });
+    const promise = runner.runGovernedOpenCodeProcess(input, { ...directExecution, spawn: () => child as never });
     await new Promise(resolve => setTimeout(resolve, 20));
     child.emit("close", null, "SIGKILL");
     const result = await promise;
@@ -134,7 +154,7 @@ describe("governed OpenCode process runner", () => {
         artifacts: [{ path: "artifacts/result.json", bytes: 20, digest: "b".repeat(64), mediaType: "application/json" }],
         watchdogIncidentRefs: ["incident-runner-evidence.json"],
       },
-    }, { spawn: () => child as never });
+    }, { ...directExecution, spawn: () => child as never });
     await new Promise(resolve => setTimeout(resolve, 20));
     child.stdout.emit("data", "safe-result");
     child.emit("close", 0, null);
@@ -165,7 +185,7 @@ describe("governed OpenCode process runner", () => {
     });
     fs.mkdirSync(path.join(revisionStore.governedRevisionStoreRoot(), "revisions", crypto.createHash("sha256").update(input.workspace.sourceSnapshot).digest("hex")), { recursive: true });
     fs.writeFileSync(path.join(revisionStore.governedRevisionStoreRoot(), "revisions", crypto.createHash("sha256").update(input.workspace.sourceSnapshot).digest("hex"), "revision-manifest.json"), "{}\n");
-    const resultPromise = runner.runGovernedOpenCodeProcess({ ...input, retainWorkspaceOnSuccess: true, evidence: { changedFiles: [{ path: "skills/example.ts", change: "added", bytes: Buffer.byteLength(content), digest }], artifacts: [] } }, { spawn: (_command, _args, options) => { fs.mkdirSync(path.join(options.cwd, "skills"), { recursive: true }); fs.writeFileSync(path.join(options.cwd, "skills/example.ts"), content); return child as never; } });
+    const resultPromise = runner.runGovernedOpenCodeProcess({ ...input, retainWorkspaceOnSuccess: true, evidence: { changedFiles: [{ path: "skills/example.ts", change: "added", bytes: Buffer.byteLength(content), digest }], artifacts: [] } }, { ...directExecution, spawn: (_command, _args, options) => { fs.mkdirSync(path.join(options.cwd, "skills"), { recursive: true }); fs.writeFileSync(path.join(options.cwd, "skills/example.ts"), content); return child as never; } });
     await new Promise(resolve => setTimeout(resolve, 20));
     child.emit("close", 0, null);
     const result = await resultPromise;
@@ -173,5 +193,57 @@ describe("governed OpenCode process runner", () => {
     await expect(materializer.materializeSuccessfulOpenCodeWorkspace({ proposal, workspace: input.workspace, result, checkpointId: "checkpoint_materialize" })).resolves.toBe("sha256:materialized");
     expect(revisionStore.readGovernedActiveRevision()).toBe("sha256:materialized");
     workspace.cleanupWorkspace(input.workspace.workspaceId);
+  });
+
+  it("rejects an unauthorized direct launch before journal creation or spawn", async () => {
+    const input = makeInput("unauthorized");
+    const spawn = vi.fn(() => { throw new Error("Direct spawn must not be reached."); });
+    await expect(runner.runGovernedOpenCodeProcess(input, { spawn })).rejects.toThrow(/Owner-provider gateway BLOCKED/);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await journal.listActionJournal("owner:1", input.jobId)).toEqual([]);
+    expect(fs.existsSync(input.workspace.root)).toBe(false);
+  });
+
+  it("fails a safe-boundary request closed before journal, materialization or direct spawn", async () => {
+    const input = { ...makeInput("safe-request"), requireContainment: true };
+    const spawn = vi.fn(() => { throw new Error("Direct spawn must not be reached."); });
+    await expect(runner.runGovernedOpenCodeProcess(input, { ...directExecution, spawn })).rejects.toThrow(/Owner-provider gateway BLOCKED/);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await journal.listActionJournal("owner:1", input.jobId)).toEqual([]);
+    expect(fs.existsSync(input.workspace.root)).toBe(false);
+  });
+
+  it("does not mistake an enforced provider probe for an actually contained direct spawn", async () => {
+    const input = { ...makeInput("probe-only"), requireContainment: true };
+    const spawn = vi.fn(() => { throw new Error("Direct spawn must not be reached."); });
+    await expect(runner.runGovernedOpenCodeProcess(input, {
+      spawn,
+      resolveExecutionProvider: async () => ({ ...authorizedDirectFixture(), boundary: {
+        status: "enforced", provider: "windows-appcontainer-job", mechanism: "synthetic-verified-probe",
+        providerEgress: "broker-required", childProcessCoverage: "verified", filesystemIsolation: "verified",
+      } }),
+    })).rejects.toThrow(/no actual provider-backed OpenCode gateway\/launch/);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await journal.listActionJournal("owner:1", input.jobId)).toEqual([]);
+    expect(fs.existsSync(input.workspace.root)).toBe(false);
+  });
+
+  it("preserves owner-authorized direct convenience mode only as explicit uncontained evidence", async () => {
+    const child = new FakeChild();
+    const input = makeInput("uncontained-evidence");
+    const promise = runner.runGovernedOpenCodeProcess(input, { ...directExecution, spawn: () => child as never });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    child.emit("close", 0, null);
+    const result = await promise;
+    expect(result.status).toBe("succeeded");
+    expect(result.executionBoundary).toMatchObject({
+      status: "authorized-unsafe", provider: "unsafe-host", childProcessCoverage: "not-verified", filesystemIsolation: "not-verified",
+      reason: expect.stringContaining("UNCONTAINED HOST MODE"),
+    });
+    const rows = await journal.listActionJournal("owner:1", input.jobId);
+    expect(rows[0].status).toBe("succeeded");
+    expect(rows[0].evidence).toContain('"containmentAccepted":false');
+    expect(rows[0].evidence).toContain("UNCONTAINED HOST MODE");
+    expect(rows[0].evidence).not.toContain("containmentAccepted\":true");
   });
 });

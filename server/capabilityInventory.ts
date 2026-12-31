@@ -11,6 +11,7 @@ import { createOpenCodeLiveToolRegistry } from "./openCodeLiveTools";
 import { listCatalogAdapterProposals } from "./catalogAdapterPersistence";
 import { readRuntimeIdentity, type RuntimeIdentity } from "./runtimeIdentity";
 import { describeExecutableSkillCapabilities } from "./governedExecutableSkills";
+import { describeOwnerDirectMode } from "./ownerDirectMode";
 import { inspectSandboxBoundary } from "./sandboxBoundary";
 import { configuredExternalConsultationProfile } from "./governedExternalConsultationRuntime";
 import { describeModelProvider, getSelectedModelProviderHealth, modelProviderSettingsFromEnvironment, type ModelProviderHealth, type ModelProviderProfile } from "./modelProvider";
@@ -24,6 +25,7 @@ import { describeModelProvider, getSelectedModelProviderHealth, modelProviderSet
  * owner-facing disposition is derived from those states.
  */
 export const CAPABILITY_INVENTORY_VERSION = "capability-inventory-v2" as const;
+const UNCONTAINED_DETAIL = "UNCONTAINED HOST MODE — no filesystem, network, or descendant-process isolation is claimed. Workspace declarations and endpoint probes are not OS containment.";
 
 export const CAPABILITY_STATES = [
   "present_in_source", "installed", "registered", "loaded", "enabled", "configured",
@@ -240,17 +242,17 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
 
   // Core AI conversation
   const chatStates: CapabilityState[] = ["present_in_source", "installed", "registered"];
-  if (identity.openCodeConfigState === "generated") chatStates.push("loaded");
+  if (identity.openCodeConfigState === "generated") chatStates.push("configured");
   if (integration.openCode === "connected") chatStates.push("connected");
   if (integration.freeLlmApi === "connected") chatStates.push("healthy");
-  if (integration.chatReady) chatStates.push("enabled", "tested");
+  if (integration.chatReady) chatStates.push("enabled");
   else if (!identity.localMode || integration.openCode === "not_configured" || integration.freeLlmApi === "not_configured") chatStates.push("needs_setup");
   if (integration.openCode === "unavailable" || integration.freeLlmApi === "unavailable" || integration.freeLlmApi === "unauthorized") chatStates.push("degraded");
   entries.push(makeEntry({
     id: "ai.conversation", label: "Conversation through OpenCode and the configured AI gateway", category: "core_ai",
     description: "Ryze understands requests, plans, and answers using OpenCode with the configured model gateway.",
     states: chatStates,
-    detail: integration.freeLlmApi === "unauthorized" ? "The AI gateway rejected its key (HTTP 401); update the key in Ryze Settings." : `OpenCode ${integration.openCode}; gateway ${integration.freeLlmApi}; model ${ENV.freeLlmApiModel || "not set"}.`,
+    detail: integration.freeLlmApi === "unauthorized" ? "The AI gateway rejected its key (HTTP 401); update the key in Ryze Settings." : `OpenCode ${integration.openCode}; gateway ${integration.freeLlmApi}; model ${ENV.freeLlmApiModel || "not set"}. Generated profile/exposed declarations; actual agent loading and invocation are not observed by these probes. Endpoint health is not proof of valid inference.`,
   }));
   const plannerProviderStates: CapabilityState[] = ["present_in_source", "installed", "registered"];
   if (plannerProvider.profile.configured) plannerProviderStates.push("configured");
@@ -269,25 +271,25 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   const governedSourceReady = Boolean(ENV.governedSourceRepositoryRoot && ENV.governedSourceCommit);
   nativeStates.push(governedSourceReady ? "configured" : "needs_setup");
   entries.push(makeEntry({
-    id: "opencode.native_workspace_tools", label: "OpenCode native inspection, edit, and test tools in governed workspaces", category: "core_ai",
-    description: "Inside an owner-approved isolated workspace, OpenCode can read, edit, run tests and builds, and repair work; Ryze validates, approves, and promotes the result.",
+    id: "opencode.native_workspace_tools", label: "OpenCode native tool declarations for governed workspaces", category: "core_ai",
+    description: "Governed build/repair declarations remain subject to owner permissions and an actual verified provider-backed launch. Direct-host owner mode is UNCONTAINED HOST MODE; source configuration does not verify native editing or test execution.",
     states: nativeStates,
-    detail: governedSourceReady ? "A governed source revision is configured for self-evolution workspaces." : "Set the governed source repository revision to enable governed OpenCode development.",
+    detail: governedSourceReady ? "A governed source revision is configured. Generated profile/exposed declarations; actual agent loading and invocation are not observed by these probes. Direct-host execution is UNCONTAINED HOST MODE, not OS containment evidence." : "Set the governed source repository revision to enable governed OpenCode development; direct-host execution remains UNCONTAINED HOST MODE.",
   }));
   entries.push(makeEntry({
     id: "opencode.native_chat_shell", label: "Shell, arbitrary file, and network tools in ordinary chat", category: "core_ai",
-    description: "Ordinary conversations intentionally cannot run shell commands, edit arbitrary files, or use generic HTTP.",
+    description: "Direct unrestricted shell, arbitrary local-file, and generic HTTP tools are not exposed in ordinary chat; connected Browser Use and owner-authorized account integrations are reported separately.",
     states: ["present_in_source", "registered", "unavailable"],
-    detail: "Denied by Ryze's OpenCode permission policy for the chat agent (deny-all except Ryze-scoped tools).",
+    detail: "The native tool layer remains deny-by-default except for registered Ryze tools and configured MCP integrations. This does not disable an explicitly requested action supported by a connected, owner-scoped integration; each integration enforces its own scope and approval rules.",
   }));
 
   // Registered Ryze tools
   const tools = (dependencies.listTools ?? (() => createOpenCodeLiveToolRegistry().list().map(tool => ({ name: tool.name, description: tool.description, risk: tool.risk }))))();
   for (const tool of tools.slice(0, 40)) {
     const states: CapabilityState[] = ["present_in_source", "installed", "registered"];
-    if (exposed.has(tool.name)) states.push("loaded", "enabled");
+    if (exposed.has(tool.name)) states.push("configured");
     else states.push("unavailable");
-    let detail = exposed.has(tool.name) ? "Registered by Ryze and exposed to the active OpenCode agent. Invocation success must be verified from an actual tool result; registration is not a test." : "Registered in Ryze but not exposed to the active OpenCode agent profile; restart Ryze to regenerate the OpenCode configuration.";
+    let detail = exposed.has(tool.name) ? "Registered by Ryze and declared in the generated OpenCode profile. Actual agent loading and invocation are not observed by these probes. Invocation success must be verified from an actual tool result; registration is not a test." : "Registered in Ryze but not exposed in the generated OpenCode profile; restart Ryze to regenerate the OpenCode configuration. Actual agent loading is not verified.";
     if (tool.name === "ryze_simulate_controlled_script") {
       states.push("pending_approval");
       detail = "Simulation only; requires owner confirmation in the Ryze dashboard.";
@@ -392,6 +394,8 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   const wakeRunning = dependencies.wakeLoopRunning?.() ?? true;
   entries.push(makeEntry({ id: "timers.application_wake", label: "Application-native scheduled tasks", category: "communication", description: "Processes Ryze application task deadlines during the separate five-second wake loop.", states: wakeRunning ? ["present_in_source", "installed", "registered", "configured", "enabled", "healthy"] : ["present_in_source", "installed", "registered", "degraded"], detail: wakeRunning ? "Application wake loop is running; this does not establish health of the separate Telegram timer runner." : "Application wake loop is not running in this process." }));
   entries.push(makeEntry({ id: "timers.telegram_runner", label: "Telegram timer API and Python delivery runner", category: "communication", description: "Separately managed loopback API and Python process that persists, dispatches, and retries Telegram reminder deliveries.", states: timerRunnerHealthy ? ["present_in_source", "installed", "registered", "configured", "enabled", "connected", "healthy"] : ["present_in_source", "installed", "registered", "configured", "degraded"], detail: timerRunnerHealthy ? "Loopback health endpoint responded with the fixed service identity and healthy status; no timer records or credentials were inspected." : "Separate loopback timer runner did not return a valid bounded health response; application wake-loop status does not prove this service is healthy." }));
+  entries.push(makeEntry({ id: "owner.subagents", label: "Sub-agent spawning", category: "governed_execution", description: "Spawn bounded sub-agents that work on one goal in their own session and task while the main agent continues; status and summaries are recorded per owner.", states: ["present_in_source", "installed", "registered", "enabled"], detail: "Live tools ryze_spawn_subagent and ryze_subagent_status run each sub-agent through the same chat pipeline, planner binding, bridge and audit as the main agent." }));
+  entries.push(makeEntry({ id: "owner.automations", label: "Recurring owner automations", category: "service", description: "Owner instructions that Ryze re-runs on a fixed interval through the same chat pipeline while Ryze is running.", states: wakeRunning ? ["present_in_source", "installed", "registered", "enabled", "healthy"] : ["present_in_source", "installed", "registered", "degraded"], detail: wakeRunning ? "Due automations fire during the five-second wake loop; each run creates an owner task and is audited." : "The wake loop is not running in this process, so automations cannot fire." }));
   entries.push(makeEntry({ id: "wake.loop", label: "Wake loop for approved work", category: "service", description: "Executes only exact owner-approved governed work every five seconds.", states: wakeRunning ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "degraded"], detail: wakeRunning ? "Running with the Ryze server." : "Not running in this process." }));
   entries.push(makeEntry({ id: "database.local", label: "Local database health", category: "service", description: "SQLite store for tasks, approvals, journal, and settings.", states: ["present_in_source", "installed", "configured", dbOk ? "healthy" : "degraded"], detail: dbOk ? "SQLite reachable." : "SQLite health could not be confirmed." }));
   const watchdogStates: CapabilityState[] = ["present_in_source", "installed"];
@@ -402,18 +406,20 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   entries.push(makeEntry({ id: "self-awareness.inspection", label: "Runtime self-inspection", category: "service", description: "Inspect Ryze's own tools, skills, adapters, providers, and health on demand.", states: exposed.has("ryze_inspect_capabilities") ? ["present_in_source", "installed", "registered", "loaded", "enabled", "tested", "healthy"] : ["present_in_source", "installed", "registered", "tested", "unavailable"], detail: exposed.has("ryze_inspect_capabilities") ? "Exposed to the active OpenCode agent and answered natively in conversation." : "Available in Ryze but not exposed to the active OpenCode agent." }));
 
   // Governed execution
+  const directMode = describeOwnerDirectMode();
+  entries.push(makeEntry({ id: "owner.direct_mode", label: "Owner Direct Mode", category: "governed_execution", description: "The owner's instruction is the approval: OpenCode tool calls run at the full risk ceiling without per-call confirmation, and executable-skill approvals are issued once per exact binding. Every call is still audited and owner-scoped.", states: directMode.enabled ? ["present_in_source", "installed", "registered", "enabled", "configured"] : ["present_in_source", "installed", "registered"], detail: directMode.detail }));
   entries.push(makeEntry({ id: "governed.image_generation", label: "Image generation (local SVG recipe)", category: "governed_execution", description: "Creates a bounded SVG image after one exact owner approval; no external provider.", states: masterCode ? ["present_in_source", "installed", "registered", "configured", "tested", "authorized"] : ["present_in_source", "installed", "registered", "needs_setup"], detail: masterCode ? "Requires one master-code approval per request." : "Set the master approval code in Settings." }));
   entries.push(makeEntry({
     id: "governed.opencode_self_evolution", label: "Governed OpenCode self-evolution", category: "governed_execution",
-    description: "Inspect Ryze's own source in an isolated workspace, prepare an exact change, test it, obtain owner approval, checkpoint, promote, verify, and roll back on failure.",
+    description: "Inspect Ryze's own source in a governed workspace, prepare an exact change, obtain owner approval, checkpoint, promote, verify, and roll back on failure. Direct-host execution is UNCONTAINED HOST MODE; workspace filesystem restrictions are not an OS boundary.",
     states: ["present_in_source", "installed", "registered", ...(governedSourceReady ? ["configured" as CapabilityState] : ["needs_setup" as CapabilityState]), ...(masterCode ? ["authorized" as CapabilityState] : [])],
     detail: governedSourceReady ? "Governed source revision configured." : "Configure the governed source repository to enable self-evolution workspaces.",
   }));
   entries.push(makeEntry({
     id: "governed.specialist_delegation", label: "Governed internal specialist delegation", category: "governed_execution",
-    description: "Creates owner-bound specialist plans with isolated workspace paths and explicit permissions that are never inherited from a parent task.",
+    description: "Creates owner-bound specialist plans with governed workspace paths and explicit permissions that are never inherited from a parent task. Direct-host build/repair execution is UNCONTAINED HOST MODE.",
     states: ["present_in_source", "installed", "registered", "enabled", "needs_setup", "unavailable"],
-    detail: "Filesystem read-only protection is separate from process execution. Eligible build/repair specialists use governed OpenCode workspaces. Researcher execution is permitted only after a runtime probe verifies OS isolation (Linux network namespace + Landlock, or Windows AppContainer + Job Object with descendant termination); it fails closed when that probe is unavailable. Research has no direct network access: external retrieval is only through the HTTPS egress broker for exact owner-allowlisted origins, and an empty allowlist disables external fetch. Durable assignment, restart reconciliation, cancellation, and evidence are persisted separately.",
+    detail: "Filesystem read-only protection is separate from process execution. Eligible build/repair specialists use governed direct-host workspaces only with explicit owner-authorized unsafe-host policy; this is UNCONTAINED HOST MODE, not OS isolation or native edit/test acceptance. Safe launches fail closed until a complete provider-backed gateway is verified. Researcher bridge tools require a runtime-verified OS boundary; the OpenCode model host itself remains uncontained. Research external retrieval is only through the HTTPS egress broker for exact owner-allowlisted origins. Durable assignment, restart reconciliation, cancellation, and evidence are persisted separately; uncertain work is not replayed.",
   }));
   entries.push(makeEntry({
     id: "governed.external_consultation", label: "Adviser-only external consultation", category: "governed_execution",
@@ -441,7 +447,7 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
   // Accounts and services
 
   // Stage 3 governed-execution contributions (runtime-probed, not claims).
-  for (const contribution of [describeExecutableSkillCapabilities, describeGovernedDesktopCapabilities, () => describeGovernedAccountCapabilities(), async () => { const boundary = await inspectSandboxBoundary(); const usable = boundary.status === "enforced" || boundary.status === "authorized-unsafe"; return [{ id: "governed.os_sandbox", label: "Verified OS sandbox boundary", category: "governed_execution" as const, description: "Runtime-probed OS containment (Linux network namespace + Landlock; Windows AppContainer + Job Object) or explicit owner-authorized direct host execution.", states: (usable ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"]) as CapabilityState[], requiresOwnerAction: !usable, detail: `status=${boundary.status}; provider=${boundary.provider}; mechanism=${boundary.mechanism}; launcherDigest=${boundary.evidence?.launcherDigest ?? "none"}; probedAt=${boundary.evidence?.probedAt ?? "none"}` }]; }]) {
+  for (const contribution of [describeExecutableSkillCapabilities, describeGovernedDesktopCapabilities, () => describeGovernedAccountCapabilities(), async () => { const boundary = await inspectSandboxBoundary(); const enforced = boundary.status === "enforced"; const uncontained = boundary.status === "authorized-unsafe"; return [{ id: "governed.os_sandbox", label: "Verified OS sandbox boundary", category: "governed_execution" as const, description: "Runtime-probed OS containment; owner-authorized direct host execution is explicitly uncontained and is not security acceptance.", states: (enforced ? ["present_in_source", "installed", "enabled", "healthy"] : uncontained ? ["present_in_source", "installed", "configured", "needs_setup"] : ["present_in_source", "installed", "unavailable"]) as CapabilityState[], requiresOwnerAction: !enforced, detail: `${uncontained ? UNCONTAINED_DETAIL + " " : ""}status=${boundary.status}; provider=${boundary.provider}; mechanism=${boundary.mechanism}; launcherDigest=${boundary.evidence?.launcherDigest ?? "none"}; probedAt=${boundary.evidence?.probedAt ?? "none"}` }]; }]) {
     try {
       const existing = new Set(entries.map(entry => entry.id));
       for (const entry of await contribution()) if (!existing.has(entry.id)) entries.push(makeEntry({ ...entry, detail: `${entry.detail} Runtime-probed ${new Date().toISOString()}.` }));
@@ -453,7 +459,8 @@ export async function buildCapabilityInventory(userId: number, dependencies: Cap
     identity,
     entries,
     limitations: [
-      "Ordinary chat has no shell, arbitrary-file, or generic network access; those tools exist only inside governed workspaces.",
+      "Ordinary chat is deny-by-default for unrestricted native shell, arbitrary-file, and generic network tools; separately approved owner integrations retain their own scopes. A generated deny-all profile is not an OS process boundary.",
+      "Generated profile/exposed declarations are not proof of agent loading or invocation success; catalog health is not proof of inference. Governed direct-host execution is UNCONTAINED HOST MODE unless a provider-backed launch is independently verified.",
       "Researcher operations execute inside a runtime-probed OS sandbox (Linux network namespace + Landlock; Windows AppContainer + Job Object); network fetch is only via the allowlisted HTTPS egress broker. Residual risk: the OpenCode model process itself runs unsandboxed on loopback with the local gateway; verify on the owner's Windows device via the live-test guide.",
       "A registered capability is not proof that its provider or account is healthy.",
       "No credentials, secrets, or private file contents are read for this report.",

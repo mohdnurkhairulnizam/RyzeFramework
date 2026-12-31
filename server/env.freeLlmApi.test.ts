@@ -47,3 +47,45 @@ describe("FreeLLMAPI endpoint validation", () => {
     expect((await loadEnv()).freeLlmApiBaseUrl).toBe("");
   });
 });
+
+describe("KoboldCpp endpoint validation", () => {
+  it("defaults to the loopback API and accepts KoboldCpp as a local provider", async () => {
+    vi.stubEnv("RYZE_LOCAL_MODE", "true");
+    vi.stubEnv("RYZE_MODEL_PROVIDER", "koboldcpp");
+    const env = await loadEnv();
+    expect(env.ryzeModelProvider).toBe("koboldcpp");
+    expect(env.koboldCppBaseUrl).toBe("http://127.0.0.1:5001/v1");
+    expect(env.koboldCppModel).toBe("");
+    expect(env.koboldCppModelsDirectory).toBe("");
+  });
+
+  it("accepts loopback root or /v1 only and rejects remote or credential-bearing URLs", async () => {
+    vi.stubEnv("RYZE_LOCAL_MODE", "true");
+    vi.stubEnv("RYZE_KOBOLDCPP_BASE_URL", "http://localhost:5001");
+    expect((await loadEnv()).koboldCppBaseUrl).toBe("http://localhost:5001/v1");
+
+    for (const url of ["http://192.168.1.2:5001/v1", "https://127.0.0.1:5001/v1", "http://user:pass@127.0.0.1:5001/v1", "http://127.0.0.1:5001/v1?token=x", "http://127.0.0.1:5001/anything"]) {
+      vi.stubEnv("RYZE_KOBOLDCPP_BASE_URL", url);
+      await expect(loadEnv()).rejects.toThrow(/loopback/);
+    }
+  });
+
+  it("does not enable the local KoboldCpp endpoint outside local mode", async () => {
+    vi.stubEnv("RYZE_LOCAL_MODE", "false");
+    vi.stubEnv("RYZE_MODEL_PROVIDER", "koboldcpp");
+    vi.stubEnv("RYZE_KOBOLDCPP_BASE_URL", "http://127.0.0.1:5001/v1");
+    vi.stubEnv("RYZE_KOBOLDCPP_MODELS_DIR", "/tmp/ignored");
+    const env = await loadEnv();
+    expect(env.ryzeModelProvider).toBe("freellmapi");
+    expect(env.koboldCppBaseUrl).toBe("");
+    expect(env.koboldCppModelsDirectory).toBe("");
+  });
+
+  it("accepts only an explicitly configured absolute managed model directory in local mode", async () => {
+    vi.stubEnv("RYZE_LOCAL_MODE", "true");
+    vi.stubEnv("RYZE_KOBOLDCPP_MODELS_DIR", "/tmp/ryze-models");
+    expect((await loadEnv()).koboldCppModelsDirectory).toBe("/tmp/ryze-models");
+    vi.stubEnv("RYZE_KOBOLDCPP_MODELS_DIR", "relative/models");
+    await expect(loadEnv()).rejects.toThrow(/absolute local directory/);
+  });
+});

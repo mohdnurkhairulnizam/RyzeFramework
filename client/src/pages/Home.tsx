@@ -4,6 +4,7 @@ import MemoryGovernancePanel from "@/components/MemoryGovernancePanel";
 import SkillCatalogPanel from "@/components/SkillCatalogPanel";
 import SelfCapabilityPanel from "@/components/SelfCapabilityPanel";
 import CatalogAdapterReviewPanel from "@/components/CatalogAdapterReviewPanel";
+import LocalAiControlCenter, { type LocalAiControlSnapshot, type LocalAiRecommendation, type LocalAiSetupJob, type LocalAiRuntimeRelease, type LocalAiModelFiles, type OperatingProfile, type PreferenceValue } from "@/components/LocalAiControlCenter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
+import { useTheme } from "@/contexts/ThemeContext";
 import { FILE_RETENTION_MS } from "@shared/fileRetention";
 import {
   Activity,
@@ -22,7 +24,6 @@ import {
   ChevronRight,
   CircleAlert,
   CloudUpload,
-  ClipboardCheck,
   Copy,
   Download,
   ExternalLink,
@@ -46,6 +47,10 @@ import {
   UserRound,
   Eye,
   XCircle,
+  Cpu,
+  Check,
+  Moon,
+  Sun,
 } from "lucide-react";
 import {
   ChangeEvent,
@@ -57,7 +62,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-type View = "workspace" | "capability" | "memory" | "files" | "catalog" | "settings";
+type View = "workspace" | "capability" | "memory" | "files" | "catalog" | "settings" | "localAi";
 
 const viewItems: { id: View; label: string; icon: typeof Activity }[] = [
   { id: "workspace", label: "Workspace", icon: Activity },
@@ -66,6 +71,7 @@ const viewItems: { id: View; label: string; icon: typeof Activity }[] = [
   { id: "files", label: "File manifest", icon: FolderOpen },
   { id: "catalog", label: "Skills & catalogs", icon: Sparkles },
   { id: "settings", label: "Settings", icon: Settings2 },
+  { id: "localAi", label: "Local AI", icon: Cpu },
 ];
 
 function formatDate(value: Date | string | null | undefined) {
@@ -74,6 +80,25 @@ function formatDate(value: Date | string | null | undefined) {
     dateStyle: "medium",
     timeStyle: "short",
   });
+}
+
+function buildMasterDiagnosticLog(tasks: any[], logs: any[]) {
+  const taskById = new Map(tasks.map(task => [task.id, task]));
+  const lines = [
+    "RYZE MASTER DIAGNOSTIC LOG",
+    `Generated: ${new Date().toISOString()}`,
+    "Scope: owner task activity only; credentials, prompts, raw provider bodies and private file contents are excluded.",
+    "",
+  ];
+  const ordered = [...logs].sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
+  for (const log of ordered.slice(0, 360)) {
+    const task = taskById.get(log.taskId);
+    const taskLabel = task ? `${task.action ?? "task"} ${task.status ?? "unknown"}${task.lifecycleState ? `/${task.lifecycleState}` : ""}` : "task unavailable";
+    const message = String(log.message ?? "").replace(/[\r\n]+/g, " ").slice(0, 2000);
+    lines.push(`[${new Date(log.createdAt ?? 0).toISOString()}] [${String(log.level ?? "info").toUpperCase()}] [${log.actor ?? "system"}] [${taskLabel}] ${message}`);
+  }
+  if (!ordered.length) lines.push("No task activity has been recorded yet.");
+  return lines.join("\n");
 }
 
 function statusTone(status: string) {
@@ -184,16 +209,15 @@ function LocalLogin() {
 
 export default function Home() {
   const { isAuthenticated, loading: authLoading } = useAuth();
+  const { theme, setTheme } = useTheme();
   const utils = trpc.useUtils();
   const { data, isLoading, error } = trpc.ryze.dashboard.useQuery(undefined, {
     enabled: isAuthenticated,
     refetchInterval: 2200,
   });
-  const exportQuery = trpc.ryze.exportData.useQuery(undefined, {
-    enabled: false,
-  });
   const [activeView, setActiveView] = useState<View>("workspace");
   const [activeSessionId, setActiveSessionId] = useState<string | undefined>();
+  const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(new Set());
   const [telegramCode, setTelegramCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [prompt, setPrompt] = useState("");
   const [settings, setSettings] = useState({
@@ -208,6 +232,128 @@ export default function Home() {
   });
   const uploadInput = useRef<HTMLInputElement>(null);
   const localBuild = import.meta.env.VITE_LOCAL_MODE === "true";
+  const localAiControl = trpc.ryze.localAiControl.useQuery(undefined, {
+    enabled: localBuild && isAuthenticated,
+    refetchInterval: 5000,
+  });
+  const localAiRecommendation = trpc.ryze.localAiRecommendation.useQuery(undefined, {
+    enabled: localBuild && isAuthenticated,
+    refetchInterval: 10000,
+  });
+  const [localAiModelSearchText, setLocalAiModelSearchText] = useState("");
+  const [localAiRepoId, setLocalAiRepoId] = useState("");
+  const [runtimeReleaseRequested, setRuntimeReleaseRequested] = useState(false);
+  const [localAiSetupJobId, setLocalAiSetupJobId] = useState("");
+  const localAiModelSearch = trpc.ryze.localAiModelSearch.useQuery({ query: localAiModelSearchText || "gguf" }, {
+    enabled: localBuild && isAuthenticated && localAiModelSearchText.length >= 2,
+    staleTime: 30000,
+  });
+  const localAiModelFiles = trpc.ryze.localAiModelFiles.useQuery({ repoId: localAiRepoId || "unsloth/Qwen3-1.7B-GGUF" }, {
+    enabled: localBuild && isAuthenticated && Boolean(localAiRepoId),
+    staleTime: 60000,
+  });
+  const localAiRuntimeRelease = trpc.ryze.localAiRuntimeRelease.useQuery(undefined, {
+    enabled: localBuild && isAuthenticated && runtimeReleaseRequested,
+    staleTime: 300000,
+  });
+  const localAiSetupJob = trpc.ryze.localAiSetupJob.useQuery({ jobId: localAiSetupJobId || "00000000000000000000000000000000" }, {
+    enabled: localBuild && isAuthenticated && Boolean(localAiSetupJobId),
+    refetchInterval: query => query.state.data?.status === "running" ? 1000 : false,
+  });
+  const [localAiHybridResult, setLocalAiHybridResult] = useState<{ provider?: string; model?: string; output?: string; error?: string; completedAt?: string }>();
+  const [localAiBenchmarkError, setLocalAiBenchmarkError] = useState("");
+  const refreshLocalAi = async () => {
+    await Promise.all([localAiControl.refetch(), localAiRecommendation.refetch()]);
+  };
+  const localAiDiscoverModels = trpc.ryze.localAiDiscoverModels.useMutation({
+    onSuccess: async result => {
+      await refreshLocalAi();
+      toast.success(`Discovery scanned ${result.scanned} file(s), registered ${result.registered.length}, rejected ${result.rejected.length}${result.truncated ? " (scan limit reached)" : ""}.`);
+    },
+    onError: error => toast.error(error.message),
+  });
+  const localAiUpdatePreferences = trpc.ryze.localAiUpdatePreferences.useMutation({
+    onSuccess: async () => { await refreshLocalAi(); toast.success("Local AI preference saved."); },
+    onError: error => toast.error(error.message),
+  });
+  const localAiActivateModel = trpc.ryze.localAiActivateModel.useMutation({
+    onSuccess: async () => { await refreshLocalAi(); toast.success("Model activation completed and verified."); },
+    onError: error => toast.error(error.message),
+  });
+  const localAiRenameModel = trpc.ryze.localAiRenameModel.useMutation({
+    onSuccess: async result => { await refreshLocalAi(); toast.success(`Model renamed to ${result.displayName}.`); },
+    onError: error => toast.error(error.message),
+  });
+  const localAiDeleteModel = trpc.ryze.localAiDeleteModel.useMutation({
+    onSuccess: async result => { await refreshLocalAi(); toast.success(`Deleted ${result.filename}.`); },
+    onError: error => toast.error(error.message),
+  });
+  const localAiStopModel = trpc.ryze.localAiStopModel.useMutation({
+    onSuccess: async result => { await refreshLocalAi(); toast.success(result.stopped ? "KoboldCpp runtime stop verified." : "Stop request returned."); },
+    onError: error => toast.error(error.message),
+  });
+  const localAiHybridTest = trpc.ryze.localAiHybridTest.useMutation({
+    onSuccess: result => {
+      setLocalAiHybridResult({ provider: result.providerId, output: result.text, completedAt: new Date().toISOString() });
+      void refreshLocalAi();
+    },
+    onError: error => { setLocalAiHybridResult({ error: error.message, completedAt: new Date().toISOString() }); toast.error(error.message); },
+  });
+  const localAiBenchmark = trpc.ryze.localAiRunBenchmark.useMutation({
+    onSuccess: async result => {
+      await refreshLocalAi();
+      toast.success(`Benchmark run ${result.status}${result.verified ? " · verified" : " · not verified"}.`);
+    },
+    onError: error => { setLocalAiBenchmarkError(error.message); toast.error(error.message); },
+  });
+  const runLocalAiBenchmark = (modelId: string) => {
+    setLocalAiBenchmarkError("");
+    localAiBenchmark.mutate({ modelId });
+  };
+  const localAiInstallRuntime = trpc.ryze.localAiInstallRuntime.useMutation({
+    onSuccess: result => { setLocalAiSetupJobId(result.jobId); toast.success(`Runtime setup started for ${result.release.tag}; progress will appear here.`); },
+    onError: error => toast.error(error.message),
+  });
+  const localAiDownloadModel = trpc.ryze.localAiDownloadModel.useMutation({
+    onSuccess: result => { setLocalAiSetupJobId(result.jobId); toast.success(`GGUF download started for ${result.filename}; it will not be activated automatically.`); },
+    onError: error => toast.error(error.message),
+  });
+  const checkLocalAiRuntimeRelease = () => {
+    if (runtimeReleaseRequested) void localAiRuntimeRelease.refetch();
+    else setRuntimeReleaseRequested(true);
+  };
+  const searchLocalAiModels = (query: string) => {
+    if (query === localAiModelSearchText) void localAiModelSearch.refetch();
+    else setLocalAiModelSearchText(query);
+  };
+  const retryLocalAiModelDownload = (request: NonNullable<LocalAiSetupJob["retryRequest"]>) => {
+    localAiDownloadModel.mutate(request);
+  };
+  const downloadLocalAiModelFile = (file: LocalAiModelFiles["files"][number]) => {
+    const details = localAiModelFiles.data;
+    if (!details || details.repoId !== localAiRepoId) { toast.error("Refresh this repository's file metadata before downloading."); return; }
+    localAiDownloadModel.mutate({ repoId: details.repoId, filename: file.name, revision: details.revision, expectedSha256: file.sha256, expectedSizeBytes: file.sizeBytes });
+  };
+  const saveLocalAiProfile = (selectionProfile: OperatingProfile) => localAiUpdatePreferences.mutate({ selectionProfile });
+  const updateLocalAiPreference = (key: string, value: PreferenceValue): void => {
+    const preferences = localAiControl.data?.preferences;
+    if (!preferences) { toast.error("Owner preferences are not available yet."); return; }
+    if (key.startsWith("scoringWeights.")) {
+      const dimension = key.slice("scoringWeights.".length) as keyof typeof preferences.scoringWeights;
+      const weights = { ...preferences.scoringWeights, [dimension]: Number(value) };
+      if (Math.abs(Object.values(weights).reduce((sum, weight) => sum + weight, 0) - 1) > 1e-9)
+        { toast.error("Scoring weights must sum to 1. Update the set so their total remains 1."); return; }
+      localAiUpdatePreferences.mutate({ scoringWeights: weights });
+      return;
+    }
+    const allowed = ["providerMode", "selectedModelId", "automaticSwitchingEnabled", "fastMinimumQualityScore", "fastMinimumReliabilityScore", "maxPeakRamMb", "maxCpuUtilizationPercent"] as const;
+    if (!allowed.includes(key as typeof allowed[number])) { toast.error("Unsupported Local AI preference."); return; }
+    const next = value === "" ? null : value;
+    localAiUpdatePreferences.mutate({ [key]: next } as Parameters<typeof localAiUpdatePreferences.mutate>[0]);
+  };
+  useEffect(() => {
+    if (localAiSetupJob.data?.status === "completed") void refreshLocalAi();
+  }, [localAiSetupJob.data?.jobId, localAiSetupJob.data?.status]);
   const integrationStatus = trpc.ryze.integrationStatus.useQuery(undefined, {
     enabled: localBuild && isAuthenticated,
     refetchInterval: 10000,
@@ -215,6 +361,10 @@ export default function Home() {
   const selfCapabilityInspection = trpc.ryze.selfCapabilityInspection.useQuery(undefined, {
     enabled: isAuthenticated,
     refetchInterval: 15000,
+  });
+  const ownerDirectMode = trpc.ryze.ownerDirectMode.useQuery(undefined, {
+    enabled: localBuild && isAuthenticated,
+    refetchInterval: 30000,
   });
   const pendingApprovals = trpc.ryze.pendingApprovalRequests.useQuery(undefined, {
     enabled: localBuild && isAuthenticated,
@@ -371,7 +521,9 @@ export default function Home() {
         );
       else
         toast.success(
-          result.mode === "opencode"
+            result.mode === "koboldcpp"
+            ? "KoboldCpp replied directly; OpenCode and tools were not invoked."
+            : result.mode === "opencode"
             ? "OpenCode replied through FreeLLMAPI."
             : "Ryze completed the safe local demo workflow."
         );
@@ -382,7 +534,7 @@ export default function Home() {
     onSuccess: async session => {
       setActiveSessionId(session.id);
       await refresh();
-      toast.success("New sandbox session created.");
+      toast.success("New session created.");
     },
     onError: mutationError => toast.error(`New chat could not be created: ${mutationError.message}`),
   });
@@ -391,6 +543,15 @@ export default function Home() {
       if (activeSessionId === result.sessionId) setActiveSessionId(undefined);
       await refresh();
       toast.success("Session deleted.");
+    },
+    onError: mutationError => toast.error(mutationError.message),
+  });
+  const deleteSessions = trpc.ryze.deleteSessions.useMutation({
+    onSuccess: async result => {
+      setSelectedSessionIds(new Set());
+      if (activeSessionId && result.sessionIds.includes(activeSessionId)) setActiveSessionId(undefined);
+      await refresh();
+      toast.success(`${result.sessionIds.length} session${result.sessionIds.length === 1 ? "" : "s"} deleted.`);
     },
     onError: mutationError => toast.error(mutationError.message),
   });
@@ -417,23 +578,6 @@ export default function Home() {
     },
     onError: mutationError => toast.error(mutationError.message),
   });
-  const operationalBaseline = trpc.ryze.operationalBaseline.useMutation({
-    onSuccess: result => {
-      setBaselineConsole(result.consoleText);
-      void refresh();
-      toast.success(
-        result.ok
-          ? "Operational baseline check completed."
-          : "Baseline check finished with an issue. Review the console."
-      );
-    },
-    onError: mutationError => {
-      setBaselineConsole(
-        `RYZE OPERATIONAL BASELINE FAILED\n\n${mutationError.message}`
-      );
-      toast.error(mutationError.message);
-    },
-  });
   const [selectedPrivateBackup, setSelectedPrivateBackup] = useState("");
   const privateBackup = trpc.ryze.privateBackup.useMutation({
     onSuccess: async result => { setSelectedPrivateBackup(result.backupDirectory); await utils.ryze.privateBackups.invalidate(); toast.success("Full migration snapshot created and selected."); },
@@ -447,14 +591,11 @@ export default function Home() {
   useEffect(() => {
     if (!selectedPrivateBackup && privateBackups.data?.[0]) setSelectedPrivateBackup(privateBackups.data[0].backupPath);
   }, [privateBackups.data, selectedPrivateBackup]);
-  const [baselineConsole, setBaselineConsole] = useState("");
   const updateSettings = trpc.ryze.updateSettings.useMutation({
     onSuccess: async () => {
       await refresh();
       setSettings(current => ({ ...current, selfModificationApprovalCode: "" }));
-      toast.success(
-        "Safe sandbox settings saved. External actions remain disabled."
-      );
+        toast.success("Settings saved.");
     },
   });
 
@@ -481,6 +622,27 @@ export default function Home() {
     [data?.tasks, activeSessionId]
   );
 
+  const orderedSessions = useMemo(
+    () => [...(data?.sessions ?? [])].sort((a, b) => new Date(b.updatedAt ?? 0).getTime() - new Date(a.updatedAt ?? 0).getTime()),
+    [data?.sessions]
+  );
+
+  async function saveSelectedContext() {
+    const ids = Array.from(selectedSessionIds);
+    if (!ids.length) return toast.error("Select at least one session first.");
+    let saved = 0;
+    for (const sessionId of ids) {
+      try {
+        await summarizeSession.mutateAsync({ sessionId });
+        saved += 1;
+      } catch {
+        // Continue so one empty session does not prevent saving the rest.
+      }
+    }
+    setSelectedSessionIds(new Set());
+    if (saved) toast.success(`Saved context for ${saved} session${saved === 1 ? "" : "s"}.`);
+  }
+
   const logsFor = (taskId: string) =>
     (data?.logs ?? [])
       .filter(log => log.taskId === taskId)
@@ -488,7 +650,7 @@ export default function Home() {
 
   async function onSubmitTask() {
     if (prompt.trim().length < 2)
-      return toast.error("Describe a safe sandbox action first.");
+      return toast.error("Describe the action you want Ryze to perform first.");
     await submitTask.mutateAsync({
       sessionId: activeSessionId,
       prompt: prompt.trim(),
@@ -500,7 +662,7 @@ export default function Home() {
     event.target.value = "";
     if (!file) return;
     if (file.size > 5 * 1024 * 1024)
-      return toast.error("The safe sandbox accepts files up to 5 MB.");
+      return toast.error("Files must be 5 MB or smaller.");
     const allowed = [
       "text/plain",
       "text/markdown",
@@ -529,21 +691,6 @@ export default function Home() {
     });
   }
 
-  async function downloadExport() {
-    const response = await exportQuery.refetch();
-    if (!response.data) return toast.error("The export is not available yet.");
-    const blob = new Blob([JSON.stringify(response.data, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `project-ryze-sandbox-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast.success("Portable sandbox export downloaded.");
-  }
-
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className="mb-5 grid grid-cols-3 gap-2">
@@ -552,13 +699,13 @@ export default function Home() {
         <Metric label="Failed" value={failedTasks.length} tone="rose" />
       </div>
       <div className="mb-4 flex items-center justify-between px-2">
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+        <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">
           Control deck
         </p>
         <div className="size-2 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(110,231,183,0.9)]" />
       </div>
       <nav className="space-y-1">
-        {viewItems.map(item => {
+        {viewItems.filter(item => localBuild || item.id !== "localAi").map(item => {
           const Icon = item.icon;
           const selected = activeView === item.id;
           return (
@@ -566,10 +713,10 @@ export default function Home() {
               key={item.id}
               onClick={() => setActiveView(item.id)}
               className={cn(
-                "flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left text-sm transition-all",
+                "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium transition-all",
                 selected
                   ? "bg-gradient-to-r from-cyan-400/15 to-blue-500/10 text-cyan-100 shadow-[inset_0_0_0_1px_rgba(103,232,249,0.12)]"
-                  : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"
+                  : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
               )}
             >
               <Icon
@@ -583,61 +730,36 @@ export default function Home() {
           );
         })}
       </nav>
-      <div className="mt-7 flex items-center justify-between px-2">
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+      <div className="mt-6 rounded-xl border border-white/10 bg-white/[0.025] p-3">
+        <div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">Theme</p><span className="text-xs font-medium text-slate-300">{theme === "dark" ? "Dark" : "Light"}</span></div>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <button onClick={() => setTheme("dark")} className={cn("flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold", theme === "dark" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-400 hover:bg-white/[0.06] hover:text-white")} aria-pressed={theme === "dark"}><Moon className="size-3.5" /> Dark</button>
+          <button onClick={() => setTheme("light")} className={cn("flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold", theme === "light" ? "bg-cyan-300/15 text-cyan-200" : "text-slate-400 hover:bg-white/[0.06] hover:text-white")} aria-pressed={theme === "light"}><Sun className="size-3.5" /> Light</button>
+        </div>
+      </div>
+      <div className="mt-6 flex items-center justify-between px-2">
+        <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">
           Sessions
         </p>
-        <button
-          onClick={() => createSession.mutate({})}
-          disabled={createSession.isPending}
-          className="text-cyan-300 transition hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-          aria-label="Create sandbox session"
-        >
-          <Plus className="size-4" />
-        </button>
+        <div className="flex items-center gap-2">
+          {orderedSessions.length ? <button onClick={() => setSelectedSessionIds(selectedSessionIds.size === orderedSessions.length ? new Set() : new Set(orderedSessions.map(session => session.id)))} className="text-xs font-medium text-slate-300 hover:text-white">{selectedSessionIds.size === orderedSessions.length ? "Clear" : "Select all"}</button> : null}
+          <button onClick={() => createSession.mutate({})} disabled={createSession.isPending} className="text-cyan-300 transition hover:text-white disabled:cursor-not-allowed disabled:opacity-50" aria-label="Create session"><Plus className="size-4" /></button>
+        </div>
       </div>
+      {selectedSessionIds.size ? <div className="mt-2 grid grid-cols-2 gap-2"><button onClick={saveSelectedContext} disabled={summarizeSession.isPending} className="min-h-9 rounded-lg bg-cyan-300/15 px-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-300/25 disabled:opacity-50">Save context</button><button onClick={() => { if (window.confirm(`Delete ${selectedSessionIds.size} selected session${selectedSessionIds.size === 1 ? "" : "s"}?`)) deleteSessions.mutate({ sessionIds: Array.from(selectedSessionIds) }); }} disabled={deleteSessions.isPending} className="min-h-9 rounded-lg bg-rose-400/10 px-2 text-xs font-semibold text-rose-200 hover:bg-rose-400/20 disabled:opacity-50">Delete selected</button></div> : null}
       <div className="mt-2 space-y-1">
-        {(data?.sessions ?? []).map(session => (
-          <button
-            key={session.id}
-            onClick={() => {
-              setActiveSessionId(session.id);
-              setActiveView("workspace");
-            }}
-            className={cn(
-              "group flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left transition",
-              activeSessionId === session.id
-                ? "bg-white/[0.07] text-white"
-                : "text-slate-400 hover:bg-white/[0.04]"
-            )}
-          >
-            <MessageSquareText
-              className={cn(
-                "size-4 shrink-0",
-                activeSessionId === session.id
-                  ? "text-violet-300"
-                  : "text-slate-600"
-              )}
-            />
-            <span className="truncate text-sm">{session.name}</span>
-            <ChevronRight className="ml-auto size-3.5 opacity-0 transition group-hover:opacity-70" />
-          </button>
-        ))}
+        {orderedSessions.map(session => {
+          const selected = selectedSessionIds.has(session.id);
+          return <div key={session.id} className={cn("group flex items-start gap-2 rounded-xl px-2 py-2 transition", activeSessionId === session.id ? "bg-white/[0.07]" : "hover:bg-white/[0.04]")}>
+            <button onClick={() => setSelectedSessionIds(current => { const next = new Set(current); next.has(session.id) ? next.delete(session.id) : next.add(session.id); return next; })} className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded border", selected ? "border-cyan-300 bg-cyan-300 text-slate-950" : "border-slate-500 text-transparent hover:border-slate-300")} aria-label={`${selected ? "Deselect" : "Select"} ${session.name}`} aria-pressed={selected}>{selected ? <Check className="size-3.5" /> : null}</button>
+            <button onClick={() => { setActiveSessionId(session.id); setActiveView("workspace"); }} className={cn("flex min-w-0 flex-1 items-start gap-2 text-left", activeSessionId === session.id ? "text-white" : "text-slate-300")}><MessageSquareText className={cn("mt-0.5 size-4 shrink-0", activeSessionId === session.id ? "text-violet-300" : "text-slate-500")} /><span className="break-words text-sm leading-5">{session.name}</span><ChevronRight className="ml-auto mt-1 size-3.5 shrink-0 opacity-0 transition group-hover:opacity-70" /></button>
+          </div>;
+        })}
         {!isLoading && !data?.sessions.length ? (
           <p className="rounded-xl border border-dashed border-white/10 px-3 py-3 text-xs leading-5 text-slate-500">
             Your first task creates an isolated testing session.
           </p>
         ) : null}
-      </div>
-      <div className="mt-auto rounded-2xl border border-cyan-300/10 bg-cyan-300/[0.04] p-3.5">
-        <div className="flex items-center gap-2 text-xs font-semibold text-cyan-100">
-          <ShieldCheck className="size-4 text-cyan-300" /> Safe mode enforced
-        </div>
-        <p className="mt-2 text-xs leading-5 text-slate-500">
-          {localBuild
-            ? "OpenCode exposes nine bounded owner-scoped Ryze tools, including self-capability inspection, catalog discovery, an approved weather adapter, governed adapter proposals, and an owner-approved controlled-script simulation. Shell, credentials, and external delivery remain denied."
-            : "Shell, external LLM, email, and Telegram actions are disabled in this hosted test environment."}
-        </p>
       </div>
     </div>
   );
@@ -664,7 +786,7 @@ export default function Home() {
         <div className="ryze-glass mx-auto mt-16 max-w-2xl rounded-3xl p-8">
           <CircleAlert className="mb-4 size-7 text-rose-300" />
           <h1 className="text-2xl font-semibold text-white">
-            Sandbox connection needs attention
+            Ryze connection needs attention
           </h1>
           <p className="mt-3 text-slate-400">{error.message}</p>
           <Button onClick={() => refresh()} className="mt-6">
@@ -711,6 +833,67 @@ export default function Home() {
           onResolveApproval={(id, decision) => resolveApproval.mutate({ id, decision })}
         />
       )}
+      {localBuild && activeView === "localAi" && (
+        <LocalAiControlCenter
+          snapshot={localAiControl.data as unknown as LocalAiControlSnapshot | undefined}
+          recommendation={localAiRecommendation.data as unknown as LocalAiRecommendation | undefined}
+          setup={{
+            searchResults: localAiModelSearch.data,
+            modelDetails: localAiModelFiles.data,
+            runtimeRelease: localAiRuntimeRelease.data,
+            job: localAiSetupJob.data as LocalAiSetupJob | undefined,
+            searching: localAiModelSearch.isFetching,
+            inspecting: localAiModelFiles.isFetching,
+            checkingRuntime: localAiRuntimeRelease.isFetching,
+            startingJob: localAiInstallRuntime.isPending || localAiDownloadModel.isPending,
+            errors: {
+              search: localAiModelSearch.error?.message,
+              files: localAiModelFiles.error?.message,
+              runtime: localAiRuntimeRelease.error?.message,
+            },
+          }}
+          pending={{
+            refresh: localAiControl.isFetching || localAiRecommendation.isFetching,
+            discoverModels: localAiDiscoverModels.isPending,
+            saveProfile: localAiUpdatePreferences.isPending,
+            activateModel: localAiActivateModel.isPending,
+            renameModel: localAiRenameModel.isPending,
+            deleteModel: localAiDeleteModel.isPending,
+            stopRuntime: localAiStopModel.isPending,
+            runBenchmark: localAiBenchmark.isPending,
+            runHybridTextTest: localAiHybridTest.isPending,
+            updatePreference: localAiUpdatePreferences.isPending,
+          }}
+          errors={{
+            refresh: localAiControl.error?.message || localAiRecommendation.error?.message,
+            saveProfile: localAiUpdatePreferences.error?.message,
+            activateModel: localAiActivateModel.error?.message,
+            renameModel: localAiRenameModel.error?.message,
+            deleteModel: localAiDeleteModel.error?.message,
+            stopRuntime: localAiStopModel.error?.message,
+            runBenchmark: localAiBenchmarkError || undefined,
+            runHybridTextTest: localAiHybridTest.error?.message,
+            updatePreference: localAiUpdatePreferences.error?.message,
+          }}
+          results={{ hybridTextTest: localAiHybridResult }}
+          onRefresh={refreshLocalAi}
+          onDiscoverModels={() => localAiDiscoverModels.mutate()}
+          onSaveProfile={saveLocalAiProfile}
+          onActivateModel={modelId => localAiActivateModel.mutate({ modelId })}
+          onRenameModel={(modelId, filename) => localAiRenameModel.mutate({ modelId, filename })}
+          onDeleteModel={modelId => localAiDeleteModel.mutate({ modelId })}
+          onStopRuntime={() => localAiStopModel.mutate()}
+          onRunBenchmark={runLocalAiBenchmark}
+          onRunHybridTextTest={value => localAiHybridTest.mutate({ prompt: value })}
+          onUpdatePreference={updateLocalAiPreference}
+          onSearchModels={searchLocalAiModels}
+          onInspectModelRepo={repoId => setLocalAiRepoId(repoId)}
+          onCheckRuntimeRelease={checkLocalAiRuntimeRelease}
+          onInstallRuntime={(release: LocalAiRuntimeRelease) => localAiInstallRuntime.mutate({ tag: release.tag, sizeBytes: release.sizeBytes, sha256: release.sha256 })}
+          onDownloadModel={downloadLocalAiModelFile}
+          onRetryModelDownload={retryLocalAiModelDownload}
+        />
+      )}
       {activeView === "capability" && (
         <SelfCapabilityPanel
           report={selfCapabilityInspection.data}
@@ -740,8 +923,6 @@ export default function Home() {
           setSettings={setSettings}
           save={() => updateSettings.mutate({ ...settings, selfModificationApprovalCode: settings.selfModificationApprovalCode.trim() || undefined })}
           saving={updateSettings.isPending}
-          exportData={downloadExport}
-          exporting={exportQuery.isFetching}
               localBuild={localBuild}
               requestRestart={() => restartRyze.mutate()}
               restarting={restartRyze.isPending}
@@ -792,9 +973,7 @@ export default function Home() {
           stopTelegramWorker={() => stopTelegramWorker.mutate()}
           pauseTelegramWorker={() => pauseTelegramWorker.mutate()}
           resumeTelegramWorker={() => resumeTelegramWorker.mutate()}
-          runBaseline={() => operationalBaseline.mutate()}
-          baselineRunning={operationalBaseline.isPending}
-          baselineConsole={baselineConsole}
+          masterLog={buildMasterDiagnosticLog(data?.tasks ?? [], data?.logs ?? [])}
           runPrivateBackup={() => privateBackup.mutate()}
           privateBackupRunning={privateBackup.isPending}
           privateBackups={privateBackups.data ?? []}
@@ -807,9 +986,22 @@ export default function Home() {
           privateRestoreRunning={privateRestore.isPending}
         />
       )}
-      {activeView === "settings" && localBuild ? <><WatchdogActivityPanel activity={watchdogActivity.data} /><WatchdogRecoveryPanel incidents={watchdogIncidents.data ?? []} /></> : null}
+      {activeView === "settings" && localBuild ? <><OwnerDirectModeBanner mode={ownerDirectMode.data} /><WatchdogActivityPanel activity={watchdogActivity.data} /><WatchdogRecoveryPanel incidents={watchdogIncidents.data ?? []} /></> : null}
       </div>
     </DashboardLayout>
+  );
+}
+
+function OwnerDirectModeBanner({ mode }: { mode?: { enabled: boolean; policy: string; source: string; detail: string } }) {
+  if (!mode) return null;
+  return (
+    <div className={`rounded-xl border px-4 py-3 text-sm ${mode.enabled ? "border-amber-300/30 bg-amber-300/10 text-amber-100" : "border-slate-300/20 bg-slate-300/5 text-slate-200"}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold">Owner Direct Mode: {mode.enabled ? "ON" : "OFF"}</span>
+        <span className="text-xs opacity-80">policy {mode.policy} · source {mode.source}</span>
+      </div>
+      <p className="mt-1 text-xs opacity-80">{mode.detail}</p>
+    </div>
   );
 }
 
@@ -821,6 +1013,15 @@ function recoveryStateClass(state: string) {
 
 function notificationStatusLabel(status: string) {
   return status === "queued" ? "queue attempted; delivery unconfirmed" : status.replaceAll("_", " ");
+}
+
+function deliveryStatusLabel(delivery: string) {
+  if (delivery === "delivered") return "delivered (worker confirmed owner chat and content)";
+  if (delivery === "acknowledged") return "accepted by the Telegram worker; delivery not yet confirmed";
+  if (delivery === "queued") return "queued for the Telegram worker; delivery not yet confirmed";
+  if (delivery === "failed") return "failed; you can retry";
+  if (delivery === "not_queued") return "not sent yet";
+  return delivery.replaceAll("_", " ");
 }
 
 function WatchdogActivityPanel({ activity }: { activity?: { state: string; pid: number | null; activity: string | null; currentService: string | null; updatedAt: string | null; lastCheckAt: string | null; serviceStatuses: Partial<Record<string, string>>; failureCounts: Partial<Record<string, number>>; restartCounts: Partial<Record<string, number>>; rollbackRequired: boolean } }) {
@@ -847,6 +1048,18 @@ function WatchdogActivityPanel({ activity }: { activity?: { state: string; pid: 
 }
 
 function WatchdogRecoveryPanel({ incidents }: { incidents: Array<{ incidentId: string; serviceKey: string; state: string; attempt: number; probeStatus: string; installedRevision: string; notificationStatus: string; createdAt: Date | string }> }) {
+  const utils = trpc.useUtils();
+  const deliveries = trpc.ryze.recoveryIncidentNotifications.useQuery(undefined, { refetchInterval: 15000 });
+  const retry = trpc.ryze.retryRecoveryIncidentNotification.useMutation({
+    onSuccess: async () => { await Promise.all([utils.ryze.recoveryIncidentNotifications.invalidate(), utils.ryze.watchdogIncidents.invalidate()]); toast.success("Owner notification queued for retry."); },
+    onError: error => toast.error(error.message),
+  });
+  const deliveryFor = (incidentId: string) => (deliveries.data ?? []).find(item => item.incidentId === incidentId);
+  const lessons = trpc.ryze.recoveryIncidentLessons.useQuery({ limit: 10 }, { refetchInterval: 30000 });
+  const resolveLesson = trpc.ryze.resolveRecoveryIncidentLesson.useMutation({
+    onSuccess: async () => { await utils.ryze.recoveryIncidentLessons.invalidate(); toast.success("Recovery lesson updated."); },
+    onError: error => toast.error(error.message),
+  });
   return (
     <section className="mt-4 rounded-[1.5rem] border border-amber-300/15 bg-amber-300/[0.035] p-5">
       <div className="flex items-center justify-between gap-3">
@@ -854,7 +1067,19 @@ function WatchdogRecoveryPanel({ incidents }: { incidents: Array<{ incidentId: s
         <Badge className="border border-amber-300/20 bg-amber-300/10 text-amber-200">{incidents.length} recent</Badge>
       </div>
       <p className="mt-2 text-xs leading-5 text-slate-400">These records show what the local watchdog checked or restarted. “Rollback required” means Ryze stopped retrying and needs your review; it never rolls back files by itself.</p>
-      {incidents.length ? <div className="mt-3 space-y-2">{incidents.slice(0, 10).map(incident => <div key={incident.incidentId} className="rounded-lg border border-white/[0.07] bg-black/10 px-3 py-2 text-[11px] text-slate-300"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{incident.serviceKey.replaceAll("_", " ")}</strong><Badge className={recoveryStateClass(incident.state)}>{incident.state.replaceAll("_", " ")}</Badge></div><p className="mt-1 text-slate-400">Attempt {incident.attempt}/3 · check: {incident.probeStatus} · build: {incident.installedRevision} · {formatDate(incident.createdAt)}</p><p className="mt-1 text-slate-500">Telegram notice: {notificationStatusLabel(incident.notificationStatus)}</p></div>)}</div> : <p className="mt-3 text-xs text-slate-500">No recovery incidents have been recorded.</p>}
+      {incidents.length ? <div className="mt-3 space-y-2">{incidents.slice(0, 10).map(incident => { const delivery = deliveryFor(incident.incidentId); return <div key={incident.incidentId} className="rounded-lg border border-white/[0.07] bg-black/10 px-3 py-2 text-[11px] text-slate-300"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{incident.serviceKey.replaceAll("_", " ")}</strong><Badge className={recoveryStateClass(incident.state)}>{incident.state.replaceAll("_", " ")}</Badge></div><p className="mt-1 text-slate-400">Attempt {incident.attempt}/3 · check: {incident.probeStatus} · build: {incident.installedRevision} · {formatDate(incident.createdAt)}</p><p className="mt-1 text-slate-500">Telegram notice: {delivery ? deliveryStatusLabel(delivery.delivery) : notificationStatusLabel(incident.notificationStatus)}</p>{delivery?.canRetry ? <Button size="sm" variant="outline" className="mt-2" disabled={retry.isPending} onClick={() => { if (window.confirm(`Queue the owner notification for incident ${incident.incidentId} again?`)) retry.mutate({ incidentId: incident.incidentId }); }}>{retry.isPending ? "Queueing…" : "Retry owner notification"}</Button> : null}</div>; })}</div> : <p className="mt-3 text-xs text-slate-500">No recovery incidents have been recorded.</p>}
+      {lessons.data?.length ? <div className="mt-4">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Recovery lessons (Experience Memory candidates)</h3>
+        <p className="mt-1 text-xs text-slate-500">Each recovery incident becomes a candidate lesson. It is used only after you approve it.</p>
+        <div className="mt-2 space-y-2">{lessons.data.slice(0, 6).map(lesson => <div key={lesson.memoryId} className="rounded-lg border border-white/[0.07] bg-black/10 px-3 py-2 text-[11px] text-slate-300">
+          <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-mono text-slate-400">{lesson.incidentId}</span><Badge variant="outline">{lesson.status}</Badge></div>
+          <p className="mt-1 text-slate-400">{lesson.content}</p>
+          {lesson.status === "candidate" ? <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={resolveLesson.isPending} onClick={() => resolveLesson.mutate({ memoryId: lesson.memoryId, decision: "approve" })}>Approve lesson</Button>
+            <Button size="sm" variant="ghost" disabled={resolveLesson.isPending} onClick={() => resolveLesson.mutate({ memoryId: lesson.memoryId, decision: "reject" })}>Reject</Button>
+          </div> : null}
+        </div>)}</div>
+      </div> : null}
     </section>
   );
 }
@@ -1108,7 +1333,7 @@ function Workspace({
           </div>
           <form onSubmit={event => { event.preventDefault(); submitTask(); }} className="shrink-0 border-t border-white/[0.07] bg-[#0b101b]/95 p-3 backdrop-blur-xl sm:p-4">
             <input ref={uploadInput} type="file" className="hidden" onChange={onSelectFile} accept=".txt,.md,.csv,.json,.pdf,.docx,.png,.jpg,.jpeg" />
-            <div className="rounded-2xl border border-white/10 bg-[#080c15]/80 p-2.5 focus-within:border-cyan-300/30"><Textarea value={prompt} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!submitting && prompt.trim().length >= 2) submitTask(); } }} placeholder={chatReady ? "Message Ryze…" : "Describe a safe task…"} className="min-h-16 resize-none border-0 bg-transparent px-1 py-1 text-sm leading-6 shadow-none focus-visible:ring-0" /><div className="mt-2 flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2 text-xs text-slate-500"><button type="button" onClick={() => uploadInput.current?.click()} disabled={uploading} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 hover:bg-white/[0.06] hover:text-slate-200"><Paperclip className="size-3.5" />{uploading ? "Uploading…" : "Attach file"}</button><span className="hidden truncate sm:inline">Enter to send · Shift+Enter for a new line</span></div><Button type="submit" disabled={submitting || prompt.trim().length < 2} className="shrink-0 rounded-xl bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-500 px-4 font-semibold text-white">{submitting ? <Loader2 className="size-4 animate-spin" /> : <Bot className="mr-2 size-4" />}{submitting ? null : "Send"}</Button></div></div>
+            <div className="rounded-2xl border border-white/10 bg-[#080c15]/80 p-2.5 focus-within:border-cyan-300/30"><Textarea value={prompt} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!submitting && prompt.trim().length >= 2) submitTask(); } }} placeholder={chatReady ? "Message Ryze…" : "Describe a safe task…"} className="min-h-16 resize-none border-0 bg-transparent px-1 py-1 text-[var(--ryze-text)] caret-[var(--ryze-text)] text-sm leading-6 shadow-none placeholder:text-[var(--ryze-text-muted)] focus-visible:ring-0" /><div className="mt-2 flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2 text-xs text-slate-500"><button type="button" onClick={() => uploadInput.current?.click()} disabled={uploading} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 hover:bg-white/[0.06] hover:text-slate-200"><Paperclip className="size-3.5" />{uploading ? "Uploading…" : "Attach file"}</button><span className="hidden truncate sm:inline">Enter to send · Shift+Enter for a new line</span></div><Button type="submit" disabled={submitting || prompt.trim().length < 2} className="shrink-0 rounded-xl bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-500 px-4 font-semibold text-white">{submitting ? <Loader2 className="size-4 animate-spin" /> : <Bot className="mr-2 size-4" />}{submitting ? null : "Send"}</Button></div></div>
             {activeFileNames.length ? <p className="mt-1.5 text-xs text-slate-500">Recent files: {activeFileNames.join(" · ")}</p> : null}
           </form>
         </div>
@@ -1395,7 +1620,7 @@ function FilesView({
             <CloudUpload className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-cyan-300" />
             <input
               ref={uploadInput}
-              aria-label="Upload sandbox document"
+              aria-label="Upload document"
               type="file"
               disabled={uploading}
               className="h-10 max-w-full cursor-pointer rounded-xl border border-cyan-300/20 bg-cyan-300/[0.06] py-1 pl-9 pr-2 text-xs text-slate-300 file:mr-3 file:h-7 file:cursor-pointer file:rounded-lg file:border-0 file:bg-gradient-to-r file:from-cyan-400 file:to-blue-500 file:px-3 file:text-xs file:font-semibold file:text-white hover:border-cyan-300/40 disabled:cursor-not-allowed disabled:opacity-70"
@@ -1805,8 +2030,6 @@ function SettingsView({
   setSettings,
   save,
   saving,
-  exportData,
-  exporting,
   localBuild,
   requestRestart,
   restarting,
@@ -1829,9 +2052,7 @@ function SettingsView({
   stopTelegramWorker,
   pauseTelegramWorker,
   resumeTelegramWorker,
-  runBaseline,
-  baselineRunning,
-  baselineConsole,
+  masterLog,
   runPrivateBackup,
   privateBackupRunning,
   privateBackups,
@@ -1906,11 +2127,7 @@ function SettingsView({
   }) => void;
   save: () => void;
   saving: boolean;
-  exportData: () => void;
-  exporting: boolean;
-  runBaseline: () => void;
-  baselineRunning: boolean;
-  baselineConsole: string;
+  masterLog: string;
   runPrivateBackup: () => void;
   privateBackupRunning: boolean;
   privateBackups: { name: string; backupPath: string; modifiedAt: string; kind: string }[];
@@ -1947,11 +2164,11 @@ function SettingsView({
     <div className="mx-auto max-w-7xl">
       <PageHeading
         eyebrow="Server-side controls"
-        title="Sandbox settings"
+        title="Settings"
         copy={
           localBuild
-            ? "Configure the local OpenCode + FreeLLMAPI chat integration and review data/backup locations. API keys are entered on this computer and are never shown in this dashboard."
-            : "This hosted test environment persists safe display settings only. Credentials, shell access, external LLM, email, and Telegram channels are intentionally not available here."
+            ? "Configure local AI, OpenCode, integrations, Telegram, and migration controls. API keys are entered on this computer and are never shown in this dashboard."
+            : "This deployment persists display settings only; local integrations are available in a local Ryze installation."
         }
       />
       {localBuild ? <section className="ryze-glass mb-5 flex flex-col gap-4 rounded-[1.5rem] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
@@ -1967,67 +2184,6 @@ function SettingsView({
       <div className="grid min-w-0 gap-5 xl:grid-cols-2">
         <section className="ryze-glass min-w-0 rounded-[1.5rem] p-5 sm:p-6 xl:col-span-2">
           <div className="grid gap-5 sm:grid-cols-2">
-            <label className="space-y-2">
-              <span className="text-xs font-semibold text-slate-300">
-                Sandbox provider profile
-              </span>
-              <select
-                value={settings.provider}
-                onChange={event =>
-                  setSettings({
-                    ...settings,
-                    provider: event.target.value as typeof settings.provider,
-                  })
-                }
-                className="flex h-10 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-sm text-slate-100 outline-none focus:border-cyan-300/40"
-              >
-                <option value="local-demo">Local safe demo</option>
-                <option value="ollama-ready">Ollama-ready profile</option>
-                <option value="external-disabled">
-                  External providers disabled
-                </option>
-              </select>
-            </label>
-            <div className="rounded-xl border border-white/[0.07] bg-black/10 px-4 py-3">
-              <div className="text-xs font-semibold text-slate-200">
-                Demo engine
-              </div>
-              <div className="mt-2 flex items-center justify-between">
-                <span className="text-xs text-slate-500">
-                  Allowlisted workflows only
-                </span>
-                <Switch
-                  checked={settings.demoMode}
-                  onCheckedChange={demoMode =>
-                    setSettings({ ...settings, demoMode })
-                  }
-                />
-              </div>
-            </div>
-            <label className="space-y-2">
-              <span className="text-xs font-semibold text-slate-300">
-                Ryze display model
-              </span>
-              <Input
-                value={settings.ryzeModel}
-                onChange={event =>
-                  setSettings({ ...settings, ryzeModel: event.target.value })
-                }
-                className="border-white/10 bg-black/20 text-slate-100"
-              />
-            </label>
-            <label className="space-y-2">
-              <span className="text-xs font-semibold text-slate-300">
-                Nerd display model
-              </span>
-              <Input
-                value={settings.nerdModel}
-                onChange={event =>
-                  setSettings({ ...settings, nerdModel: event.target.value })
-                }
-                className="border-white/10 bg-black/20 text-slate-100"
-              />
-            </label>
             {localBuild ? <label className="space-y-2 sm:col-span-2">
               <span className="text-xs font-semibold text-slate-300">Master governed-approval code</span>
               <Input
@@ -2051,7 +2207,7 @@ function SettingsView({
               ) : (
                 <Settings2 className="mr-2 size-4" />
               )}
-              Save safe settings
+              Save settings
             </Button>
           </div>
         </section>
@@ -2114,132 +2270,58 @@ function SettingsView({
               resumeWorker={resumeTelegramWorker}
             />
           ) : null}
-          <section className="rounded-[1.5rem] border border-rose-300/10 bg-rose-300/[0.035] p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-rose-200">
-              <KeyRound className="size-4" />
-              External channels locked
-            </div>
-            <ul className="mt-4 space-y-3 text-xs text-slate-400">
-              <li className="flex items-center gap-2">
-                <LockKeyhole className="size-3.5 text-rose-300" /> External LLM
-                actions disabled
-              </li>
-              <li className="flex items-center gap-2">
-                <LockKeyhole className="size-3.5 text-rose-300" /> Email
-                delivery disabled
-              </li>
-              <li className="flex items-center gap-2">
-                <LockKeyhole className="size-3.5 text-rose-300" /> Telegram
-                broadcasts and proactive messages disabled
-              </li>
-              <li className="flex items-center gap-2">
-                <LockKeyhole className="size-3.5 text-rose-300" /> Arbitrary
-                shell unavailable
-              </li>
-            </ul>
-          </section>
           <section className="rounded-[1.5rem] border border-emerald-300/15 bg-emerald-300/[0.04] p-5">
             <div className="flex items-center gap-2 text-sm font-semibold text-emerald-100">
-              <ClipboardCheck className="size-4 text-emerald-300" /> target
-              Windows computer baseline
+              <Download className="size-4 text-emerald-300" /> Ryze migration
             </div>
             <p className="mt-3 text-xs leading-5 text-slate-400">
-              This diagnostic rehearsal saves a protected baseline folder, tests a temporary copy without replacing live data, creates test database/log/file records, and checks Windows permissions. It is not a migration package and cannot be restored from the migration controls.
-            </p>
-            <Button
-              onClick={runBaseline}
-              disabled={!localBuild || baselineRunning}
-              className="mt-4 w-full rounded-xl bg-emerald-400/15 text-emerald-100 hover:bg-emerald-400/25"
-            >
-              {baselineRunning ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
-              ) : (
-                <ClipboardCheck className="mr-2 size-4" />
-              )}
-              {baselineRunning ? "Running checks…" : "Run operational baseline"}
-            </Button>
-            {!localBuild ? (
-              <p className="mt-2 text-[11px] text-amber-300">
-                Available on the installed local Windows build.
-              </p>
-            ) : null}
-            <div className="mt-5 border-t border-white/[0.08] pt-4">
-              <p className="text-xs leading-5 text-slate-400">
-                Create one full portable Ryze-state migration snapshot from the latest live database and local files. It includes memory and other SQLite records, stored files, app configuration/secrets, account-vault encryption keys, saved service-start preferences, Telegram session data, and FreeLLMAPI provider keys when present. It is not a Windows image: runtime dependencies are rebuilt, and browser/cloud sign-ins or Windows-bound items may require reauthorization. Protect this secret-bearing package during transfer.
-              </p>
-              <Button
-                variant="outline"
-                onClick={runPrivateBackup}
-                disabled={!localBuild || privateBackupRunning || privateRestoreRunning || baselineRunning}
-                className="mt-3 w-full rounded-xl border-emerald-300/20 bg-emerald-300/[0.04] text-emerald-100 hover:bg-emerald-300/[0.12]"
-              >
-                {privateBackupRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
-                {privateBackupRunning ? "Creating migration snapshot…" : "Create full Ryze migration snapshot"}
-              </Button>
-              <div className="mt-4 border-t border-white/[0.08] pt-4">
-                <p className="text-xs font-semibold text-slate-200">Migrate from a backup</p>
-                <p className="mt-2 text-[11px] leading-5 text-slate-500">The newest backup is selected by default. For a cross-machine move, copy the complete folder or ZIP into the destination Windows account's <code>Documents\RyzeFramework-backups</code>, then use that newest snapshot. Restore queues until the next start and replaces (does not merge) portable Ryze state, including SQLite memory, credentials plus their vault keys, files, Telegram data, and provider keys when present. A protected rollback copy is made first. Install Ryze on the destination; runtimes are prepared there, and external/browser sign-ins or Windows-bound state may need reauthorization.</p>
-                <select value={selectedPrivateBackup} onChange={event => setSelectedPrivateBackup(event.target.value)} disabled={!localBuild || privateBackupRunning || privateRestoreRunning || baselineRunning} className="mt-3 flex h-10 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-xs text-slate-100 outline-none focus:border-cyan-300/40">
-                  <option value="">Select a backup…</option>
-                  {privateBackups.map(backup => <option key={backup.backupPath} value={backup.backupPath}>{backup.name} · {formatDate(backup.modifiedAt)}</option>)}
-                </select>
-                <Button variant="outline" onClick={requestPrivateRestore} disabled={!localBuild || !selectedPrivateBackup || privateBackupRunning || privateRestoreRunning || baselineRunning} className="mt-3 w-full rounded-xl border-amber-300/20 bg-amber-300/[0.04] text-amber-100 hover:bg-amber-300/[0.12]">
-                  {privateRestoreRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
-                  {privateRestoreRunning ? "Queueing migration…" : "Migrate from selected backup"}
-                </Button>
-                {!privateBackups.length ? <p className="mt-2 text-[11px] text-slate-500">No protected Ryze backups were found under Documents\RyzeFramework-backups.</p> : null}
-              </div>
-            </div>
-          </section>
-          {baselineConsole ? (
-            <section className="rounded-[1.5rem] border border-white/[0.08] bg-black/30 p-5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-                  <TerminalSquare className="size-4 text-cyan-300" /> Diagnostic
-                  console
-                </div>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(baselineConsole);
-                    toast.success("Diagnostics copied to clipboard.");
-                  }}
-                  className="h-8 rounded-lg border-white/10 px-2 text-xs text-slate-200"
-                >
-                  <Copy className="mr-1.5 size-3.5" />
-                  Copy
-                </Button>
-              </div>
-              <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-white/[0.06] bg-[#05070d] p-3 text-[11px] leading-5 text-slate-400">
-                {baselineConsole}
-              </pre>
-              <p className="mt-2 text-[11px] text-slate-500">
-                Copy this console and send it here if any check is marked FAIL.
-              </p>
-            </section>
-          ) : null}
-          <section className="rounded-[1.5rem] border border-cyan-300/10 bg-cyan-300/[0.04] p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100">
-              <Network className="size-4 text-cyan-300" /> Computer migration
-            </div>
-            <p className="mt-3 text-xs leading-5 text-slate-400">
-              Export all database-backed sessions, tasks, logs, memory, skills,
-              settings, and a file manifest. Reconfigure secrets locally after
-              migration.
+              Create one full portable Ryze-state migration snapshot, or restore one selected snapshot on the next start. The snapshot contains secret-bearing Ryze state; protect it during transfer. Restore replaces rather than merges portable state and creates a protected rollback copy first.
             </p>
             <Button
               variant="outline"
-              onClick={exportData}
-              disabled={exporting}
-              className="mt-4 w-full rounded-xl border-cyan-300/20 bg-cyan-300/[0.05] text-cyan-100 hover:bg-cyan-300/[0.12]"
+              onClick={runPrivateBackup}
+              disabled={!localBuild || privateBackupRunning || privateRestoreRunning}
+              className="mt-4 w-full rounded-xl border-emerald-300/20 bg-emerald-300/[0.04] text-emerald-100 hover:bg-emerald-300/[0.12]"
             >
-              {exporting ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
-              ) : (
-                <Download className="mr-2 size-4" />
-              )}
-              Export portable JSON
+              {privateBackupRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+              {privateBackupRunning ? "Creating migration snapshot…" : "Create full Ryze migration snapshot"}
             </Button>
+            <div className="mt-4 border-t border-white/[0.08] pt-4">
+              <p className="text-xs font-semibold text-slate-200">Migrate from selected backup</p>
+              <p className="mt-2 text-[11px] leading-5 text-slate-500">Copy the complete snapshot folder or ZIP into the destination Windows account's <code>Documents\RyzeFramework-backups</code>. The newest snapshot is selected by default. This queues a replacement restore until the next start; runtimes are prepared on the destination and external/browser sign-ins may require reauthorization.</p>
+              <select value={selectedPrivateBackup} onChange={event => setSelectedPrivateBackup(event.target.value)} disabled={!localBuild || privateBackupRunning || privateRestoreRunning} className="mt-3 flex h-10 w-full rounded-xl border border-white/10 bg-black/20 px-3 text-xs text-slate-100 outline-none focus:border-cyan-300/40">
+                <option value="">Select a backup…</option>
+                {privateBackups.map(backup => <option key={backup.backupPath} value={backup.backupPath}>{backup.name} · {formatDate(backup.modifiedAt)}</option>)}
+              </select>
+              <Button variant="outline" onClick={requestPrivateRestore} disabled={!localBuild || !selectedPrivateBackup || privateBackupRunning || privateRestoreRunning} className="mt-3 w-full rounded-xl border-amber-300/20 bg-amber-300/[0.04] text-amber-100 hover:bg-amber-300/[0.12]">
+                {privateRestoreRunning ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+                {privateRestoreRunning ? "Queueing migration…" : "Migrate from selected backup"}
+              </Button>
+              {!privateBackups.length ? <p className="mt-2 text-[11px] text-slate-500">No protected Ryze backups were found under Documents\RyzeFramework-backups.</p> : null}
+            </div>
+          </section>
+          <section className="rounded-[1.5rem] border border-cyan-300/15 bg-cyan-300/[0.04] p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-cyan-100">
+                <TerminalSquare className="size-4 text-cyan-300" /> Master diagnostic console
+              </div>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  void navigator.clipboard.writeText(masterLog);
+                  toast.success("Master diagnostic log copied to clipboard.");
+                }}
+                className="h-8 rounded-lg border-white/10 px-2 text-xs text-slate-200"
+              >
+                <Copy className="mr-1.5 size-3.5" /> Copy log
+              </Button>
+            </div>
+            <p className="mt-2 text-[11px] leading-5 text-slate-400">
+              This is the single copy-paste diagnostic view for Ryze task activity. It refreshes automatically and excludes credentials, prompts, raw provider response bodies and private file contents. Copy it after a failure and send the text for diagnosis.
+            </p>
+            <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-white/[0.06] bg-[#05070d] p-3 text-[11px] leading-5 text-slate-400">
+              {masterLog}
+            </pre>
           </section>
         </aside>
       </div>

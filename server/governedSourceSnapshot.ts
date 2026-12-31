@@ -91,10 +91,30 @@ export function materializeApprovedGitSnapshot(input: { snapshot: ApprovedSource
     fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
     const bytes = execFileSync("git", ["-C", input.snapshot.repositoryRoot, "show", `${input.snapshot.commit}:${file.path}`]);
     if (bytes.length !== file.bytes || crypto.createHash("sha256").update(bytes).digest("hex") !== file.sha256) throw new Error("Approved source content changed during materialization.");
-    fs.writeFileSync(target, bytes, { mode: 0o600, flag: "wx" });
+    try {
+      fs.writeFileSync(target, bytes, { mode: 0o600, flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const existing = fs.lstatSync(target);
+      if (!existing.isFile() || existing.isSymbolicLink()) throw new Error("Existing snapshot path is not a regular file.");
+      const existingBytes = fs.readFileSync(target);
+      if (existingBytes.length !== file.bytes || crypto.createHash("sha256").update(existingBytes).digest("hex") !== file.sha256) {
+        throw new Error("Existing workspace file differs from the approved source snapshot.");
+      }
+    }
     materialized.push(file);
   }
   const manifest = { version: "approved-source-snapshot-v1", snapshotId: input.snapshot.snapshotId, commit: input.snapshot.commit, tree: input.snapshot.tree, manifestSha256: input.snapshot.manifestSha256, files: materialized, excludedPolicy: input.snapshot.excludedPolicy };
-  fs.writeFileSync(path.join(root, "source-manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  const manifestPath = path.join(root, "source-manifest.json");
+  const manifestBytes = `${JSON.stringify(manifest, null, 2)}\n`;
+  try {
+    fs.writeFileSync(manifestPath, manifestBytes, { encoding: "utf8", mode: 0o600, flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    const existing = fs.lstatSync(manifestPath);
+    if (!existing.isFile() || existing.isSymbolicLink() || fs.readFileSync(manifestPath, "utf8") !== manifestBytes) {
+      throw new Error("Existing workspace manifest differs from the approved source snapshot.");
+    }
+  }
   return { root, materialized, manifestSha256: crypto.createHash("sha256").update(JSON.stringify(materialized)).digest("hex") };
 }

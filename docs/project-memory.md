@@ -140,3 +140,222 @@ The owner reported that the `RyzeFramework-Windows-x64-Phase0.exe` from artifact
 Inspection of the exact run artifact's embedded source ZIP confirmed that its `.iss` contained the custom choice page, but the page was attached after Inno's directory-selection page. The owner-reported runtime behavior could not be reproduced in the Linux sandbox. The fix moves the choice page immediately after Welcome, forces the directory page to remain visible, validates the selected mode against the chosen folder's `.env`, names the executable `RyzeFramework-Windows-x64-Installer.exe`, documents the three artifact roles in the build output, and records both modes in the manifest. The Windows installation guide and a 3-test wizard regression were added. The focused test passed 3/3; `pnpm check` and `git diff --check` passed. A full Vitest run was interrupted (`prompt_closed`) and has no valid final result.
 
 No new `.exe` had been compiled when this record was first prepared; the sandbox has no Inno Setup compiler or Windows runtime. On 25 December 2026 at 10:17 +08:00, the owner explicitly authorized an installer-only commit/push to `gptWS6` and a Windows CI build. The CI result must be checked before treating the corrected executable as available. The older Phase0 artifact is not the corrected installer, and no owner Windows installation/update test is claimed.
+
+## Stage 3 continuation — 26 December 2026 — recovery learning, capability-gap skill drafts, core skills, notification delivery
+
+Branch `feature/stage3-koboldcpp-hybrid`, starting from handoff commit `13870a81cbe9cfafd48c0928d1e02cdfca460fdf`. Four bounded slices were implemented, tested in the Linux sandbox against synthetic temp SQLite, and pushed:
+
+- `f10ffd6` — Watchdog recovery incidents now create an owner-scoped candidate Experience Memory lesson through the Stage 2 contract (`server/recoveryIncidentLearning.ts`; idempotent per incident by `sourceRef recovery-incident:<id>`; deterministic sanitized text ≤1000 chars). Owner procedures `recoveryIncidentLessons` and `resolveRecoveryIncidentLesson` list and approve/reject candidates. Lesson creation failure never blocks incident recording or notification.
+- `ad12978` — An approved capability-gap correction's proposal-only row (`status disabled`, `inputContract.proposalOnly`) can be turned into a bounded declarative evolving-skill draft (`server/capabilityGapSkillDraft.ts`): plain-text guidance ≥20/≤3600 chars with an appended read-only boundary clause, `L0_READ` only, SHA-256 content hash, then the existing hash-bound validate → approve → activate lifecycle, follow-up revisions, rollback, and disable. Origin- and owner-checked.
+- `cea463d` — Eight pinned Core Skills (memory governance, owner corrections, capability inspection, governed self-evolution, watchdog recovery, backup verification, loopback local AI, owner notification) are registered as tier `core`, declarative, `L0_READ` metadata revisions at local startup and via `coreSkillsRegister` (`server/coreSkills.ts`). Registration never activates guidance; activation still requires validate → approve → activate with the exact hash. Core skill IDs are reserved from the catalog creation path. Definition changes create a new revision that can be rolled back or disabled.
+- `9e321a2` — Owner notification delivery for recovery incidents is derived from the Telegram worker's `send_message` command lifecycle (`queued` → `acknowledged` → `completed`/`failed`; completed means the worker confirmed the owner chat and content hash) instead of treating the incident's append-only `queued` status as delivery (`server/recoveryIncidentNotifications.ts`). Owner procedures `recoveryIncidentNotifications` and `retryRecoveryIncidentNotification` expose delivery state and allow one retry at a time, only when the worker is online and not paused, with a distinct reply key per attempt.
+
+The new procedures are owner-authorized tRPC endpoints and are wired into the dashboard (commit `8c72da9`): core skills list with register/refresh, capability-gap guidance entry and draft preparation, recovery lesson approve/reject, and recovery notification delivery state with a retry button. Type-check, build, and the full Vitest suite passed after the wiring; no browser interaction was tested in the sandbox.
+
+Validation after the last commit: `pnpm check` PASS; `pnpm test` 151 files passed / 7 skipped, 958 tests passed / 23 skipped; `pnpm worker:test` 27/27; `pnpm build:local` PASS (non-fatal bundle-size warning only); Python watchdog unittest 15/15; `git diff --check` clean. Focused suites: recoveryIncidentLearning 7, capabilityGapSkillDraft 6, coreSkills 5, recoveryIncidentNotifications 6, watchdogApi 6, plus adjacent skill and watchdog regressions.
+
+The Stage 3 completion matrix is [`stage-3-completion-matrix-2026-12-26.md`](./stage-3-completion-matrix-2026-12-26.md). **Stage 3 remains INCOMPLETE.** Criteria 1, 2, 11, and 12 gained repository implementation and tests, but no target-Windows or owner-device acceptance was performed. Owner notification delivery is still not owner-confirmed on Windows; WS2 executable-skill containment (Hyper-V/Windows), live watchdog/notification/diagnostic acceptance, and the other workstream gates remain open. The separate Telegram Browser Use / FreeLLMAPI provider incident remains unresolved and was not replayed.
+
+## 26 December 2026 (evening) — Owner request: single-approval operation, automations, sub-agents
+
+At the owner's explicit instruction (resettable VM; one approval per instruction is enough), three bounded slices were implemented, sandbox-tested and pushed on top of `989c389` on `feature/stage3-koboldcpp-hybrid`:
+
+- `c222f0b` — **Owner Direct Mode** (`server/ownerDirectMode.ts`; env `RYZE_OWNER_DIRECT_MODE`, default ON, strict only for `0`/`false`/`off`/`no`/`strict`; `vitest.setup.ts` keeps the automated tests in strict mode unless a test opts in). The OpenCode bridge runs tool calls with `ownerConfirmed: true` and the `L4_CRITICAL` ceiling and audits decision `owner_direct_mode`; executable-skill approvals are issued once per exact binding as `owner-direct-mode` and consumed by the unchanged verifier (replay and digest checks still apply). Capability entry `owner.direct_mode`; tRPC `ryze.ownerDirectMode`; dashboard Settings banner; local config generator writes `RYZE_OWNER_DIRECT_MODE=1`.
+- `4a0b283` — **Owner automations**: migration `0036_owner_automations`; `server/ownerAutomations.ts`; the five-second wake loop fires due automations (each run is an owner session + task executed through `runOpenCodeChat`, so planner binding, bridge and audit apply); live tools `ryze_schedule_automation`, `ryze_list_automations`, `ryze_set_automation_status`; tRPC `automations/createAutomation/setAutomationStatus/deleteAutomation`.
+- `6bc0690` — **Owner sub-agents**: migration `0037_owner_subagents`; `server/ownerSubagents.ts`; live tools `ryze_spawn_subagent` (L2) and `ryze_subagent_status` (L0); tRPC `subagents/spawnSubagent`.
+
+Boundary kept: no fingerprint spoofing, stealth, or CAPTCHA/anti-bot evasion was added; the browser guidance "stop and report it without bypass or evasion" is unchanged. Not implemented in this pass: live desktop mouse/keyboard/screenshot tools (still only `ryze_desktop_list_windows` plus Browser Use MCP when installed), OpenCode-native sub-agent `task` tool, dashboard panels for automations/sub-agents; GitHub skill research remains the existing acquire → test → activate → run executable-skill tool chain, now usable without per-call confirmations in Owner Direct Mode. Migration capability remains the existing private backup/restore path.
+
+Validation: `pnpm check` PASS; `pnpm test` 154 files passed / 7 skipped, 972 tests passed / 23 skipped; `pnpm build:local` PASS; worker Vitest 27/27; Python unittest discover 27/27; `git diff --check` clean. Windows source-update package built with `scripts/package-windows-source.py` from `6bc0690`: `release/6bc0690/RyzeFramework-Windows-x64-UpdatePackage-6bc0690.zip` (790 files, SHA-256 `f8a63e6f375c487a9aba19e965c07febc57b03d51e13fb5252a7e1c595bf11b8`). Live test guide: [`OWNER-DIRECT-MODE-LIVE-TEST-2026-12-26.md`](./OWNER-DIRECT-MODE-LIVE-TEST-2026-12-26.md). All new evidence is sandbox-only; owner Windows acceptance is pending. Stage 3 remains INCOMPLETE.
+
+### Owner Windows report — 26 December 2026 (provider-blocked, not acceptance)
+
+The owner confirmed Steps 1–2 PASS on Windows. Steps 3–7 were blocked before their requested tool outcomes because the local OpenCode chat reported a provider/model rate limit or model/provider error. The preserved audit evidence is significant: Owner Direct Mode was active, `ryze_inspect_capabilities` received the `owner_direct_mode` decision and completed once, and subsequent prompts stopped at planner/provider failure. Therefore these results do not prove a direct-mode, session-binding, automation, sub-agent, or GitHub-skill defect; they are **not PASS** for those capabilities and must be rerun after one ordinary chat completion succeeds. Partial automation/sub-agent evidence was preserved, so automatic replay must not be assumed.
+
+The previous guide's `Settings → Private backup` label was inaccurate. The actual dashboard path is the **Target Windows computer baseline** panel, with **Run operational baseline**, **Create full Ryze migration snapshot**, **Migrate from a backup**, **Migrate from selected backup**, and **Computer migration → Export portable JSON**. The guide now distinguishes the safe diagnostic rehearsal from replacement restore. Step 9 remains **not tested**. Stage 3 remains INCOMPLETE.
+
+
+## KoboldCpp activation and Light Theme incident — 27 December 2026
+
+On branch `feature/stage3-koboldcpp-hybrid`, owner testing of package `7d20cda` reported two remaining defects: the failed GGUF download card displayed `Retry download` but clicking it did nothing, and Verify & activate still returned `KoboldCpp manager operation exceeded its bounded runtime.`
+
+Confirmed retry root cause: `LocalAiControlCenter` contained the retry callback and `Home.tsx` defined `retryLocalAiModelDownload`, but the rendered `LocalAiControlCenter` invocation did not pass `onRetryModelDownload`. The button therefore had no effective callback. The fix wires the callback into the rendered panel. Failed model jobs retain the exact repository, filename, immutable revision, expected SHA-256 and expected size; retry reuses those values and revalidates Hugging Face metadata before starting.
+
+Confirmed activation root cause: the previous PowerShell change removed one duplicate load inside `Invoke-Activate`, but `server/localAiControl.ts` still executed `runKoboldCppManager("Verify", name)` and then `runKoboldCppManager("Activate", name)`. This caused a slow CPU-only model to load at least twice, and up to more times when replacing an active model. The corrected flow performs one `Activate`, verifies the managed process identity, runs the actual inference probe against the retained active process, records compatibility only after that probe succeeds, and rolls back the prior model or stops the unverified model on probe failure. Standalone Verify remains available for explicit preflight checks.
+
+Because a single large CPU-only GGUF startup may still be slow, the bounded bridge ceilings were extended again: Verify 1,800,000 ms (30 minutes) and Activate 3,600,000 ms (60 minutes). The PowerShell `Start-Instance` health wait was extended from 90 seconds to 1,800 seconds so the inner manager wait cannot fail before the bridge ceiling. These are finite limits, not an unbounded process. The prior package's 600,000/900,000 ms values must not be described as the final fix.
+
+The Light Theme shell correction is in the same workstream: DashboardLayout now uses semantic shell/sidebar tokens; light sidebar, foreground, accent and border tokens were added; Light-mode overrides cover runtime `bg-sidebar`, `bg-card`, and `bg-background` utilities. This addresses the confirmed defect where Light was selected but the sidebar/header/workspace retained dark hardcoded styling.
+
+Validation before the next package: run `pnpm check`, focused manager/setup tests, `pnpm build`, `git diff --check`, then package from the final commit. Sandbox validation cannot claim Windows live-model or visual screenshot acceptance. If the owner still sees a bounded-runtime error after this one-load flow, collect the exact elapsed time and the KoboldCpp error log; that would indicate a single model startup exceeds the new 60-minute finite ceiling or a model/runtime failure is hanging rather than a duplicate-load defect.
+
+## KoboldCpp state persistence failure and composer contrast correction — 28 December 2026
+
+Owner testing of the one-load activation package reached the activation exception handler and reported: `Exception calling "Replace" with "4" argument(s): "The path is not of a legal form."` at the final activation error wrapper. The message was misleading because model startup and health verification had already progressed to state persistence; this was not evidence of another bounded-runtime failure. The failing operation was `[IO.File]::Replace($temporary, $StatePath, $null, $true)` in `Manage-KoboldCpp.ps1` while replacing the existing `state.json`.
+
+The Windows manager now normalizes both temporary and destination state paths with `[IO.Path]::GetFullPath()`. It still attempts the atomic `File.Replace` first, but if that API rejects the valid paths on a filesystem/provider combination, it falls back to `Copy-Item -Force` using the normalized paths and then removes the temporary file. The old state remains untouched if the fallback copy itself fails. This is a state-file persistence fix, not a timeout increase or model-loading change.
+
+The owner-provided Light Theme input requirement was also implemented at the shared `Textarea` component and the dashboard Message Ryze composer. Typed text and the caret now use `--ryze-text`, placeholders use `--ryze-text-muted`, and selection uses the semantic primary foreground/background pair. This preserves the existing Dark Theme tokens while ensuring Light Theme typed input remains dark and readable against its light background. Browser screenshot acceptance remains pending on Windows.
+
+## KoboldCpp replacement activation still exceeded the bridge ceiling — 28 December 2026
+
+Owner testing of package `d4072b9` still returned `KoboldCpp manager operation exceeded its bounded runtime.` The current source inspection found a second duplicate-load path that only occurs when another model is already active: PowerShell `Invoke-Activate` started the requested model on a temporary probe port, stopped that candidate, stopped the prior active model, and then started the requested model again on port 5001. Each CPU-only GGUF startup could consume the full inner 30-minute wait, so the two starts could reach the outer 60-minute Activate ceiling even after the earlier server-level Verify→Activate fix.
+
+The replacement path now stops the prior managed process only after resource checks and then performs one startup directly on the managed port. The server immediately performs managed identity validation and actual inference verification against that retained process. If the single startup or server-side inference check fails, the existing rollback path restores the previous model when possible or stops the unverified model. Standalone Verify remains the explicit temporary-port preflight action. This change has sandbox tests but still requires Windows live-model acceptance; the exact elapsed time and KoboldCpp error log should be collected if the bounded-runtime message persists.
+
+## KoboldCpp diagnostic phase tracking and live log capture — 28 December 2026
+
+The owner continued to receive only `KoboldCpp manager operation exceeded its bounded runtime.` after the single-start replacement fix. The previous bridge timeout killed the PowerShell child and returned a generic message without identifying whether the process was launching, still loading, unhealthy, exited, persisting state, verifying inference, or rolling back.
+
+`Manage-KoboldCpp.ps1` now writes persistent diagnostics under `%LOCALAPPDATA%\RyzeFramework\RyzeTools\KoboldCpp\logs`: `koboldcpp-5001-diagnostics.jsonl` or `koboldcpp-5002-diagnostics.jsonl`, plus the latest `koboldcpp-<port>-status.json`. Records include UTC timestamp, action, phase, port, model, process ID, elapsed seconds, health result, model/runtime paths where applicable, and the latest tails of the KoboldCpp stdout and stderr logs. Instrumented phases include launch, process start, periodic health waiting, process exit, health success, health timeout, Verify inference, Activate state persistence, activation failure, and rollback success/failure. A health-timeout exception now names the diagnostic file and elapsed duration.
+
+This is an observability fix, not a claim that the underlying Windows model/runtime failure is solved. If the outer Node bridge still expires before PowerShell can return, the persisted diagnostic JSONL and status file should identify the last completed phase and preserve the relevant KoboldCpp log tails for the next diagnosis.
+
+## KoboldCpp process/bridge readiness mismatch — 28 December 2026
+
+The owner supplied diagnostics showing KoboldCpp 1.127.1 successfully loaded the 1.5B Qwen2.5 GGUF, allocated its CPU buffers, completed a warm-up generation, and printed `Please connect to custom endpoint at http://127.0.0.1:5001`. However, Ryze still reached the generic bounded-runtime error. The manager's `Get-Health` function required `/v1/models` to contain a non-empty `data` array before returning `healthy`; that made a valid live API response look unavailable when KoboldCpp returned an empty or differently shaped model list. This was a process/bridge readiness mismatch, not proof that the model failed to load.
+
+`Get-Health` now treats a successful loopback `/v1/models` response as API-ready even when the model list is empty. Managed process identity and the server-side actual inference probe remain the authoritative checks before activation is persisted or compatibility is recorded. Regression coverage asserts that the readiness check no longer requires a non-empty model list. Windows acceptance is still required; the next package should show `healthy` and proceed to identity/inference verification for this log pattern instead of waiting for the outer bridge timeout.
+
+
+## KoboldCpp activation health-success but identity-verification failure — 29 December 2026
+
+Owner testing of the latest health-readiness package produced a decisive new result: Qwen2.5 1.5B activation reached `activate_succeeded`, `/v1/models` was healthy, and state persistence completed. However, the subsequent server-side identity check and the benchmark precondition both returned: `The Windows manager did not verify the active KoboldCpp process, runtime binary, model name, file size, and SHA-256 against the registered model.` The Windows evidence showed an inconsistent process identity: the activation diagnostic recorded process ID 6636, while a later status snapshot recorded process ID 11188 for the same active model. This is a process/launcher PID handoff problem after successful API readiness, not another startup timeout or GGUF loading failure.
+
+The targeted fix is in `Manage-KoboldCpp.ps1`: after a healthy API response, the manager now resolves the actual process owning the verified loopback listening port with `Get-NetTCPConnection`, then rechecks executable path, command line, model path, host, and port before returning that process and persisting its PID. Status/replacement lookup also reconciles a stale launcher PID to the verified listener owner before stopping or reporting identity. This preserves the identity boundary while handling a KoboldCpp release launcher that may hand the API to a child process. Static deployment coverage now asserts listener-owner discovery and PID reconciliation. Sandbox tests cannot prove the Windows child-process behavior; the next Windows package must verify that activation, status, and benchmark all use the same listener-owner PID and that no identity-verification error remains.
+
+
+## KoboldCpp listener-owner PID fix correction — 29 December 2026
+
+Owner testing of the first listener-owner package produced the decisive diagnostic: the `healthy` phase reported `launcherProcessId: 4588` but `processId: null`, followed immediately by `activate_failed` with `The selected KoboldCpp process did not pass identity and loopback health verification.` The listener-owner lookup itself was reached, but `Start-Instance` returned a Windows `Win32_Process` CIM object while activation, Verify, rollback, and diagnostics read `.Id`, which is not the CIM property. The correct property is `.ProcessId`. This was a source-level PID property mismatch in the first listener-owner implementation, not another model, hash, or timeout failure.
+
+The manager now uses `.ProcessId` for every process returned by `Start-Instance`, including active activation, temporary Verify, cleanup, state PID persistence, and rollback. The launcher returned by `Start-Process` continues to use `.Id`; only the CIM listener-owner object uses `.ProcessId`. Static deployment coverage rejects the incorrect `$newProcess.Id` and `$probeProcess.Id` accesses. The previous package should be considered failed for this test; Windows retest must use the corrected package and should show a numeric listener-owner `processId`, then `activate_succeeded`.
+
+
+## KoboldCpp same-model inference-probe failure messaging — 29 December 2026
+
+Owner testing after health and identity coordination reached the server-side actual inference probe, which timed out. The prior rollback wording was misleading when the requested model was already the previously active model: `The previously active matching model was not stopped after the inference probe failed.` This sounded like rollback had failed, although no rollback was needed because the same model was already running. The activation result was still a failure because actual inference verification did not complete.
+
+`server/localAiControl.ts` now reports this case explicitly: activation failed because actual inference verification did not complete successfully; the previously active matching model was left running; rollback was not needed. A different previously active model is still reactivated on probe failure, and an unverified model is still stopped when no prior healthy managed model exists. This is a user-facing error-reporting correction; it does not yet fix the separate inference-probe timeout itself.
+
+## KoboldCpp inference probe consumed its output budget with Qwen3 reasoning — 29 December 2026
+
+Owner direct testing finally separated the apparent timeout from the actual failure. A POST to `http://127.0.0.1:5001/v1/chat/completions` returned HTTP 200 in 13.8 seconds, proving loopback transport, KoboldCpp health, and model generation were working. However, the response contained only a `<think>` block and ended with `finish_reason: "length"`; the required `RYZE-LOCAL-INFERENCE-VERIFIED-31` code was absent because the probe allowed only 32 output tokens while Qwen3 reasoning was enabled. This was not a request timeout and not another model-load or process-bridge failure.
+
+The actual inference probe now sends KoboldCpp's supported request-level `chat_template_kwargs: { enable_thinking: false }` alongside the existing deterministic prompt and 32-token bound. This avoids repeating the ineffective timeout-only changes and makes the probe test the intended short exact response. KoboldCpp's official flags reference documents `chat_template_kwargs`/`--jinja_kwargs` and the `enable_thinking` field for controlling reasoning templates. Sandbox regression coverage asserts the request payload; Windows live retest must show HTTP 200 content containing the exact verification code and a successful activation/compatibility result.
+
+The first live retest still returned the `<think>` block even with the request field present. Source comparison found the manager launched KoboldCpp without `--jinja`; KoboldCpp therefore ignored request-level Jinja template kwargs. The manager now adds `--jinja` while leaving thinking request-scoped, so ordinary conversations are not globally forced into non-thinking mode. A new Windows retest must use a package containing this launch-flag correction.
+
+
+## KoboldCpp live process inventory exposed stale instances and an incomplete manager probe — 29 December 2026
+
+The next Windows process inventory showed the actual launch state. The Qwen3 process serving port 5001, and every other listed KoboldCpp process, had command lines containing `--model`, `--host`, `--port`, `--threads`, and `--contextsize`, but no `--jinja`. The machine also had many stale duplicate KoboldCpp processes, including multiple processes claiming port 5001. Therefore the prior live package had not replaced the already-running runtime processes, and the manager lifecycle was leaving orphaned instances behind. This explains why the request-level Jinja option continued to be ignored; it is not evidence that HTTP transport or model generation is broken.
+
+The inventory also exposed a second source gap: the PowerShell manager's standalone `Invoke-VerifyModel` request did not include `chat_template_kwargs`, even though `server/localAiControl.ts` did. Verify/Activate could therefore still run a reasoning-enabled probe. The manager now sends `chat_template_kwargs = @{ enable_thinking = $false }`, launches new instances with `--jinja`, and stops every process whose verified executable, model, loopback host, and port match the managed identity instead of stopping only one PID. This cleanup remains identity-bounded and avoids touching unrelated processes. Windows retesting must first stop stale matching instances, start a fresh instance, confirm `--jinja` appears in its command line, then run the direct inference and Activate tests.
+
+
+## Active-unverified model could not be reverified from the dashboard — 30 December 2026
+
+Owner testing confirmed the updated Qwen2.5 runtime process used the registered model, `--jinja`, and loopback port 5001; the listener owner was PID 496. Direct inference returned HTTP 200 with `finish_reason: stop` and the required verification code inside a Markdown code fence, proving generation and the bridge worked without Qwen reasoning. However, the dashboard showed the same model as `Active` and `unverified`, and its `Verify & activate` button was disabled. The cause was a UI condition that disabled activation for every active model, including active-unverified models. Benchmark correctly refused to run because compatibility had not yet been recorded.
+
+`LocalAiControlCenter.tsx` now allows `Verify & activate` when the active model is unverified, while continuing to disable ordinary Activate for an already-active verified model. This allows the server activation orchestration to run its actual inference probe and record compatibility without requiring an unnecessary model switch. A regression test covers the active-unverified recovery path.
+
+
+## Benchmark attempts disappeared without diagnostics — 30 December 2026
+
+Owner testing showed direct Qwen2.5 inference passed, but Run benchmark displayed only `Only a completed SUCCESS benchmark can be recorded as verified evidence.` and Recent runs remained empty. The cause was not necessarily a transport failure: the benchmark executor can complete with `FAILED`, `CANCELLED`, or partial task results, while `LocalAiBenchmarkRecorder.executeAndRecord()` discarded every non-`SUCCESS` output by throwing before inserting a history row. The UI therefore had no benchmark ID, task results, or failure category to show.
+
+The recorder now persists terminal `FAILED` and `CANCELLED` benchmark attempts with `verified = false`, while only `SUCCESS` remains verified evidence and receives an overall score. The dashboard Recent runs view displays the retained failure category. This preserves diagnostic evidence without weakening the rule that only a completed successful benchmark can be used for compatibility scoring or recommendations.
+
+
+## Benchmark instruction-following check failed because benchmark requests omitted no-thinking kwargs — 30 December 2026
+
+The first retained benchmark diagnostic reported `Benchmark task instruction_following did not complete every required objective check.` Direct Qwen2.5 inference had already passed the equivalent exact-string test when the request included `chat_template_kwargs.enable_thinking = false`. Source tracing found that `server/localAiBenchmark.ts` used `stream: true` but omitted `chat_template_kwargs`, so reasoning-capable Qwen templates could spend output on hidden reasoning or return formatting that fails the exact `BLUE-ORBIT-17` check. The benchmark request now includes `chat_template_kwargs: { enable_thinking: false }`, with regression coverage. A fresh benchmark run is required; the previous failed run remains valid diagnostic history but cannot be upgraded retroactively.
+
+
+## Failed benchmark diagnostics were still blocked by strict evidence validation — 30 December 2026
+
+The owner retest with the first no-thinking benchmark package still returned `Benchmark task instruction_following did not complete every required objective check.` The retained-failure change had not reached the database because `validateBenchmarkEvidence()` ran before insertion and always required every task to be passed, even when the runner status was `FAILED`. The validator now receives the `requireSuccess` flag: failed/cancelled runs must still have the complete ten-task structure and identity evidence, but may contain failed task rows and are stored unverified; `SUCCESS` runs retain the strict all-checks-passed requirement.
+
+
+## Benchmark cancelled by timeout despite compatible active runtime — 30 December 2026
+
+Owner testing showed Qwen2.5 as `Active` and `compatible`, while the benchmark history recorded `CANCELLED · not verified · Failure category: timeout`. This is consistent with the supplied direct inference evidence: the active CPU runtime took 17.71 seconds to generate only 10 tokens. The benchmark had a 15-second per-request timeout and a 192-token default output allowance, so its first or later requests could time out even though ordinary short inference and activation verification succeeded. This was a benchmark-budget mismatch, not a KoboldCpp identity or compatibility failure.
+
+The production benchmark call is now calibrated for this measured CPU class: 64 maximum output tokens per task, 120 seconds per request, and 600 seconds total, within runner ceilings of 180 and 900 seconds. The benchmark still uses a single serial request stream, no retries, and strict objective checks; only a fully successful run becomes verified evidence. A new live retest is required because the prior cancelled run cannot be upgraded retroactively.
+
+
+## Benchmark completed but failed deterministic quality checks — 30 December 2026
+
+Owner testing after CPU timeout calibration produced `FAILED · not verified` with `Failure category: quality_check_failed`, rather than `CANCELLED · timeout`. This proves the longer benchmark execution completed far enough to evaluate task quality. The dashboard previously exposed only the aggregate category, so the exact failed task and reason were hidden. `LocalAiControlCenter.tsx` now renders up to three failed task IDs and their stored reasons from `taskResults` under Recent runs. This is diagnostic-only; a model must pass every fixed objective check before a run becomes `SUCCESS · verified`.
+
+
+## Benchmark task reasons were dropped during evidence mapping — 30 December 2026
+
+The owner saw three consistent failed tasks (`instruction_following`, `summarisation`, and `error_explanation`) but only the generic UI text `Objective checks did not pass.` Source tracing found that `runLocalAiBenchmarkForModel()` reduced each task to IDs, statuses, and check IDs when building persisted evidence, dropping the runner's more specific `reason` field. The evidence mapping now preserves `reason: task.reason`, so the next failed run will show the exact check explanation in Recent runs. Existing rows cannot be retroactively enriched because their stored task evidence does not contain the dropped reason.
+
+
+## Instruction-following benchmark accepted harmless Markdown fencing — 30 December 2026
+
+The owner’s latest Qwen2.5 run completed but failed `instruction_following` with `Output did not exactly match the required code.` The task remains intentionally strict: explanatory prose, prefixes, suffixes, and altered content must still fail. The evaluator now accepts the exact required code `BLUE-ORBIT-17` either as plain trimmed text or wrapped in a single Markdown code fence, which is a presentation-only variation commonly emitted by small instruction models. Regression coverage confirms both fenced acceptance and prose rejection. A fresh Windows benchmark run is required; prior rows are not retroactively changed.
+
+
+## Instruction-following failure was not only Markdown fencing — 30 December 2026
+
+The next owner run after the fenced-output fix still failed `instruction_following` with `Output did not contain only the required code, with or without a Markdown code fence wrapper.` This proves the model returned additional visible content, not merely a code fence. The benchmark already sends `chat_template_kwargs.enable_thinking = false`; the evaluator now removes a bounded `<think>...</think>` reasoning block before checking the visible answer, then still requires exactly `BLUE-ORBIT-17` or that exact value inside one Markdown fence. Ordinary prose remains a failure. Regression tests cover reasoning-block acceptance and prose rejection.
+
+## KoboldCpp benchmark diagnostics (31/12/2026)
+
+- Failed tasks now persist a classification, finish reason, output SHA-256 and an escaped preview of at most 200 characters (fixed synthetic prompts only; passing tasks keep no preview). Recent runs lists every failed task, not just the first three.
+- Pass/fail rules, prompts and the streaming request are unchanged. The cause of the instruction_following failure is not yet known; a fresh Windows run is needed.
+
+
+## Instruction-following failure was caused by ambiguous benchmark wording — 31 December 2026
+
+The new bounded diagnostic preview identified the actual output: Qwen2.5 returned a Python code fence, `print("BLUE-ORBIT-17")`, with `finish_reason: stop`. The benchmark prompt said `Reply with exactly this code`, which reasonably allowed the small model to interpret the target as source code rather than literal response text. This was not an SSE, timeout, activation, or reasoning-block problem. The prompt now explicitly requests the literal text, forbids Python/`print()`, and forbids Markdown fences while the evaluator continues to require exactly `BLUE-ORBIT-17` (with only its existing normalization for bounded reasoning/fence wrappers). The same diagnostic run also showed the summarisation output omitted watering and the error explanation omitted the attribute/name detail; those remain separate quality failures.
+
+
+## Repeated-request diagnostics no longer misattribute an earlier reply — 31 December 2026
+
+The diagnostics review found that if the first `response_consistency` request returned a valid answer but the second request failed, the task could be marked as a request failure while displaying a classification based on the first reply. The benchmark pass/fail result was already correct; only the diagnostic was misleading. Diagnostics are now suppressed whenever `taskFailure` is present, with regression coverage for a failed second repeated request.
+
+
+## Literal instruction fix confirmed; two remaining task prompts were underspecified — 31 December 2026
+
+The first Windows run after the literal-text prompt change no longer listed `instruction_following` as failed, confirming the earlier Python-code interpretation was fixed. The same run showed the remaining summarisation output omitted explicit watering, and the error explanation omitted the `name` attribute access. Their deterministic checks were behaving as designed, but their prompts did not explicitly require each checked fact. The prompts now explicitly request all three summary facts and explicitly require the None object, failed attribute access, and likely cause. The objective checks remain unchanged.
+
+
+## FreeLLMAPI hybrid test failed because the model catalog exceeded the health JSON limit — 31 December 2026
+
+Owner PowerShell evidence against `http://127.0.0.1:31415/v1/models` returned HTTP 200, `application/json`, 115,586 bytes, 254 entries in `data`, and valid JSON. Source tracing found the shared provider JSON reader rejected responses above 64 KiB, so FreeLLMAPI health became `invalid_response` before the hybrid prompt was sent; KoboldCpp fallback was correctly skipped by the strict router policy. The provider now uses a separate 512 KiB bound for model-catalog health responses while keeping the 64 KiB chat JSON bound unchanged. Regression coverage accepts a valid catalog larger than 64 KiB. The API key was visible in the owner’s pasted terminal output and must be rotated; it is not stored in project memory.
+
+## Layered provider architecture: KoboldCpp is the final fallback — 31 December 2026
+
+The owner clarified the target routing architecture: FreeLLMAPI is only the current primary provider, and future AI-model providers may be added as layers above the local runtime. KoboldCpp must remain the final local model fallback whenever no higher provider can complete, regardless of whether that provider is unavailable, unauthorized, not configured, invalid, or otherwise failed. The current hybrid router therefore prefers a successful FreeLLMAPI completion and otherwise attempts KoboldCpp, while preserving explicit actual-provider attribution. Future provider additions should preserve this last-resort KoboldCpp role rather than introduce a provider-specific fallback gate.
+
+## Dashboard KoboldCpp fallback timeout diagnosed and corrected — 31 December 2026
+
+Owner Windows evidence showed the installed revision was correct, the dashboard process had restarted, FreeLLMAPI was unauthorized/unavailable, and KoboldCpp was connected with the expected Qwen model. Direct KoboldCpp inference took 29.83 seconds. The dashboard provider adapter used the generic 15-second completion timeout, so the local fallback request expired before the CPU-only model returned; the user-facing generic error was misleadingly worded as a selected planning-provider failure. KoboldCpp completion now has its own bounded 120-second timeout; FreeLLMAPI and other provider completion timeouts remain 15 seconds. Focused provider/router/benchmark tests (52) and TypeScript validation passed. Windows live verification of the new timeout package remains pending.
+
+## Owner-confirmed dashboard KoboldCpp fallback — 31 December 2026
+
+Owner Windows evidence after the `845db08` timeout package showed the one-time dashboard hybrid test reported `Provider: koboldcpp` and completed at 2026-12-31T05:30:10.883Z after the FreeLLMAPI primary was unavailable/unauthorized. This confirms the end-to-end dashboard fallback route reached KoboldCpp. The model field remained `Not reported` because the hybrid result currently exposes provider and text but not the local model identifier. The output did not exactly echo the test label because the prompt did not explicitly require a literal exact response; this is not a routing failure. Windows fallback routing is owner-confirmed PASS; exact-output prompting and model-name display remain separate concerns.
+
+## Selectable local-AI provider mode — 31 December 2026
+
+Added persisted owner preference `providerMode` with values `AUTO`, `FREELLMAPI`, and `KOBOLDCPP`. A new SQLite migration `0039_local_ai_provider_mode` and Drizzle schema/journal entries add the column with an `AUTO` default and a database check constraint; older rows map to `AUTO`. The dashboard now exposes `Auto (FreeLLMAPI first, KoboldCpp fallback)`, `FreeLLMAPI only`, and `KoboldCpp only`. Dashboard text inference honors the selected mode: AUTO uses the existing FreeLLMAPI-first hybrid router, while the single-provider modes health-check and call only the selected provider. This selector does not change planner/tool-agent routing, and KoboldCpp is not claimed to support tool calling. `pnpm check`, `pnpm build`, `git diff --check`, and focused local-store/router tests passed; Windows live verification of this selector remains pending.
+
+## Normal dashboard chat now honors KoboldCpp-only mode — 31 December 2026
+
+Owner evidence showed that selecting `KOBOLDCPP` changed only the one-time Local AI text test; a normal dashboard message such as `hey` still followed `safe_analysis -> runOpenCodeChat`, logged that it was routed to OpenCode and FreeLLMAPI, and eventually became blocked by the OpenCode inactivity watchdog. The provider selector was therefore incomplete for normal dashboard conversations. Added a direct text-only `runKoboldCppConversation` path before OpenCode routing. When the saved mode is `KOBOLDCPP`, the task health-checks and calls KoboldCpp directly, records the response, completes the task, and explicitly logs that OpenCode/planner/tools were not invoked. KoboldCpp remains excluded from planner/tool-agent execution. `pnpm check`, focused local-store/router tests (23 tests), and `git diff --check` pass; Windows live verification of this follow-up remains pending.
+
+
+## gptWS6 Stage 3 implementation checkpoint — 31 December 2026
+
+The connected repository was freshly cloned and checked on `gptWS6`, baseline `21e79a7c40eda5c096914ea9595dc9f609b9a1ab`. `origin/main` was observed at `64e433b3bf4a335374370f9714e0fa3869af55c2`; it was not checked out or changed. Compatible Stage 3 paths were ported from the audited development branch; release artifacts and the unrelated consultation prompt were excluded. The origin blueprint remains unchanged.
+
+Current code adds recovery-notification queue delivery state and retry protections, strict watchdog incident intake, SQLite bulk transaction coverage, skill lifecycle compare-and-set safeguards, WS3 bounded cancellation/deadline/no-replay behavior, lesson CAS coverage, watchdog exact-install process identity, and Windows source-package contract tests. Governed snapshot materialization now tolerates only a pre-existing regular file that exactly matches the approved commit's size and SHA-256. Different existing workspace content is preserved and causes a fail-closed error.
+
+Validation on this worktree: `pnpm check`, `pnpm build:local`, Python worker suite (27/27), package static suite (5/5), migration/group-session suites (5/5), and source snapshot focused tests (4/4) passed. The selected Stage 3 suite passed 65/68 tests. Full Vitest failed at 150 files passed, 7 skipped, 9 failed; 1,026 tests passed, 23 skipped, 13 failed. Python discovery failed at 54 tests, with 8 failures and 1 error. The watchdog failures include outbox replay, process-query charging, cross-boot cooldown, malformed health and crash-window behavior. Planner/replay and executable lifecycle tests also have unresolved failures. Exact output is retained in `../evidence/gptWS6-validation-2026-12-31.md`.
+
+No commit, push, exact-revision package or current-head CI run was made because repository validation is not green. No PowerShell, intended Windows device, actual Hyper-V host, or live owner notification was available. Stage 3 remains **INCOMPLETE**; owner-only installation, containment, deployment/rollback, watchdog/recovery, diagnostic and live-notification gates remain open. Do not conflate repository tests, CI, synthetic Windows evidence, owner reports and target-device acceptance.

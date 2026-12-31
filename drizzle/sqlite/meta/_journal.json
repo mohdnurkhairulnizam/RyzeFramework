@@ -246,6 +246,41 @@
       "when": 1798156800000,
       "tag": "0034_planner_subtask_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798256040142,
+      "tag": "0035_local_ai_registry_and_benchmarks",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798329600000,
+      "tag": "0036_owner_automations",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798416000000,
+      "tag": "0037_owner_subagents",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798502400000,
+      "tag": "0038_telegram_private_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798724820000,
+      "tag": "0039_local_ai_provider_mode",
+      "breakpoints": true
     }
   ]
 }

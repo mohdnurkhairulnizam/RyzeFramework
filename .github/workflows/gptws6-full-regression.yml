@@ -38,5 +38,9 @@ jobs:
         run: pnpm build:local
       - name: Run Python worker tests
         run: pnpm worker:test
+      - name: Run independent watchdog and source-package contract tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Validate migration journal
+        run: pnpm exec drizzle-kit check
       - name: Check patch whitespace
         run: git diff --check

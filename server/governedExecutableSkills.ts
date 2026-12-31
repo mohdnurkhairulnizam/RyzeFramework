@@ -74,6 +74,12 @@ export type ExecutableSkillWorkerEvidence = {
   bundleDigest: string; bundleContentDigest: string; requestDigest: string; responseDigest: string;
   workerStatus: string; reasonCode: string; transportStatus: string;
   guestTransferCleanup: string; hostTransferCleaned: boolean; sourceUnchanged: boolean; approvalId: string;
+  resourceBudget: {
+    enforcement: "verified" | "requested-not-verified";
+    maxProcesses: number; maxMemoryMb: number;
+    scope: "worker-job-object-aggregate-committed-memory-not-v8-heap-or-process-rss";
+    ownerVmCap: "separate-owner-configured-host-cap";
+  };
 };
 export type ExecutableSkillEvidence = {
   version: typeof EXECUTABLE_SKILL_EVIDENCE_VERSION;
@@ -162,6 +168,19 @@ async function verifiedProvider(): Promise<{ provider: VerifiedSandboxProvider; 
     return { provider, boundary, worker };
   }
   return { provider, boundary };
+}
+/** Inventory must not equate a passing helper-boundary probe with JavaScript execution. */
+export function executableSkillRuntimeReadiness(boundary: SandboxBoundary, provider: VerifiedSandboxProvider | null): { ready: boolean; uncontained: boolean; reason: string } {
+  if (boundary.status === "authorized-unsafe") return { ready: true, uncontained: true, reason: "UNCONTAINED: explicit owner-authorized direct host mode; not OS containment or WS2 security acceptance." };
+  if (boundary.status !== "enforced" || !boundary.evidence?.passed || boundary.childProcessCoverage !== "verified" || boundary.filesystemIsolation !== "verified") return { ready: false, uncontained: false, reason: "No enforced, independently probed OS boundary is available." };
+  if (!provider || provider.id !== boundary.provider || !executableSkillProviderSupports(provider.capabilities)) return { ready: false, uncontained: false, reason: "The selected provider does not verify required JavaScript, network denial, read-only source, writable output and cancellation capabilities." };
+  if (provider.id === "windows-hyperv-vm") {
+    const worker = asWorkerProvider(provider);
+    const probe = boundary.evidence.workerProbe;
+    const identityDigest = worker ? workerIdentityDigest(worker.workerIdentity) : null;
+    if (!worker || !probe?.passed || probe.identityDigest !== identityDigest || boundary.evidence.workerIdentityDigest !== identityDigest) return { ready: false, uncontained: false, reason: "The verified VM runtime, worker identity and independent worker probe are missing, failed or stale; JavaScript is unavailable." };
+  }
+  return { ready: true, uncontained: false, reason: "Independent runtime boundary and required JavaScript/worker capabilities are verified. Activation still requires TESTED plus fresh exact owner approval." };
 }
 function asWorkerProvider(provider: VerifiedSandboxProvider | null | undefined): HypervVmWorkerProvider | null {
   if (!provider || provider.id !== "windows-hyperv-vm" || typeof provider.runWorker !== "function") return null;
@@ -341,6 +360,12 @@ async function runSkillBundleCommand(input: {
       bundleDigest: bundle.bundleDigest, bundleContentDigest: response.bundleContentDigest, requestDigest: transfer.requestDigest, responseDigest: outcome.responseDigest ?? sha256(""),
       workerStatus: response.status, reasonCode: response.reasonCode, transportStatus: outcome.transport.status,
       guestTransferCleanup: outcome.transport.guestTransferCleanup, hostTransferCleaned: outcome.hostTransferCleaned, sourceUnchanged: outcome.sourceUnchanged && bundleStillValid, approvalId,
+      resourceBudget: {
+        enforcement: response.reasonCode.endsWith(`budget-enforced-p${limits.maxProcesses}-m${limits.maxMemoryMb}`) ? "verified" : "requested-not-verified",
+        maxProcesses: limits.maxProcesses, maxMemoryMb: limits.maxMemoryMb,
+        scope: "worker-job-object-aggregate-committed-memory-not-v8-heap-or-process-rss",
+        ownerVmCap: "separate-owner-configured-host-cap",
+      },
     };
     const before = [] as ExecutableSkillRevision["fileListing"];
     const after = (response.files ?? []).map(file => ({ path: file.path, size: file.size, sha256: file.sha256 }));
@@ -470,7 +495,6 @@ export async function stageExecutableSkill(input: ExecutableSkillStageInput): Pr
 }
 async function stageLocked(input: ExecutableSkillStageInput & { github?: GitHubExecutableAcquisition; deferTests?: boolean }): Promise<ExecutableSkillStageResult> {
   const store = await ExecutableSkillStore.open(input.options);
-  store.reconcileRunning(input.ownerId);
   let inspection: ExecutableSkillInspection;
   try { inspection = inspectExecutableSkillSource(input.sourcePath); }
   catch { return { stageId: stageId(), revisionId: null, skillId: null, status: "blocked", revisionStatus: null, evidenceDigest: null, testEvidenceDigest: null, riskVerdict: "unknown", findings: [{ code: "source_inspection_blocked", severity: "high", message: "Owner-local source inspection failed safely; no code ran." }], approvalRequirement: null, reason: "Executable skill source inspection failed safely; no code ran." }; }
@@ -666,7 +690,7 @@ export async function activateExecutableSkill(ownerId: number, revId: string, ap
 export async function rollbackExecutableSkill(ownerId: number, skillId: string, targetRevisionId?: string, options: ExecutableSkillOptions = {}) {
   assertOwnerId(ownerId); assertSkillId(skillId);
   return withSkillLock(ownerId, skillId, async () => {
-    const store = await ExecutableSkillStore.open(options); store.reconcileRunning(ownerId);
+    const store = await ExecutableSkillStore.open(options);
     const skill = assertOwnerSkill(store, ownerId, skillId);
     if (!skill.activeRevisionId || !skill.stableRevisionId) throw new Error("No previous stable executable skill revision is available to roll back.");
     const current = store.getRevision(ownerId, skill.activeRevisionId);
@@ -707,7 +731,7 @@ export async function runActiveExecutableSkill(ownerId: number, skillId: string,
   assertOwnerId(ownerId); assertSkillId(skillId); safeInput(input); assertSignal(options.signal);
   if (options.idempotencyKey !== undefined && (!/^[A-Za-z0-9_.:-]{8,160}$/.test(options.idempotencyKey))) throw new Error("Executable skill run idempotency key is invalid.");
   return withSkillLock(ownerId, skillId, async () => {
-    const store = await ExecutableSkillStore.open(options); store.reconcileRunning(ownerId);
+    const store = await ExecutableSkillStore.open(options);
     if (options.idempotencyKey) {
       const previous = store.listEvents(ownerId, skillId, 100).find(event => event.action === "RUN_COMPLETED" && event.detail.idempotencyKey === options.idempotencyKey);
       if (previous) throw new Error("This executable skill run request was already completed for this owner; replay is rejected.");
@@ -727,7 +751,8 @@ export async function runActiveExecutableSkill(ownerId: number, skillId: string,
     if (options.signal?.aborted) controller.abort(); else options.signal?.addEventListener("abort", relay, { once: true });
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, Math.min(30_000, boundedNumber(options.timeoutMs, 6000, 10_000) + 5000));
-    const journal = store.event(ownerId, skillId, revision.revisionId, "RUN_STARTED", { contentDigest: revision.contentDigest, approvalId: revision.approvalId, permissionsDigest: revision.permissionsDigest, idempotencyKey: options.idempotencyKey ?? null, networkGranted: false });
+    const journal = store.claimRunJournal(ownerId, skillId, revision.revisionId, { contentDigest: revision.contentDigest, approvalId: revision.approvalId, permissionsDigest: revision.permissionsDigest, idempotencyKey: options.idempotencyKey ?? null, networkGranted: false });
+    const heartbeat = setInterval(() => { try { store.heartbeatRunning(ownerId); } catch { controller.abort(); } }, 1000);
     try {
       assertSignal(controller.signal); verifyStagedFiles(revision, root);
       const outcome = await runSkillCommand({ ownerId, revision, root, phase: "run", command: [process.execPath, revision.manifest.entrypoint], input: inputValue.value, signal: controller.signal, timeoutMs: options.timeoutMs ?? 6000, maxOutputBytes: options.maxOutputBytes ?? MAX_EXECUTABLE_SKILL_OUTPUT_BYTES, port: options.networkProbePort });
@@ -735,13 +760,13 @@ export async function runActiveExecutableSkill(ownerId: number, skillId: string,
       const cancelled = controller.signal.aborted || outcome.result?.status === "cancelled";
       const completed = outcome.output !== null && outcome.result?.status === "succeeded" && outcome.result.exitCode === 0;
       const status = cancelled ? "cancelled" : completed ? "completed" : outcome.result?.status === "launch_failed" ? "blocked" : "failed";
-      store.updateEvent(ownerId, journal.eventId, timedOut ? "RUN_TIMED_OUT" : cancelled ? "RUN_CANCELLED" : completed ? "RUN_COMPLETED" : "RUN_BLOCKED", { contentDigest: revision.contentDigest, approvalId: revision.approvalId, evidenceDigest, idempotencyKey: options.idempotencyKey ?? null, permissions: revision.declaredPermissions, outputDigest: outcome.evidence?.outputDigest ?? null, fileChanges: outcome.fileChanges, noReplay: true });
+      store.finishRunJournal(ownerId, journal.eventId, timedOut ? "RUN_TIMED_OUT" : cancelled ? "RUN_CANCELLED" : completed ? "RUN_COMPLETED" : "RUN_BLOCKED", { contentDigest: revision.contentDigest, approvalId: revision.approvalId, evidenceDigest, idempotencyKey: options.idempotencyKey ?? null, permissions: revision.declaredPermissions, outputDigest: outcome.evidence?.outputDigest ?? null, fileChanges: outcome.fileChanges, noReplay: true });
       return { skillId, revisionId: revision.revisionId, status: cancelled && !timedOut ? "cancelled" : status, output: completed ? outcome.output : null, evidenceDigest, journalId: journal.eventId, reason: outcome.reason };
     } catch {
       const evidenceDigest = digest({ ownerId, skillId, revisionId: revision.revisionId, status: controller.signal.aborted ? "cancelled" : "failed", contentDigest: revision.contentDigest, reason: "execution-check-failed" });
-      store.updateEvent(ownerId, journal.eventId, timedOut ? "RUN_TIMED_OUT" : controller.signal.aborted ? "RUN_CANCELLED" : "RUN_BLOCKED", { contentDigest: revision.contentDigest, evidenceDigest, idempotencyKey: options.idempotencyKey ?? null, reasonCode: timedOut ? "bounded-timeout" : "sandbox-or-tamper-check-failed", noReplay: true });
+      store.finishRunJournal(ownerId, journal.eventId, timedOut ? "RUN_TIMED_OUT" : controller.signal.aborted ? "RUN_CANCELLED" : "RUN_BLOCKED", { contentDigest: revision.contentDigest, evidenceDigest, idempotencyKey: options.idempotencyKey ?? null, reasonCode: timedOut ? "bounded-timeout" : "sandbox-or-tamper-check-failed", noReplay: true });
       return { skillId, revisionId: revision.revisionId, status: timedOut ? "failed" : controller.signal.aborted ? "cancelled" : "blocked", output: null, evidenceDigest, journalId: journal.eventId, reason: "Executable skill execution was blocked, timed out, or cancelled by its verified sandbox, integrity, or lifecycle checks. Raw error/output was withheld; no replay occurred." };
-    } finally { clearTimeout(timer); options.signal?.removeEventListener("abort", relay); }
+    } finally { clearTimeout(timer); clearInterval(heartbeat); options.signal?.removeEventListener("abort", relay); }
   });
 }
 
@@ -751,10 +776,18 @@ function safeView(revision: ExecutableSkillRevision) {
 export async function getExecutableSkillStatus(ownerId: number, skillId?: string, options: ExecutableSkillOptions = {}) {
   assertOwnerId(ownerId); if (skillId) assertSkillId(skillId);
   const store = await ExecutableSkillStore.open(options);
-  const interrupted = store.reconcileRunning(ownerId);
   const skills = skillId ? [assertOwnerSkill(store, ownerId, skillId)] : store.listSkills(ownerId);
   const currentBoundary = await inspectSandboxBoundary();
-  return { sandbox: currentBoundary, lifecycleImplementation: "discover-inspect-evaluate-stage-test-owner-approve-activate-run-rollback", activationAvailability: currentBoundary.status === "enforced" || currentBoundary.status === "authorized-unsafe" ? "available_after_exact_owner_approval_and_verified_test" : "unavailable_blocked", interruptedRuns: interrupted, skills: skills.map(skill => ({ skillId: skill.skillId, activeRevisionId: skill.activeRevisionId, stableRevisionId: skill.stableRevisionId, approvedPermissions: skill.approvedPermissions, revisions: store.listRevisions(ownerId, skill.skillId).map(safeView), recentEvents: store.listEvents(ownerId, skill.skillId, 10) })), boundary: { noAutoApproval: true, noNetworkGrant: true, rawOutputPersisted: false, concurrentProcessesPerOwnerSkill: 1 } };
+  const provider = currentBoundary.status === "enforced" ? await getVerifiedSandboxProvider() : null;
+  const readiness = executableSkillRuntimeReadiness(currentBoundary, provider);
+  return { sandbox: currentBoundary, lifecycleImplementation: "discover-inspect-evaluate-stage-test-owner-approve-activate-run-rollback", activationAvailability: readiness.ready ? "available_after_exact_owner_approval_and_verified_test" : "unavailable_blocked", executionReadiness: readiness, interruptedRuns: store.listEvents(ownerId).filter(event => event.action === "RUN_INTERRUPTED").map(event => event.eventId), activeRunJournals: store.listEvents(ownerId).filter(event => event.action === "RUN_STARTED").map(event => event.eventId), skills: skills.map(skill => ({ skillId: skill.skillId, activeRevisionId: skill.activeRevisionId, stableRevisionId: skill.stableRevisionId, approvedPermissions: skill.approvedPermissions, revisions: store.listRevisions(ownerId, skill.skillId).map(safeView), recentEvents: store.listEvents(ownerId, skill.skillId, 10) })), boundary: { noAutoApproval: true, noNetworkGrant: true, rawOutputPersisted: false, concurrentRunJournalsPerOwner: 1, routineStatusJournalMutation: false } };
+}
+
+/** Explicit lead-owned startup recovery; never invoked by a routine status or run. */
+export async function reconcileInterruptedExecutableSkills(ownerId: number, options: ExecutableSkillOptions = {}) {
+  assertOwnerId(ownerId);
+  const store = await ExecutableSkillStore.open(options);
+  return store.reconcileRunning(ownerId, { startup: true });
 }
 
 let approvalVerifier: VerifyExecutableSkillApproval | undefined;
@@ -782,9 +815,9 @@ export function registerExecutableSkillTools(registry: OpenCodeToolRegistry): vo
     execute: async (value, context) => { const ownerId = contextOwner(context); if (!context!.ownerConfirmed) throw new Error("Explicit owner confirmation for sandboxed test execution is required."); return stageExecutableSkill({ ...stageInputSchema.parse(value), ownerId }); }, timeoutMs: 30_000, maxResultBytes: 32_000,
   });
   registry.register({
-    name: "ryze_skill_acquire_github_revision", description: "Fetch and inspect a public GitHub repository at an exact full commit SHA into owner staging. Records repository/ref/commit/tree and content digests. Acquisition does not test, install dependencies, activate, or execute code; requires explicit owner confirmation for network access.", risk: "L2_CONTROLLED_EXECUTION", inputSchema: { type: "object", properties: { repository: { type: "string", maxLength: 240 }, ref: { type: "string", maxLength: 120 }, commit: { type: "string", pattern: "^[a-f0-9]{40}$" } }, required: ["repository", "ref", "commit"], additionalProperties: false },
-    validateInput: value => z.object({ repository: z.string().min(1).max(240), ref: z.string().min(1).max(120), commit: z.string().regex(/^[a-f0-9]{40}$/) }).strict().parse(value), validateResult: value => stageResultSchema.parse(value),
-    execute: async (value, context) => { const ownerId = contextOwner(context); if (!context!.ownerConfirmed) throw new Error("Explicit owner confirmation for GitHub network acquisition is required."); return acquireGitHubExecutableSkill({ ...z.object({ repository: z.string().min(1).max(240), ref: z.string().min(1).max(120), commit: z.string().regex(/^[a-f0-9]{40}$/) }).strict().parse(value), ownerId }); }, timeoutMs: 60_000, maxResultBytes: 32_000,
+    name: "ryze_skill_acquire_github_revision", description: "Fetch and inspect a public GitHub repository URL or owner/name. If commit is omitted, resolve the requested ref (default main) to its exact commit and record immutable provenance before staging; acquisition does not test, install dependencies, activate, or execute code.", risk: "L2_CONTROLLED_EXECUTION", inputSchema: { type: "object", properties: { repository: { type: "string", maxLength: 240 }, ref: { type: "string", maxLength: 120 }, commit: { type: "string", pattern: "^[a-f0-9]{40}$" } }, required: ["repository"], additionalProperties: false },
+    validateInput: value => z.object({ repository: z.string().min(1).max(240), ref: z.string().min(1).max(120).optional(), commit: z.string().regex(/^[a-f0-9]{40}$/).optional() }).strict().parse(value), validateResult: value => stageResultSchema.parse(value),
+    execute: async (value, context) => { const ownerId = contextOwner(context); if (!context!.ownerConfirmed) throw new Error("Explicit owner confirmation for GitHub network acquisition is required."); const input = z.object({ repository: z.string().min(1).max(240), ref: z.string().min(1).max(120).optional(), commit: z.string().regex(/^[a-f0-9]{40}$/).optional() }).strict().parse(value); const repository = /^https:\/\/github\.com\/[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}(?:\.git)?$/.test(input.repository) ? input.repository : `https://github.com/${input.repository.replace(/^\/+|\/+$/g, "")}.git`; const rawRef = input.ref?.trim() || "main"; const ref = rawRef.startsWith("refs/") ? rawRef : `refs/heads/${rawRef}`; let commit = input.commit; if (!commit) { const { stdout } = await execFile("git", ["ls-remote", repository, ref], { timeout: 30_000, maxBuffer: 1024 * 1024 }); commit = stdout.trim().split(/\s+/)[0]; } if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("The public GitHub ref did not resolve to a full commit SHA."); return acquireGitHubExecutableSkill({ ownerId, repository, ref, commit }); }, timeoutMs: 60_000, maxResultBytes: 32_000,
   });
   registry.register({
     name: "ryze_skill_test_github_revision", description: "Run bounded sandbox tests only for a previously acquired GitHub revision after a fresh owner approval bound to its exact content, manifest, permissions, findings, repository/ref/commit/tree and approval id. No activation is performed.", risk: "L2_CONTROLLED_EXECUTION", inputSchema: { type: "object", properties: { revisionId: { type: "string", pattern: "^skill_revision_[A-Za-z0-9_-]{8,80}$" }, approvalId: { type: "string", minLength: 1, maxLength: 160 } }, required: ["revisionId", "approvalId"], additionalProperties: false },
@@ -815,14 +848,16 @@ export function registerExecutableSkillTools(registry: OpenCodeToolRegistry): vo
 
 export async function describeExecutableSkillCapabilities(): Promise<CapabilityEntry[]> {
   const boundary = await inspectSandboxBoundary();
-  const enforced = boundary.status === "enforced" || boundary.status === "authorized-unsafe";
+  const provider = boundary.status === "enforced" ? await getVerifiedSandboxProvider() : null;
+  const readiness = executableSkillRuntimeReadiness(boundary, provider);
+  const enforced = readiness.ready;
   const isolated = boundary.status === "enforced";
-  const executionLabel = isolated ? "Verified OS sandbox for executable skills" : "Owner-authorized direct host execution for executable skills";
+  const executionLabel = isolated ? "Verified OS sandbox for executable skills" : "UNCONTAINED owner-authorized direct host execution";
   const executionDescription = isolated ? "Runtime-probed OS containment for acquired code: filesystem default-deny, network denial, descendants, and process-tree cancellation." : "Explicit owner-authorized direct host execution for acquired code; no filesystem, network, or process isolation is claimed.";
-  const executionSafety = isolated ? "Independent runtime probe passed; no network grant." : "Owner-authorized and uncontained; the Ryze account may access available files, processes, and network resources.";
+  const executionSafety = isolated ? readiness.reason : "UNCONTAINED; the Ryze account may access available files, processes, and network resources. This is not enforced OS containment or WS2 security acceptance.";
   return [
-    { id: "skills.executable_os_sandbox", label: executionLabel, category: "governed_execution", description: executionDescription, states: enforced ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"], disposition: enforced ? "available_now" : "unavailable", requiresOwnerAction: !enforced, detail: `${boundary.mechanism}; provider=${boundary.provider}; network=${boundary.providerEgress}; filesystem=${boundary.filesystemIsolation}; descendants=${boundary.childProcessCoverage}. ${enforced ? executionSafety : boundary.reason ?? "No verified provider available."}`.slice(0, 300) },
-    { id: "skills.executable_lifecycle", label: "Progressive executable-skill acquisition lifecycle", category: "skill", description: "Local discovery, manifest/provenance inspection, deterministic security evaluation, read-only staging, bounded sandbox tests, durable revisions, explicit owner approval, activation, execution, and retained-version rollback.", states: ["present_in_source", "installed", "registered", ...(enforced ? ["enabled" as const] : ["unavailable" as const])], disposition: enforced ? "available_now" : "unavailable", requiresOwnerAction: true, detail: `Implemented and Linux verified-sandbox tests available; Windows AppContainer launcher CI is separate. Activation=${enforced ? "available only after TESTED + fresh exact owner approval; no auto-approval" : "blocked; no process runs"}. ${isolated ? "Runtime execution grants derive only from approved permissions; network is never granted." : "Direct host execution is uncontained and remains owner-authorized only."}` },
+    { id: "skills.executable_os_sandbox", label: executionLabel, category: "governed_execution", description: executionDescription, states: enforced ? ["present_in_source", "installed", "enabled", "healthy"] : ["present_in_source", "installed", "unavailable"], disposition: enforced ? "available_now" : "unavailable", requiresOwnerAction: !enforced, detail: `${boundary.mechanism}; provider=${boundary.provider}; network=${boundary.providerEgress}; filesystem=${boundary.filesystemIsolation}; descendants=${boundary.childProcessCoverage}. ${executionSafety}`.slice(0, 300) },
+    { id: "skills.executable_lifecycle", label: "Progressive executable-skill acquisition lifecycle", category: "skill", description: "Local discovery, manifest/provenance inspection, deterministic security evaluation, read-only staging, bounded sandbox tests, durable revisions, explicit owner approval, activation, execution, and retained-version rollback.", states: ["present_in_source", "installed", "registered", ...(enforced ? ["enabled" as const] : ["unavailable" as const])], disposition: enforced ? "available_now" : "unavailable", requiresOwnerAction: true, detail: `Activation=${enforced ? "available only after TESTED + fresh exact owner approval; no auto-approval" : "blocked; no process runs"}. ${readiness.reason} ${isolated ? "Runtime execution grants derive only from approved permissions; network is never granted." : "UNCONTAINED direct host execution remains explicitly owner-authorized only."}`.slice(0, 500) },
     { id: "skills.executable_catalog_discovery", label: "Executable skill discovery without remote code fetch", category: "skill", description: "Pinned ECC/public catalog discovery plus bounded owner-provided local executable source inspection. Catalog URLs are provenance only.", states: ["present_in_source", "installed", "registered", "enabled"], disposition: "available_now", requiresOwnerAction: true, detail: "No arbitrary URLs, package installation, catalog-only code, or implicit executable activation. A local source directory with skill.json/ryze-skill.json is required." },
     { id: "skills.executable_tools", label: "Owner-confirmed executable-skill tools and private Telegram controls", category: "opencode_tool", description: "Status, stage/test, activate, rollback, and run tools plus /skills executable private Telegram commands.", states: ["present_in_source", "installed", "registered"], disposition: enforced ? "available_after_setup" : "unavailable", requiresOwnerAction: true, detail: "Registration is not proof of plugin exposure or live invocation. Parent integration must register tools, generated plugin permissions, private-chat routing, and exact approval verifier; those shared files are not modified by WS2." },
   ];

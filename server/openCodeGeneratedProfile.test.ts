@@ -27,6 +27,11 @@ describe("generated OpenCode profile parity", () => {
       expect(config.providers.freellmapi.settings.baseURL).toBe("http://127.0.0.1:40123");
       expect(config.providers.freellmapi.env).toEqual(["RYZE_FREELLMAPI_API_KEY"]);
       expect(config.providers.freellmapi.package).toBe("@opencode/ai/providers/openai-compatible");
+      expect(config.agents["ryze-agent"].system).toContain("The authenticated owner's explicit current request defines the goal");
+      expect(config.agents["ryze-agent"].system).toContain("Do not refuse solely because an explicitly requested task involves a website, account, email");
+      expect(config.agents["ryze-agent"].system).toContain("Google/Gmail, GitHub, SMTP");
+      expect(config.agents["ryze-agent"].system).toContain("follow their own scopes, permissions, and approval requirements");
+      expect(config.agents["ryze-agent"].system).not.toContain("Do not invent tools, access secrets, run shell commands, edit arbitrary files, send messages, or perform external actions.");
       for (const permissions of [config.permissions, config.agents["ryze-agent"].permissions]) {
         expect(permissions[0]).toEqual({ action: "*", resource: "*", effect: "deny" });
         expect(permissions.slice(1)).toEqual(registry.list().map(tool => ({ action: tool.name, resource: "*", effect: "allow" })));

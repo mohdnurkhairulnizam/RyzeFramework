@@ -106,7 +106,7 @@ export default function SelfCapabilityPanel({ report, loading, error, onRefresh,
         <Panel title="Known service surfaces">
           <div className="space-y-2">{report.serviceSurfaces.map(surface => <div key={surface.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-black/20 px-3 py-2.5"><div><p className="text-xs text-slate-200">{surface.label}</p><p className="mt-1 text-[11px] text-slate-500">{surface.mode}</p></div><Badge className={stateClass(surface.state)}>{surface.state}</Badge></div>)}</div>
         </Panel>
-        <Panel title="Allowlisted structure">
+        <Panel title="Registered structure">
           <div className="space-y-2">{report.structure.map(entry => <div key={entry.path} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-black/20 px-3 py-2.5"><div><p className="font-mono text-xs text-slate-200">{entry.path}</p><p className="mt-1 text-[11px] text-slate-500">{entry.present ? `${entry.files} files · ${entry.directories} folders` : "not present"}</p></div>{entry.skippedSensitiveEntries ? <Badge className="border-cyan-300/20 bg-cyan-300/10 text-cyan-100">{entry.skippedSensitiveEntries} sensitive names skipped</Badge> : null}</div>)}</div>
         </Panel>
       </section>

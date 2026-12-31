@@ -21,6 +21,7 @@ import { restorePreviouslyEnabledServices } from "../restoreRuntimeServices";
 import { registerWatchdogRoutes } from "../watchdogApi";
 import { startRyzeWakeLoop } from "../ryzeWakeLoop";
 import { recoverGovernedOpenCodeStartup } from "../governedOpenCodeRecovery";
+import { registerCoreSkills } from "../coreSkills";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -77,6 +78,7 @@ async function startServer() {
     assertLocalAuthConfiguration();
     await getDb();
     const owner = await ensureLocalOwner();
+    await registerCoreSkills(owner.id).catch(error => console.error("[core-skills] registration failed", error instanceof Error ? error.message : error));
     await reconcileResearchRuns(owner.id).catch(error => console.error("[research-runs] startup reconciliation failed", error instanceof Error ? error.message : error));
     const recovery = await recoverGovernedOpenCodeStartup(owner.id);
     if (recovery.interrupted > 0 || recovery.decisions.length > 0) {

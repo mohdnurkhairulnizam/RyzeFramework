@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { executeOpenCodeToolCall } from "./openCodeToolExecutor";
-import { OpenCodeToolRegistry } from "./openCodeToolPolicy";
+import { executeOpenCodeToolCall, MAX_OPEN_CODE_TOOL_TIMEOUT_MS } from "./openCodeToolExecutor";
+import { MAX_OPENCODE_TOOL_TIMEOUT_MS, OpenCodeToolRegistry } from "./openCodeToolPolicy";
 
 function makeRegistry() {
   const registry = new OpenCodeToolRegistry();
@@ -67,6 +67,40 @@ const context = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe("bounded OpenCode tool executor", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("allows a registered 60-second synthetic tool to finish after the old 30-second ceiling", async () => {
+    expect(MAX_OPEN_CODE_TOOL_TIMEOUT_MS).toBe(MAX_OPENCODE_TOOL_TIMEOUT_MS);
+    expect(MAX_OPENCODE_TOOL_TIMEOUT_MS).toBe(60_000);
+    vi.useFakeTimers();
+    const registry = new OpenCodeToolRegistry();
+    const execute = vi.fn(async () => new Promise(resolve => {
+      setTimeout(() => resolve({ ok: true }), 45_000);
+    }));
+    registry.register({
+      name: "cold_windows_helper",
+      description: "Synthetic helper with a permitted cold Windows startup delay.",
+      risk: "L1_LOCAL_WRITE",
+      inputSchema: { type: "object", additionalProperties: false },
+      validateInput: value => z.object({}).strict().parse(value),
+      execute,
+      validateResult: value => z.object({ ok: z.literal(true) }).strict().parse(value),
+      timeoutMs: MAX_OPENCODE_TOOL_TIMEOUT_MS,
+    });
+
+    const pending = executeOpenCodeToolCall(registry, "cold_windows_helper", {}, context());
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(execute).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(14_999);
+    await expect(pending).resolves.toMatchObject({ status: "completed", value: { ok: true } });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(() => registry.register({
+      ...registry.get("cold_windows_helper")!,
+      name: "over_limit_helper",
+      timeoutMs: MAX_OPENCODE_TOOL_TIMEOUT_MS + 1,
+    })).toThrow(/between 1 and 60000 milliseconds/);
+  });
+
   it("executes an authorized tool and returns only validated output", async () => {
     const result = await executeOpenCodeToolCall(makeRegistry(), "read_value", { key: "key_alpha" }, context());
     expect(result.status).toBe("completed");

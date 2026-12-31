@@ -13,6 +13,7 @@ import {
   createTask,
   ensureSession,
   ensureTelegramGroupSession,
+  ensureTelegramPrivateSession,
   ensureTelegramSubadminSession,
   getFileForUser,
   getTask,
@@ -66,8 +67,16 @@ import { activateGroupListening, beginGroupListening, getGroupListeningState, GR
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ANALYSIS_BYTES = 64 * 1024;
 const MAX_GENERATED_SUMMARY_BYTES = 64 * 1024;
+const SIMPLE_TELEGRAM_GREETING = /^(?:(?:good\s+)?(?:morning|afternoon|evening|day)|hello|hi|hey|hiya)(?:[\s,!.?]*(?:ryze|there|everyone))?[\s!.?]*$/i;
 const activeSpecialistControllers = new Map<string, AbortController>();
 const workerIdSchema = z.string().regex(/^[a-zA-Z0-9._-]{1,64}$/);
+function isSimpleTelegramGreeting(text: string) {
+  return SIMPLE_TELEGRAM_GREETING.test(text.normalize("NFKC").trim().replace(/\s+/g, " "));
+}
+function simpleTelegramGreetingReply(text: string) {
+  const timeOfDay = /\b(morning|afternoon|evening|day)\b/i.exec(text)?.[1]?.toLowerCase();
+  return `${timeOfDay ? `Good ${timeOfDay}` : "Hello"}! What would you like me to take care of?`;
+}
 function managedTimerIdentity(workerId: string, chatId: string, messageId: string) {
   const seed = `${workerId}:${chatId}:${messageId}`;
   const digest = crypto.createHash("sha256").update(seed).digest("hex");
@@ -1187,7 +1196,7 @@ export function registerWorkerRoutes(app: Express) {
     const subadmin = authorization.kind === "subadmin" ? authorization : null;
     const session = isGroup
       ? await ensureTelegramGroupSession(userId, input.data.chatId)
-      : subadmin ? await ensureTelegramSubadminSession(userId, subadmin) : await ensureSession(userId, undefined);
+      : subadmin ? await ensureTelegramSubadminSession(userId, subadmin) : await ensureTelegramPrivateSession(userId, input.data.chatId);
     if (subadmin && (requestsMemorySummary(input.data.text)
       || /\b(?:remember|memorize|keep in mind|forget)\b/i.test(input.data.text)
       || /\b(?:owner|my)\s+(?:memory|settings|account|corrections?)\b/i.test(input.data.text))) {
@@ -1242,7 +1251,8 @@ export function registerWorkerRoutes(app: Express) {
     // it must never fall through to safe_analysis, latest-file, or note generation).
     const action = tempTextFileRequest
       ? "create_temp_text_file"
-      : fileContext || wantsGeneratedSummaryFile ? "safe_analysis" : determineDemoAction(input.data.text);
+      : fileContext || wantsGeneratedSummaryFile || requestFile || input.data.fileId ? "safe_analysis"
+        : isSimpleTelegramGreeting(input.data.text) ? "simple_greeting" : determineDemoAction(input.data.text);
     if (action === "create_temp_text_file") {
       // A redelivered Telegram message never creates a second task, file, or send_file command.
       const already = await getTelegramFileByOrigin(userId, input.data.chatId, input.data.messageId);
@@ -1253,6 +1263,26 @@ export function registerWorkerRoutes(app: Express) {
     }
     const task = await createTask(userId, session.id, input.data.text, action);
     await addTaskLog(userId, task.id, "system", "info", isGroup ? "Task accepted from an authorized Telegram group; context is isolated to this chat and reply destination is bound to it." : "Task accepted from an authorized private Telegram chat; reply destination is bound to that chat.");
+
+    if (action === "simple_greeting") {
+      const summary = simpleTelegramGreetingReply(input.data.text);
+      const completedAt = new Date();
+      await addTaskLog(userId, task.id, "system", "info", "Standalone Telegram greeting handled locally; no OpenCode/provider request or tool invocation occurred.");
+      await addTaskLog(userId, task.id, "ryze", "success", summary);
+      await updateTask(userId, task.id, {
+        status: "COMPLETED",
+        lifecycleState: "COMPLETED",
+        executionEvidence: JSON.stringify({ kind: "response", source: "ryze-telegram-greeting", verified: true, summary, toolCalls: 0, tools: [], recordedAt: completedAt.toISOString() }),
+        summary,
+        completedSteps: 1,
+        totalSteps: 1,
+        responseCompletedAt: completedAt,
+        taskCompletedAt: completedAt,
+        completedAt,
+      });
+      const replyQueued = await queueTextReply(userId, replyInput, `Ryze: ${summary}`, task.id, "simple-telegram-greeting");
+      return void res.status(202).json({ taskId: task.id, accepted: true, replyQueued, fileQueued: false });
+    }
 
     if (tempTextFileParseFailed) {
       const summary = "Ryze recognized a temporary text-file request but could not parse its target safely. No file was created, no existing file was changed, and no unrelated attachment was sent.";

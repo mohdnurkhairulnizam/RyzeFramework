@@ -24,10 +24,11 @@ describe("safe Ryze → Nerd demo action routing", () => {
     expect(determineDemoAction(smokeTestPrompt)).toBe("create_temp_text_file");
   });
 
-  it("blocks shell, credential, and external-delivery instructions", () => {
-    expect(determineDemoAction("run a bash shell command")).toBe("blocked");
-    expect(determineDemoAction("send email to a client")).toBe("blocked");
-    expect(determineDemoAction("save my API key")).toBe("blocked");
+  it("routes explicit owner requests to governed chat instead of pre-blocking by keywords", () => {
+    expect(determineDemoAction("run a bash shell command")).toBe("safe_analysis");
+    expect(determineDemoAction("send email to a client")).toBe("safe_analysis");
+    expect(determineDemoAction("save my API key")).toBe("safe_analysis");
+    expect(determineDemoAction("create a Facebook account and check Gmail for its confirmation email")).toBe("safe_analysis");
   });
 
   it("generates a portable, deterministic note", () => {

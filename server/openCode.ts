@@ -457,16 +457,27 @@ export async function sendOpenCodePromptDetailed(sessionId: string, prompt: stri
     throwIfAborted(options.signal);
     const rawMessages = Array.isArray(result) ? result : result && typeof result === "object" && Array.isArray(result.data) ? result.data : [];
     const messages = (rawMessages as OpenCodeMessageListEntry[]).map(normalizeMessage);
+    // Assistant timestamps may be second-based and therefore round down by up
+    // to one second. Keep a small tolerance for response detection, but not for
+    // tool evidence: old tools must not be attributed to this request.
     const candidates = messages.filter((message) =>
       (message.type === "assistant" || message.role === "assistant") &&
-      typeof message.time?.created === "number" &&
-      message.time.created >= startedAt - 2_000
+      typeof message.time?.created === "number" && message.time.created >= startedAt - 2_000
     );
-    const recentMessages = messages.filter((message) =>
-      (typeof message.time?.created === "number" && message.time.created >= startedAt - 2_000)
-      || containsToolPart(message)
-      || isToolMessage(message)
+    const currentTurnMessages = messages.filter((message) =>
+      typeof message.time?.created === "number" && message.time.created >= startedAt
     );
+    const currentCallIds = new Set(collectToolEvidence(currentTurnMessages)
+      .filter((item) => item.kind === "call" && item.callId)
+      .map((item) => item.callId!));
+    // OpenCode reuses chat sessions and returns recent history. Never attribute
+    // prior-turn tools to a new request; include an older/missing-timestamp tool
+    // record only when its call ID matches a call observed in this prompt's turn.
+    const recentMessages = messages.filter((message) => {
+      if (currentTurnMessages.includes(message)) return true;
+      if (!containsToolPart(message) && !isToolMessage(message)) return false;
+      return collectToolEvidence([message]).some((item) => item.callId !== null && currentCallIds.has(item.callId));
+    });
     const currentProgressFingerprint = progressFingerprint(recentMessages);
     if (currentProgressFingerprint !== lastProgressFingerprint) {
       lastProgressFingerprint = currentProgressFingerprint;

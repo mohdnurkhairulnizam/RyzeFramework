@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
         run: |
           corepack enable
-          corepack prepare pnpm@9.15.5 --activate
+          corepack prepare pnpm@10.18.0 --activate
       - run: pnpm install --frozen-lockfile
       - name: Run owner-correction intent and task-target regression tests
         shell: pwsh
@@ -32,18 +32,18 @@ jobs:
       - name: Run Python worker tests
         shell: pwsh
         run: python3 -m unittest discover -s worker -p "test_*.py"
-      - name: Parse Windows sandbox and researcher helper PowerShell sources
+      - name: Run independent watchdog and source-package contract tests
+        shell: pwsh
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+      - name: Parse all shipped Windows PowerShell sources without executing them
         shell: pwsh
         run: |
-          $files = @(
-            'scripts\\sandbox\\ryze-sandbox-launcher.ps1',
-            'scripts\\sandbox\\windows-sandbox-probe.ps1',
-            'scripts\\sandbox\\research-helper.windows.ps1'
-          )
+          $files = @(Get-ChildItem -LiteralPath (Join-Path $PWD 'scripts') -Recurse -File -Filter '*.ps1')
+          if ($files.Count -eq 0) { throw 'No PowerShell sources were found.' }
           foreach ($file in $files) {
             $tokens = $null
             $errors = $null
-            $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors)
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
             if ($errors.Count -gt 0) {
               $errors | ForEach-Object { Write-Error $_.Message }
               throw "PowerShell parser rejected $file."

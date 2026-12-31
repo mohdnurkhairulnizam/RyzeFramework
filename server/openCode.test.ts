@@ -378,6 +378,26 @@ describe("OpenCode chat adapter", () => {
     expect((captured as Error).message).not.toContain("DO_NOT_LEAK_PROVIDER_DETAIL");
   });
 
+  it("does not misattribute prior-session tool history to a new provider failure", async () => {
+    const now = advanceClockOnPoll(0);
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/prompt")) return jsonResponse({ data: { id: "message-user-current" } });
+      if (url.includes("/message?")) {
+        return jsonResponse({ data: [
+          { type: "tool", time: { created: now() - 60_000 }, tool: "ryze_account_status", callID: "old-call-1", state: { status: "completed", output: { connected: true } } },
+          { type: "assistant", time: { created: now(), completed: now() }, finish: "error", error: { message: "gateway model failure" } },
+        ] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }));
+
+    await expect(sendOpenCodePromptDetailed("ses_1234567890", "morning ryze")).rejects.toMatchObject({
+      failureCategory: "provider_error",
+      toolEvidence: [],
+    });
+  });
+
   it.each([
     ["completed", true],
     ["success", true],

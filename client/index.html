@@ -6,6 +6,15 @@
     <meta name="theme-color" content="#090d16" />
     <meta name="description" content="PROJECT RYZE local personal automation workspace" />
     <title>PROJECT RYZE Local Workspace</title>
+    <script>
+      try {
+        const theme = localStorage.getItem("ryze-theme");
+        if (theme === "light" || theme === "dark") {
+          document.documentElement.classList.add(theme);
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

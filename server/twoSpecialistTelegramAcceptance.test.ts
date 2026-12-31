@@ -1,6 +1,7 @@
 import express from "express";
 import { createServer, type Server } from "node:http";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -57,6 +58,16 @@ const { ryzeWorkerCommands, ryzeSpecialistAssignments } = await import("../drizz
 const { reconcileSpecialistAssignments } = await import("./specialistAssignments");
 const { eq } = await import("drizzle-orm");
 
+function sha256(value: Buffer | string) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function recomputeVerifierDigest(verifier: Record<string, unknown>) {
+  const { evidenceDigest, ...evidence } = verifier;
+  expect(evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
+  return sha256(JSON.stringify(evidence));
+}
+
 let server: Server;
 let baseUrl = "";
 let ownerId = 0;
@@ -101,13 +112,54 @@ describe("authenticated Telegram two-specialist acceptance", () => {
     expect(assignments.map(row => row.specialistRole)).toEqual(["researcher", "implementer"]);
     expect(assignments.every(row => row.status === "ACCEPTED")).toBe(true);
     expect(assignments.every(row => row.sourceSnapshot.length === 64 && row.dispatchJobId)).toBe(true);
-    const implementerEvidence = assignments.find(row => row.specialistRole === "implementer")?.executionEvidence ?? "";
-    expect(implementerEvidence).toContain("independentTest");
-    const deliveryRow = (await database.select().from(ryzeWorkerCommands)).find(row => row.payload ? (JSON.parse(row.payload) as Record<string, unknown>).taskId === body.taskId : false);
+    const parentTask = await db.getTask(ownerId, body.taskId);
+    const evidence = JSON.parse(parentTask!.executionEvidence!) as {
+      kind: string; source: string; verified: boolean; consolidationDigest: string;
+      researcher: { ownerScope: string; parentTaskId: string; status: string; evidenceDigest: string };
+      implementer: {
+        ownerScope: string; parentTaskId: string; status: string; evidenceDigest: string;
+        evidence: {
+          actualChanges: Array<{ path: string; change: string; digest: string; bytes: number }>;
+          independentTest: Record<string, unknown> & {
+            status: string; executable: string; args: string[]; cwd: string; exitCode: number;
+            stdout: string; stderr: string; evidenceDigest: string;
+          };
+        };
+      };
+    };
+    expect(evidence).toMatchObject({ kind: "task", source: "governed-specialist-workflow", verified: true });
+    for (const specialist of [evidence.researcher, evidence.implementer]) {
+      expect(specialist).toMatchObject({ ownerScope: `owner:${ownerId}`, parentTaskId: body.taskId, status: "completed" });
+      expect(specialist.evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
+    }
+    const verifier = evidence.implementer.evidence.independentTest;
+    expect(verifier).toMatchObject({ status: "passed", executable: process.execPath, exitCode: 0, stdout: "", stderr: "" });
+    expect(verifier.args).toEqual([
+      path.join(source, "node_modules", "typescript", "bin", "tsc"),
+      "--noEmit", "--project", path.join(verifier.cwd, "tsconfig.json"),
+    ]);
+    expect(recomputeVerifierDigest(verifier)).toBe(verifier.evidenceDigest);
+    // The implementer's successful evidence workspace is cleaned up; the
+    // approved source remains untouched. Verify the exact reported change
+    // against the known fixture content rather than that restored baseline.
+    const implementedBytes = Buffer.from("export const parser = 1;\n");
+    expect(evidence.implementer.evidence.actualChanges).toEqual([
+      { path: "src/parser.ts", change: "modified", bytes: implementedBytes.length, digest: sha256(implementedBytes) },
+    ]);
+    expect(evidence.consolidationDigest).toBe(sha256(JSON.stringify({
+      parentTaskId: body.taskId, researcher: evidence.researcher, implementer: evidence.implementer,
+    })));
+    const deliveryRow = (await database.select().from(ryzeWorkerCommands)).find(row =>
+      row.userId === ownerId && row.workerId === "primary" && row.command === "send_message"
+      && row.payload ? (JSON.parse(row.payload) as Record<string, unknown>).taskId === body.taskId : false,
+    );
     const delivery = deliveryRow?.payload ? JSON.parse(deliveryRow.payload) as Record<string, unknown> : {};
     expect(deliveryRow?.command).toBe("send_message");
     expect(delivery).toMatchObject({ chatId: "710001" });
-    expect(String(delivery.text)).toContain("Consolidated evidence digest");
+    expect(String(delivery.text)).toContain("independently verified");
+    expect(String(delivery.text)).toContain(body.taskId);
+    expect(String(delivery.text)).toContain("Verification evidence digest");
+    expect(String(delivery.text)).toContain(evidence.consolidationDigest);
     expect(readFileSync(path.join(source, "src/parser.ts"), "utf8")).toContain("baseline");
     expect((await reconcileSpecialistAssignments(ownerId)).interrupted).toEqual([]);
     expect((await database.select().from(ryzeSpecialistAssignments).where(eq(ryzeSpecialistAssignments.parentTaskId, body.taskId))).every(row => row.status === "ACCEPTED")).toBe(true);

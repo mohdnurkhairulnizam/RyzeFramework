@@ -434,6 +434,9 @@ export async function getSandboxProviderForAuthorizedExecution(): Promise<Verifi
 
 async function loadSandboxProvider(): Promise<VerifiedSandboxProvider | null> {
   if (process.platform === "win32") {
+    const { createWindowsHypervWorkerProvider } = await import("./sandboxHypervWorkerProvider");
+    const worker = await createWindowsHypervWorkerProvider();
+    if (worker) return worker;
     const { createWindowsSandboxProvider } = await import("./sandboxWindowsProvider");
     return createWindowsSandboxProvider();
   }

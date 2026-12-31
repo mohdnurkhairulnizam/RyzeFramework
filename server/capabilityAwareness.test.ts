@@ -158,11 +158,17 @@ describe("capability inventory", () => {
     const inventory = await buildCapabilityInventory(1, dependencies());
     const byId = new Map(inventory.entries.map(entry => [entry.id, entry]));
     expect(byId.get("ai.conversation")).toMatchObject({ disposition: "available_now" });
-    expect(byId.get("ai.conversation")!.states).toEqual(expect.arrayContaining(["present_in_source", "installed", "registered", "loaded", "connected", "healthy", "enabled", "tested"]));
+    expect(byId.get("ai.conversation")!.states).toEqual(expect.arrayContaining(["present_in_source", "installed", "registered", "configured", "connected", "healthy", "enabled"]));
+    expect(byId.get("ai.conversation")!.states).not.toContain("loaded");
+    expect(byId.get("ai.conversation")!.states).not.toContain("tested");
+    expect(byId.get("ai.conversation")!.detail).toContain("actual agent loading and invocation are not observed");
+    expect(byId.get("ai.conversation")!.detail).toContain("Endpoint health is not proof of valid inference");
     expect(byId.get("ai.ryze_planner_provider")).toMatchObject({ disposition: "available_now", detail: expect.stringContaining("privacy=local_loopback") });
     expect(byId.get("ai.ryze_planner_provider")!.states).toEqual(expect.arrayContaining(["configured", "connected", "healthy"]));
     expect(byId.get("ai.ryze_planner_provider")!.description).toContain("does not configure NerdAgent/OpenCode");
     expect(byId.get("tool.ryze_inspect_capabilities")!.disposition).toBe("available_now");
+    expect(byId.get("tool.ryze_inspect_capabilities")!.states).toEqual(expect.arrayContaining(["configured", "registered"]));
+    expect(byId.get("tool.ryze_inspect_capabilities")!.states).not.toEqual(expect.arrayContaining(["loaded", "enabled", "tested"]));
     expect(byId.get("tool.ryze_list_files")!.states).toContain("unavailable");
     expect(byId.get("tool.ryze_list_files")!.disposition).toBe("unavailable");
     expect(byId.has("tool.ryze_browser_bridge_browse")).toBe(false);
@@ -174,11 +180,48 @@ describe("capability inventory", () => {
     expect(byId.get("accounts.github")!.disposition).toBe("available_after_setup");
     expect(byId.get("skill.brief-writer")).toMatchObject({ disposition: "available_now" });
     const specialists = byId.get("governed.specialist_delegation");
-    expect(specialists?.detail).toContain("Windows AppContainer + Job Object");
+    expect(specialists?.detail).toContain("UNCONTAINED HOST MODE");
+    expect(specialists?.detail).toContain("Safe launches fail closed");
     expect(specialists?.detail).not.toMatch(/non-Node helper exists/);
     expect(byId.get("opencode.native_workspace_tools")!.disposition).toBe("available_after_setup");
+    expect(byId.get("opencode.native_workspace_tools")!.states).not.toContain("tested");
     expect(deriveDisposition(["registered", "unavailable"])).toBe("unavailable");
     expect(deriveDisposition([])).toBe("unknown");
+  });
+
+  it("does not infer native tool loading or invocation from generated declarations and healthy endpoints", async () => {
+    writeOpenCodeConfig(["ryze_inspect_capabilities", "ryze_read_memory"]);
+    const inventory = await buildCapabilityInventory(1, dependencies());
+    const byId = new Map(inventory.entries.map(entry => [entry.id, entry]));
+    for (const id of ["ai.conversation", "tool.ryze_inspect_capabilities", "tool.ryze_read_memory", "opencode.native_workspace_tools", "governed.opencode_self_evolution"]) {
+      const entry = byId.get(id)!;
+      expect(entry.states, id).not.toEqual(expect.arrayContaining(["loaded", "tested"]));
+      expect(entry.description, id).not.toMatch(/isolated workspace/i);
+    }
+    expect(byId.get("tool.ryze_read_memory")!.detail).toContain("generated OpenCode profile");
+    expect(byId.get("tool.ryze_read_memory")!.detail).toContain("Actual agent loading and invocation are not observed");
+    expect(byId.get("tool.ryze_read_memory")!.detail).toContain("registration is not a test");
+    expect(byId.get("opencode.native_workspace_tools")!.detail).toContain("UNCONTAINED HOST MODE");
+    expect(inventory.limitations.join(" ")).toContain("UNCONTAINED HOST MODE");
+    expect(inventory.identity).toEqual(dependencies().identity!());
+  });
+
+  it("labels owner-authorized unsafe host evidence as uncontained, never healthy OS isolation", async () => {
+    const inventory = await buildCapabilityInventory(1, dependencies());
+    const boundary = inventory.entries.find(entry => entry.id === "governed.os_sandbox")!;
+    if (boundary.detail.includes("status=authorized-unsafe")) {
+      expect(boundary.states).not.toContain("healthy");
+      expect(boundary.states).not.toContain("enabled");
+      expect(boundary.detail).toContain("UNCONTAINED HOST MODE");
+      expect(boundary.disposition).toBe("available_after_setup");
+    } else if (boundary.detail.includes("status=enforced")) {
+      expect(boundary.states).toEqual(expect.arrayContaining(["enabled", "healthy"]));
+      expect(boundary.detail).not.toContain("UNCONTAINED HOST MODE");
+    } else {
+      expect(boundary.detail).toContain("status=blocked");
+      expect(boundary.states).toContain("unavailable");
+      expect(boundary.states).not.toContain("healthy");
+    }
   });
 
   it("reports Telegram timer runner health separately from the application wake loop", async () => {

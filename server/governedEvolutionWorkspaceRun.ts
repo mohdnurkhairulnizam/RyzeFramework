@@ -49,6 +49,7 @@ export type EvolutionRunInput = {
   maxAttempts?: number;
   timeLimitSeconds?: number;
   recoveryLimit?: number;
+  signal?: AbortSignal;
 };
 
 export type EvolutionRunResult =
@@ -181,19 +182,23 @@ export async function runGovernedEvolutionProposal(input: EvolutionRunInput & { 
   const baselineFiles = snapshot.files.map(file => ({ path: file.path, sha256: file.sha256 }));
   let lastDetail = "no_attempt";
   let exact: ExactSelfEvolutionProposal | null = null;
+  const totalDeadline = Date.now() + timeLimitSeconds * 1000;
 
   const makeMethod = (methodKey: string, prompt: string): GovernedRetryMethod => ({
     methodKey,
-    execute: async ({ attempt }) => {
-      const workspace = createWorkspaceManifest({ workspaceId, jobId, proposalId, ownerScope, profile, sourceSnapshot: snapshot.commit, allowedPaths });
+    execute: async ({ attempt, signal }) => {
+      const remainingMs = Math.max(0, totalDeadline - Date.now());
+      if (input.signal?.aborted || signal?.aborted || remainingMs <= 0) return { status: "interrupted" as const, failureCategory: input.signal?.aborted || signal?.aborted ? "process" as const : "timeout" as const };
+      const manifest = createWorkspaceManifest({ workspaceId, jobId, proposalId, ownerScope, profile, sourceSnapshot: snapshot.commit, allowedPaths });
+      const workspace = { ...manifest, limits: { ...manifest.limits, maxSeconds: Math.max(1, Math.min(manifest.limits.maxSeconds, Math.ceil(remainingMs / 1000))) } } as typeof manifest;
       cleanupWorkspace(workspaceId);
       materializeWorkspace(workspace);
       materializeApprovedGitSnapshot({ snapshot, workspaceRoot: workspace.root, allowedPaths });
       try {
-        const result = await (dependencies.run ?? runGovernedOpenCodeProcess)({ jobId, proposalId, ownerScope, workspace, prompt, sequence: attempt, retryOrdinal: attempt - 1, retainWorkspaceOnSuccess: true });
+        const result = await (dependencies.run ?? runGovernedOpenCodeProcess)({ jobId, proposalId, ownerScope, workspace, prompt, sequence: attempt, retryOrdinal: attempt - 1, retainWorkspaceOnSuccess: true, signal });
         if (result.status !== "succeeded" || result.workspaceRetained !== true) {
           lastDetail = `OpenCode ${result.status}`;
-          return { status: result.status === "cancelled" ? "interrupted" as const : "failed" as const, failureCategory: failureCategoryFor(result) };
+          return { status: result.status === "cancelled" || result.status === "timed_out" ? "interrupted" as const : "failed" as const, failureCategory: failureCategoryFor(result) };
         }
         const changes = computeWorkspaceChanges(workspace.root, allowedPaths, baselineFiles);
         if (changes.deletions.length) { lastDetail = "The candidate deletes governed files; deletion requires a separate proposal."; return { status: "failed" as const, failureCategory: "policy" as const }; }
@@ -223,6 +228,7 @@ export async function runGovernedEvolutionProposal(input: EvolutionRunInput & { 
   const retry = await runBoundedGovernedRetry({
     budget,
     timeLimitSeconds,
+    signal: input.signal,
     methods: [
       makeMethod(EVOLUTION_METHODS.primary, goal),
       makeMethod(EVOLUTION_METHODS.repair, `The previous governed OpenCode attempt did not produce a valid, testable candidate. Repair only the following objective inside the approved paths, then report a concise result: ${goal}`),

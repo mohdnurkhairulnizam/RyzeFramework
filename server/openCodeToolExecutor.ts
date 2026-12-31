@@ -5,10 +5,11 @@ import {
   validateOpenCodeToolResult,
   type ToolAuditRecord,
   type ToolAuthorization,
+  MAX_OPENCODE_TOOL_TIMEOUT_MS,
 } from "./openCodeToolPolicy";
 
 export const DEFAULT_OPEN_CODE_TOOL_TIMEOUT_MS = 5_000;
-export const MAX_OPEN_CODE_TOOL_TIMEOUT_MS = 30_000;
+export const MAX_OPEN_CODE_TOOL_TIMEOUT_MS = MAX_OPENCODE_TOOL_TIMEOUT_MS;
 export const DEFAULT_OPEN_CODE_TOOL_RESULT_BYTES = 256_000;
 export const MAX_OPEN_CODE_TOOL_RESULT_BYTES = 1_000_000;
 
@@ -45,7 +46,12 @@ function serializedByteSize(value: unknown): number | null {
 
 function boundedTimeout(value: number | undefined): number {
   const requested = value ?? DEFAULT_OPEN_CODE_TOOL_TIMEOUT_MS;
-  return Math.min(Math.max(requested, 1), MAX_OPEN_CODE_TOOL_TIMEOUT_MS);
+  // Registration owns timeout validation. Never silently repair an invalid
+  // definition or impose a second, smaller execution ceiling.
+  if (!Number.isInteger(requested) || requested < 1 || requested > MAX_OPENCODE_TOOL_TIMEOUT_MS) {
+    throw new Error("Invalid registered OpenCode tool timeout.");
+  }
+  return requested;
 }
 
 function boundedResultBytes(value: number | undefined): number {

@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { getSqliteDatabase } from "./db";
@@ -126,7 +127,15 @@ export function ensureExecutableSkillsSchema(sqlite: Database.Database) {
     FOREIGN KEY (ownerId, skillId) REFERENCES ryze_executable_skills(ownerId, skillId)
   );
   CREATE INDEX IF NOT EXISTS ryze_executable_skill_events_owner_skill_idx ON ryze_executable_skill_events(ownerId, skillId, createdAt);
-  CREATE INDEX IF NOT EXISTS ryze_executable_skill_events_owner_action_idx ON ryze_executable_skill_events(ownerId, action, createdAt);`);
+  CREATE INDEX IF NOT EXISTS ryze_executable_skill_events_owner_action_idx ON ryze_executable_skill_events(ownerId, action, createdAt);
+  CREATE TABLE IF NOT EXISTS ryze_executable_skill_runtimes (
+    ownerId INTEGER PRIMARY KEY NOT NULL,
+    ownerScope TEXT NOT NULL,
+    processId INTEGER NOT NULL,
+    processInstanceDigest TEXT NOT NULL,
+    runtimeInstanceId TEXT NOT NULL,
+    heartbeatAt INTEGER NOT NULL
+  );`);
   const required: Record<string, Array<[string, string]>> = {
     ryze_executable_skills: [
       ["ownerScope", "TEXT NOT NULL DEFAULT ''"], ["activeRevisionId", "TEXT"], ["stableRevisionId", "TEXT"],
@@ -147,6 +156,59 @@ export function ensureExecutableSkillSchema(sqlite: Database.Database) { ensureE
 
 function json<T>(value: unknown): T { return JSON.parse(String(value)) as T; }
 function ownerScope(ownerId: number) { return `owner:${ownerId}`; }
+
+type ProcessInstance = { processId: number; digest: string };
+type RuntimeRecord = ProcessInstance & { runtimeInstanceId: string; heartbeatAt: number };
+const activeJournalIds = new Set<string>();
+let processInstanceCache: ProcessInstance | null | undefined;
+
+function readLinuxProcessIdentity(processId: number): ProcessInstance | null {
+  try {
+    const stat = fs.readFileSync(`/proc/${processId}/stat`, "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
+    const startTicks = fields[19];
+    if (!/^[0-9]+$/.test(startTicks)) return null;
+    const bootId = fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(bootId)) return null;
+    return { processId, digest: crypto.createHash("sha256").update(`linux|${bootId}|${processId}|${startTicks}`).digest("hex") };
+  } catch { return null; }
+}
+
+function inspectWindowsProcess(processId: number): ProcessInstance | "absent" | null {
+  const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const source = 'try { $p=[System.Diagnostics.Process]::GetProcessById([int]$args[0]); Write-Output ("RYZE_PROCESS_INSTANCE:{0}:{1}" -f $p.Id, $p.StartTime.ToUniversalTime().ToFileTimeUtc()) } catch [System.ArgumentException] { Write-Output "RYZE_PROCESS_ABSENT" } catch { Write-Output "RYZE_PROCESS_UNKNOWN" }';
+  try {
+    const output = execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", source, String(processId)], { encoding: "utf8", timeout: 10_000, maxBuffer: 4096, windowsHide: true });
+    if (/RYZE_PROCESS_ABSENT/.test(output)) return "absent";
+    const match = output.match(/RYZE_PROCESS_INSTANCE:(\d+):(\d+)/);
+    if (!match || Number(match[1]) !== processId) return null;
+    return { processId, digest: crypto.createHash("sha256").update(`win32|${processId}|${match[2]}`).digest("hex") };
+  } catch { return null; }
+}
+
+function currentProcessInstance(): ProcessInstance | null {
+  if (processInstanceCache !== undefined) return processInstanceCache;
+  const processId = process.pid;
+  processInstanceCache = process.platform === "linux"
+    ? readLinuxProcessIdentity(processId)
+    : process.platform === "win32" ? (() => { const value = inspectWindowsProcess(processId); return value === "absent" || value === null ? null : value; })()
+      : { processId, digest: crypto.createHash("sha256").update(`${process.platform}|${processId}|${Math.floor(Date.now() - process.uptime() * 1000)}`).digest("hex") };
+  return processInstanceCache;
+}
+
+/** Alive requires matching OS PID/start identity; a reused PID is not the old run owner. */
+function inspectPriorProcess(record: RuntimeRecord): "alive" | "absent" | "unknown" {
+  if (!Number.isSafeInteger(record.processId) || record.processId < 1 || !/^[a-f0-9]{64}$/.test(record.digest)) return "unknown";
+  const current = currentProcessInstance();
+  if (current?.processId === record.processId && current.digest === record.digest) return "alive";
+  if (process.platform === "linux" && !fs.existsSync(`/proc/${record.processId}/stat`)) return "absent";
+  const observed = process.platform === "linux" ? readLinuxProcessIdentity(record.processId)
+    : process.platform === "win32" ? inspectWindowsProcess(record.processId) : null;
+  if (observed === "absent") return "absent";
+  if (observed === null) return "unknown";
+  return observed.digest === record.digest ? "alive" : "absent";
+}
+
 export function executableSkillsDataRoot(options: ExecutableSkillOptions = {}) { return path.resolve(options.dataRoot ?? ENV.localDataDir); }
 export async function getExecutableSkillDatabase(options: ExecutableSkillOptions = {}) {
   const sqlite = options.sqlite ?? await getSqliteDatabase();
@@ -279,21 +341,87 @@ export class ExecutableSkillStore {
       return { eventId: String(row.eventId), ownerId, skillId: String(row.skillId), revisionId: row.revisionId ? String(row.revisionId) : null, action: String(row.action), detail: json<Record<string, unknown>>(row.detail), createdAt: Number(row.createdAt) } as ExecutableSkillEvent;
     });
   }
-  reconcileRunning(ownerId: number) {
+
+  private runtimeRecord(ownerId: number): RuntimeRecord | null {
+    const row = this.sqlite.prepare("SELECT * FROM ryze_executable_skill_runtimes WHERE ownerId = ?").get(ownerId) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    if (Number(row.ownerId) !== ownerId || row.ownerScope !== ownerScope(ownerId)) throw new Error("Executable skill runtime evidence has foreign owner scope.");
+    const record = { processId: Number(row.processId), digest: String(row.processInstanceDigest), runtimeInstanceId: String(row.runtimeInstanceId), heartbeatAt: Number(row.heartbeatAt) };
+    if (!/^[a-f0-9]{64}$/.test(record.digest) || !/^[A-Za-z0-9_-]{16,128}$/.test(record.runtimeInstanceId) || !Number.isFinite(record.heartbeatAt)) throw new Error("Executable skill runtime evidence is malformed; recovery is blocked.");
+    return record;
+  }
+
+  private saveRuntime(ownerId: number, instance: ProcessInstance) {
+    const runtimeInstanceId = `runtime_${crypto.randomBytes(16).toString("hex")}`;
+    this.sqlite.prepare("INSERT OR REPLACE INTO ryze_executable_skill_runtimes (ownerId, ownerScope, processId, processInstanceDigest, runtimeInstanceId, heartbeatAt) VALUES (?,?,?,?,?,?)").run(ownerId, ownerScope(ownerId), instance.processId, instance.digest, runtimeInstanceId, Date.now());
+  }
+
+  /** Atomic owner-wide journal claim. No stale journal is ever silently replaced. */
+  claimRunJournal(ownerId: number, skillId: string, revisionId: string, detail: Record<string, unknown> = {}) {
     assertOwnerId(ownerId);
-    const rows = this.sqlite.prepare("SELECT * FROM ryze_executable_skill_events WHERE ownerId = ? AND action = 'RUN_STARTED' ORDER BY createdAt ASC LIMIT 100").all(ownerId) as Array<Record<string, unknown>>;
+    assertSkillId(skillId);
+    const instance = currentProcessInstance();
+    if (!instance) throw new Error("Executable skill process instance cannot be verified; journal ownership is uncertain and execution is blocked.");
+    const event = this.sqlite.transaction(() => {
+      const runtime = this.runtimeRecord(ownerId);
+      if (runtime && (runtime.processId !== instance.processId || runtime.digest !== instance.digest)) throw new Error("Executable skill runtime ownership changed or the previous process ended uncertainly; explicit startup recovery is required. No live journal was changed.");
+      const rows = this.sqlite.prepare("SELECT eventId FROM ryze_executable_skill_events WHERE ownerId = ? AND action = 'RUN_STARTED' ORDER BY createdAt ASC LIMIT 100").all(ownerId) as Array<{ eventId: string }>;
+      if (rows.length) throw new Error("An executable skill run journal is already RUN_STARTED for this owner. A concurrent or uncertain live run is refused; no journal was reconciled or replayed.");
+      if (!runtime) this.saveRuntime(ownerId, instance);
+      return this.event(ownerId, skillId, revisionId, "RUN_STARTED", { ...detail, runtimeInstanceId: runtime?.runtimeInstanceId ?? this.runtimeRecord(ownerId)!.runtimeInstanceId, ownerProcessId: instance.processId, noReplay: true });
+    }).immediate();
+    activeJournalIds.add(event.eventId);
+    return event;
+  }
+
+  heartbeatRunning(ownerId: number) {
+    assertOwnerId(ownerId);
+    const instance = currentProcessInstance();
+    if (!instance) throw new Error("Executable skill runtime heartbeat cannot be verified.");
+    const result = this.sqlite.prepare("UPDATE ryze_executable_skill_runtimes SET heartbeatAt = ? WHERE ownerId = ? AND ownerScope = ? AND processId = ? AND processInstanceDigest = ?").run(Date.now(), ownerId, ownerScope(ownerId), instance.processId, instance.digest);
+    if (result.changes !== 1) throw new Error("Executable skill live runtime heartbeat lost its owner/process binding.");
+  }
+
+  finishRunJournal(ownerId: number, eventId: string, action: string, detail: Record<string, unknown>) {
+    this.updateEvent(ownerId, eventId, action, detail);
+    activeJournalIds.delete(eventId);
+  }
+
+  /** Startup/recovery only. Routine status/stage/run must never call this. */
+  reconcileRunning(ownerId: number, options: { startup: true }) {
+    assertOwnerId(ownerId);
+    if (options?.startup !== true) throw new Error("Executable skill journal reconciliation is startup/recovery-only. Routine lifecycle and status reads must not interrupt live runs.");
+    const instance = currentProcessInstance();
+    if (!instance) throw new Error("Executable skill runtime instance is unknown; recovery is refused.");
+    const previous = this.runtimeRecord(ownerId);
+    const rows = this.sqlite.prepare("SELECT * FROM ryze_executable_skill_events WHERE ownerId = ? AND action = 'RUN_STARTED' ORDER BY createdAt ASC LIMIT 101").all(ownerId) as Array<Record<string, unknown>>;
+    if (rows.length > 100) throw new Error("Executable skill recovery has more than the bounded 100 live journal entries; recovery is blocked.");
+    if (rows.some(row => activeJournalIds.has(String(row.eventId)))) throw new Error("An executable skill run is active in this process; live journal recovery is refused.");
+    if (rows.length && !previous) throw new Error("Executable skill journals lack prior process-instance evidence. Ownership is uncertain; automatic reconciliation is refused.");
+    if (previous && inspectPriorProcess(previous) !== "absent") throw new Error("The executable skill journal owner process is live or its termination cannot be proven. Uncertain journals remain RUN_STARTED and block replacement runs; no replay is permitted.");
     return this.sqlite.transaction(() => {
+      const now = this.runtimeRecord(ownerId);
+      if ((now?.digest ?? null) !== (previous?.digest ?? null) || (now?.processId ?? null) !== (previous?.processId ?? null)) throw new Error("Executable skill runtime ownership changed during recovery; recovery is refused.");
+      const journalRows = this.sqlite.prepare("SELECT * FROM ryze_executable_skill_events WHERE ownerId = ? AND action = 'RUN_STARTED' ORDER BY createdAt ASC LIMIT 101").all(ownerId) as Array<Record<string, unknown>>;
+      if (journalRows.length > 100) throw new Error("Executable skill recovery exceeds its bounded journal count.");
+      if (!previous) {
+        if (journalRows.length) throw new Error("Executable skill recovery lacks prior runtime evidence; no journal was changed.");
+        this.saveRuntime(ownerId, instance);
+        return [];
+      }
+      this.saveRuntime(ownerId, instance);
       const interrupted: string[] = [];
-      for (const row of rows) {
+      for (const row of journalRows) {
         if (Number(row.ownerId) !== ownerId || !row.revisionId) throw new Error("Executable skill journal ownership mismatch.");
         const revision = this.getRevision(ownerId, String(row.revisionId));
         if (!revision) throw new Error("Executable skill journal references an unknown revision.");
         const detail = json<Record<string, unknown>>(row.detail);
         this.updateEvent(ownerId, String(row.eventId), "RUN_INTERRUPTED", { ...detail, reason: "Restart reconciliation: process outcome is uncertain; no automatic replay." });
+        activeJournalIds.delete(String(row.eventId));
         interrupted.push(String(row.eventId));
       }
       return interrupted;
-    })();
+    }).immediate();
   }
 }
 

@@ -23,6 +23,28 @@ $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 $SidecarManager = Join-Path $InstallRoot 'scripts\windows\Manage-FreeLLMAPI.ps1'
 $WorkerEntry = [IO.Path]::GetFullPath((Join-Path $InstallRoot 'worker\ryze_telegram_worker.py'))
 $TimerRunnerEntry = [IO.Path]::GetFullPath((Join-Path $InstallRoot 'worker\ryze_timer_runner.py'))
+$RyzeEntry = [IO.Path]::GetFullPath((Join-Path $InstallRoot 'dist\index.js'))
+$OpenCodeEntry = [IO.Path]::GetFullPath((Join-Path $InstallRoot 'node_modules\@opencode\cli\bin\opencode.exe'))
+function Test-ExactCommandPath($Candidate, [string]$ExpectedPath) {
+  if (-not $Candidate -or [string]::IsNullOrWhiteSpace($Candidate.CommandLine) -or
+      -not (Test-Path -LiteralPath $ExpectedPath -PathType Leaf)) { return $false }
+  $matches = @()
+  foreach ($token in [regex]::Matches($Candidate.CommandLine, '"(?:[^"]|"")*"|[^\s]+')) {
+    $argument = $token.Value.Trim('"').Replace('""', '"')
+    try {
+      if ([IO.Path]::GetFullPath($argument).Equals($ExpectedPath, [StringComparison]::OrdinalIgnoreCase)) { $matches += $argument }
+    } catch { }
+  }
+  return ($matches.Count -eq 1)
+}
+function Test-RyzeProcess($Candidate) {
+  return ($Candidate -and $Candidate.Name -match '^node(\.exe)?$' -and (Test-ExactCommandPath $Candidate $RyzeEntry))
+}
+function Test-OpenCodeProcess($Candidate) {
+  if (-not $Candidate -or $Candidate.Name -notmatch '^opencode(\.exe)?$' -or
+      -not (Test-ExactCommandPath $Candidate $OpenCodeEntry)) { return $false }
+  return ($Candidate.CommandLine -match '(?i)"[^" ]+"\s+serve(?:\s|$)')
+}
 function Get-RyzeTelegramWorkerProcess([int]$ProcessId) {
   Get-CimInstance Win32_Process -Filter "ProcessId = $ProcessId" -ErrorAction SilentlyContinue
 }
@@ -131,16 +153,19 @@ if (Test-Path $RyzePidFile) {
     Remove-Item $RyzePidFile -Force
     Write-Host 'The recorded Ryze process has already stopped.'
   } else {
-    if ($proc.Name -notmatch '^node(\.exe)?$' -or $proc.CommandLine -notmatch 'dist[\\/]index\.js') {
+    if (-not (Test-RyzeProcess $proc)) {
       throw 'The recorded process does not look like Ryze. No process was stopped; inspect the PID file manually.'
     }
-    Stop-Process -Id $targetPid -ErrorAction Stop
+    $beforeStop = Get-CimInstance Win32_Process -Filter "ProcessId = $targetPid" -ErrorAction SilentlyContinue
+    if (-not $beforeStop) { Remove-Item $RyzePidFile -Force; Write-Host 'The recorded Ryze process exited before shutdown.' }
+    elseif (-not (Test-RyzeProcess $beforeStop)) { throw 'The Ryze PID changed identity before shutdown; the PID file was preserved.' }
+    else { Stop-Process -Id $targetPid -ErrorAction Stop }
     $stillRunning = $false
     for ($i = 0; $i -lt 60; $i++) {
       Start-Sleep -Milliseconds 250
       $current = Get-CimInstance Win32_Process -Filter "ProcessId = $targetPid" -ErrorAction SilentlyContinue
       if (-not $current) { $stillRunning = $false; break }
-      if ($current.Name -notmatch '^node(\.exe)?$' -or $current.CommandLine -notmatch 'dist[\\/]index\.js') {
+      if (-not (Test-RyzeProcess $current)) {
         throw 'The Ryze PID changed identity while stopping; the PID file was preserved for manual inspection.'
       }
       $stillRunning = $true
@@ -161,11 +186,13 @@ if (Test-Path $OpenCodePidFile) {
     Remove-Item $OpenCodePidFile -Force
     Write-Host 'The recorded OpenCode process has already stopped.'
   } else {
-    if ($proc.Name -notmatch '^opencode(\.exe)?$' -or $proc.CommandLine -notmatch '\bserve\b') {
+    if (-not (Test-OpenCodeProcess $proc)) {
       throw 'The recorded OpenCode process does not match the Ryze server. No OpenCode process was stopped.'
     }
-    Stop-Process -Id $openCodePid -ErrorAction Stop
-    Remove-Item $OpenCodePidFile -Force
+    $beforeStop = Get-CimInstance Win32_Process -Filter "ProcessId = $openCodePid" -ErrorAction SilentlyContinue
+    if (-not $beforeStop) { Remove-Item $OpenCodePidFile -Force; Write-Host 'The recorded OpenCode process exited before shutdown.' }
+    elseif (-not (Test-OpenCodeProcess $beforeStop)) { throw 'The OpenCode PID changed identity before shutdown; the PID file was preserved.' }
+    else { Stop-Process -Id $openCodePid -ErrorAction Stop; Remove-Item $OpenCodePidFile -Force }
     $stopped += 'OpenCode'
   }
 }

@@ -6,8 +6,8 @@ import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
-import { ryzeFiles } from "../drizzle/schema";
+import { and, eq, like } from "drizzle-orm";
+import { ryzeFiles, ryzeWorkerCommands } from "../drizzle/schema";
 import { FILE_RETENTION_MS } from "../shared/fileRetention";
 
 const dataRoot = mkdtempSync(path.join(os.tmpdir(), "ryze-telegram-files-"));
@@ -144,6 +144,36 @@ describe("Telegram file transfer boundary", () => {
     expect(task.action).toBe("create_image");
     expect(task.summary).toContain("prepared proposal");
     expect((await selfModification.listSelfModificationProposals(ownerId)).some(proposal => proposal?.taskId === result.taskId && proposal.status === "tested")).toBe(true);
+  });
+
+  it("answers a standalone Telegram greeting locally without dispatching OpenCode or tools", async () => {
+    vi.mocked(ryzeRouter.runOpenCodeChat).mockClear();
+    const response = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workerId: "primary", chatId: "12345", senderId: "12345", senderName: "Owner",
+        text: "morning ryze", messageId: "9251", isPrivate: true,
+      }),
+    });
+    const result = await response.json() as { taskId: string; accepted: boolean; replyQueued: boolean; fileQueued: boolean };
+    expect(response.status).toBe(202);
+    expect(result).toMatchObject({ accepted: true, replyQueued: true, fileQueued: false });
+    expect(vi.mocked(ryzeRouter.runOpenCodeChat)).not.toHaveBeenCalled();
+    const task = (await db.getDashboard(ownerId)).tasks.find(item => item.id === result.taskId)!;
+    expect(task.action).toBe("simple_greeting");
+    expect(task.status).toBe("COMPLETED");
+    expect(task.summary).toBe("Good morning! What would you like me to take care of?");
+    expect(JSON.parse(task.executionEvidence ?? "{}")).toMatchObject({
+      kind: "response", source: "ryze-telegram-greeting", verified: true, toolCalls: 0, tools: [],
+    });
+    const secondResponse = await fetch(`${baseUrl}/api/worker/v1/inbound`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ workerId: "primary", chatId: "12345", senderId: "12345", senderName: "Owner", text: "good evening", messageId: "9252", isPrivate: true }),
+    });
+    const secondResult = await secondResponse.json() as { taskId: string };
+    const secondTask = (await db.getDashboard(ownerId)).tasks.find(item => item.id === secondResult.taskId)!;
+    expect(secondTask.sessionId).toBe(task.sessionId);
   });
 
   it("enforces the three sub-admin roles, display names, session isolation, and recovery-code non-escalation", async () => {
@@ -701,11 +731,24 @@ describe("Telegram file transfer boundary", () => {
     });
     expect(response.status).toBe(202);
     expect(await response.json()).toMatchObject({ accepted: true, fileQueued: true });
-    const commands = await db.listWorkerCommands(ownerId, "primary", 0);
-    const command = commands.find(item => item.command === "send_file" && item.payload?.includes(pdf.id) && item.payload.includes("9141"));
-    expect(command).toBeTruthy();
-    expect(command?.payload).toContain("malaysia-news-20261224.pdf");
-    expect(command?.payload).not.toContain("safe-note.txt");
+    const database = await db.getDb();
+    const commands = await database!.select().from(ryzeWorkerCommands).where(and(
+      eq(ryzeWorkerCommands.userId, ownerId),
+      eq(ryzeWorkerCommands.workerId, "primary"),
+      eq(ryzeWorkerCommands.command, "send_file"),
+      like(ryzeWorkerCommands.payload, `%${pdf.id}%`),
+      like(ryzeWorkerCommands.payload, '%9141%'),
+    ));
+    expect(commands).toHaveLength(1);
+    const command = commands[0]!;
+    const payload = JSON.parse(command.payload!) as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      fileId: pdf.id, chatId: "12345", senderId: "12345", sourceMessageId: "9141",
+      originalName: "malaysia-news-20261224.pdf", mimeType: "application/pdf",
+      byteSize: artifact.bytes.length, taskId: expect.any(String),
+      contentHash: crypto.createHash("sha256").update(artifact.bytes).digest("hex"),
+    });
+    expect(command.payload).not.toContain("safe-note.txt");
   });
 
   it("lets a Chat-only sub-admin start an addressed group conversation but ignores unaddressed messages", async () => {
