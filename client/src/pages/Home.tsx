@@ -521,7 +521,9 @@ export default function Home() {
         );
       else
         toast.success(
-          result.mode === "opencode"
+            result.mode === "koboldcpp"
+            ? "KoboldCpp replied directly; OpenCode and tools were not invoked."
+            : result.mode === "opencode"
             ? "OpenCode replied through FreeLLMAPI."
             : "Ryze completed the safe local demo workflow."
         );

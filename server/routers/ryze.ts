@@ -99,7 +99,7 @@ import { validateFileMetadata, validateGeneratedArtifact } from "../resultValida
 import { runProviderFaultSelfTest } from "../providerFaultSelfTest";
 import { ENV } from "../_core/env";
 import { adminProcedure, protectedProcedure, router } from "../_core/trpc";
-import { activateLocalAiModel, deleteLocalAiModel, discoverLocalAiModels, getLocalAiControlSnapshot, getLocalAiRecommendation, renameLocalAiModel, runHybridInferenceTest, runLocalAiBenchmarkForModel, stopLocalAiModel, updateLocalAiPreferences } from "../localAiControl";
+import { activateLocalAiModel, deleteLocalAiModel, discoverLocalAiModels, getLocalAiControlSnapshot, getLocalAiRecommendation, renameLocalAiModel, runHybridInferenceTest, runKoboldCppConversation, runLocalAiBenchmarkForModel, stopLocalAiModel, updateLocalAiPreferences } from "../localAiControl";
 import { getHuggingFaceGgufFiles, getKoboldCppRuntimeRelease, getLocalAiSetupJob, searchHuggingFaceGgufModels, startHuggingFaceModelDownload, startKoboldCppRuntimeInstall } from "../localAiSetup";
 import { configureFreeLlmApi } from "../freeLlmApiConfig";
 import { readWatchdogActivity } from "../watchdogActivity";
@@ -1587,17 +1587,22 @@ export const ryzeRouter = router({
           ? "Task accepted by the local Ryze dashboard."
           : "Task accepted by the PROJECT RYZE hosted sandbox."
       );
+      const directKoboldCppResult =
+        ENV.localMode && action === "safe_analysis"
+          ? await runKoboldCppConversation(owner.userId, task)
+          : null;
       const useOpenCode =
+        !directKoboldCppResult &&
         ENV.localMode &&
         Boolean(ENV.freeLlmApiKey) &&
         action === "safe_analysis";
-      const chatResult = useOpenCode
+      const chatResult = directKoboldCppResult ?? (useOpenCode
         ? await runOpenCodeChat(owner.userId, session.id, task)
-        : await runSafeDemo(owner.userId, { ...task, action });
+        : await runSafeDemo(owner.userId, { ...task, action }));
       const generatedFileId = !useOpenCode && "fileId" in chatResult ? chatResult.fileId : undefined;
       return {
         taskId: task.id,
-        mode: useOpenCode ? ("opencode" as const) : ("demo" as const),
+        mode: directKoboldCppResult ? ("koboldcpp" as const) : useOpenCode ? ("opencode" as const) : ("demo" as const),
         success: chatResult.success,
         ...(generatedFileId ? { fileId: generatedFileId } : {}),
         ...(action === "create_temp_text_file"

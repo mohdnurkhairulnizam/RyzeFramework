@@ -3,6 +3,7 @@ import { mkdir, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ENV } from "./_core/env";
+import { addTaskLog, updateTask } from "./db";
 import { createHybridInferenceRouter, type HybridInferenceResult } from "./hybridInferenceRouter";
 import { createModelProvider, modelProviderSettingsFromEnvironment, type ModelProviderHealth } from "./modelProvider";
 import { normalizeKoboldCppBaseUrl } from "./modelProviderConfig";
@@ -507,6 +508,31 @@ export async function runHybridInferenceTest(ownerId: number, prompt: string) {
       eventStore.recordFailure(ownerId, requestDigestInput, error);
       throw error;
     }
+  });
+}
+
+/**
+ * Direct dashboard conversation for KoboldCpp-only mode. This is deliberately
+ * text-only: KoboldCpp is not passed through the OpenCode planner and is not
+ * represented as a tool-calling or agent-execution provider.
+ */
+export async function runKoboldCppConversation(ownerId: number, task: { id: string; prompt: string }) {
+  return withLocalAiOperation("KoboldCpp conversation", async () => {
+    requireLocalMode();
+    const store = await ensureStore();
+    if (store?.getPreferences(ownerId).providerMode !== "KOBOLDCPP") return null;
+    const provider = createModelProvider({ ...modelProviderSettingsFromEnvironment(), selected: "koboldcpp" });
+    const health = await provider.health();
+    if (health !== "connected") throw new Error(`The selected KoboldCpp provider is ${health}.`);
+    const text = await provider.completeStructured({
+      system: "You are Ryze's local text assistant. Answer the owner's message concisely. Do not execute tools, claim external actions, or pretend to be OpenCode.",
+      user: task.prompt,
+      maxOutputChars: 8_000,
+    });
+    await addTaskLog(ownerId, task.id, "system", "info", "KoboldCpp-only mode handled this conversation directly; OpenCode and planner execution were not invoked.");
+    await addTaskLog(ownerId, task.id, "nerd", "success", `[KoboldCpp response] ${text.slice(0, 8_000)}`);
+    await updateTask(ownerId, task.id, { status: "COMPLETED", summary: text, completedSteps: 1, totalSteps: 1, completedAt: new Date() });
+    return { success: true as const, summary: text, provider: "koboldcpp" as const };
   });
 }
 
