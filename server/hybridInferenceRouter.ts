@@ -26,7 +26,11 @@ export class HybridInferenceRoutingError extends Error {
 /**
  * Text-only provider routing. This deliberately does not implement ModelProvider,
  * so it cannot be passed into the planner or mistaken for governed OpenCode execution.
- * Only explicit transport/service unavailability permits switching to local inference.
+ * The online provider is preferred, but any primary-provider health or completion
+ * failure permits the local fallback. The route event keeps the existing
+ * `primary_unavailable` value as the compatibility-safe meaning "primary did not
+ * complete"; it does not claim that the primary transport specifically refused
+ * the connection.
  */
 export class HybridInferenceRouter {
   constructor(private readonly online: ModelProvider, private readonly local: ModelProvider) {
@@ -41,12 +45,8 @@ export class HybridInferenceRouter {
       try {
         const text = await this.online.completeStructured(input);
         return { text, providerId: "freellmapi", fallbackFrom: null, fallbackReason: null };
-      } catch (error) {
-        if (!(error instanceof ModelProviderError) || error.category !== "unavailable") throw error;
-        return this.completeLocal(input, "primary_unavailable");
-      }
+      } catch { return this.completeLocal(input, "primary_unavailable"); }
     }
-    if (primaryHealth !== "unavailable") throw new HybridInferenceRoutingError("freellmapi", primaryHealth);
     return this.completeLocal(input, "primary_unavailable");
   }
 

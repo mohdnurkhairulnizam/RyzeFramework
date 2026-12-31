@@ -42,25 +42,25 @@ describe("HybridInferenceRouter", () => {
     expect(local.completeStructured).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back after an online completion transport/service failure, but not other errors", async () => {
+  it("falls back after any online completion failure", async () => {
     const online = provider("freellmapi", "connected", new ModelProviderError("freellmapi", "unavailable"));
     const local = provider("koboldcpp", "connected", "fallback answer");
     await expect(new HybridInferenceRouter(online, local).complete({ system: "text only", user: "hello" })).resolves.toMatchObject({ providerId: "koboldcpp", text: "fallback answer" });
 
     const invalid = provider("freellmapi", "connected", new ModelProviderError("freellmapi", "invalid_response"));
-    const fallback = provider("koboldcpp", "connected", "must not be used");
-    await expect(new HybridInferenceRouter(invalid, fallback).complete({ system: "text only", user: "hello" })).rejects.toMatchObject({ category: "invalid_response" });
-    expect(fallback.health).not.toHaveBeenCalled();
+    const invalidFallback = provider("koboldcpp", "connected", "invalid-response fallback answer");
+    await expect(new HybridInferenceRouter(invalid, invalidFallback).complete({ system: "text only", user: "hello" })).resolves.toMatchObject({ providerId: "koboldcpp", text: "invalid-response fallback answer" });
 
     const unknown = provider("freellmapi", "connected", new Error("unknown failure"));
-    await expect(new HybridInferenceRouter(unknown, fallback).complete({ system: "text only", user: "hello" })).rejects.toThrow("unknown failure");
+    const unknownFallback = provider("koboldcpp", "connected", "unknown-error fallback answer");
+    await expect(new HybridInferenceRouter(unknown, unknownFallback).complete({ system: "text only", user: "hello" })).resolves.toMatchObject({ providerId: "koboldcpp", text: "unknown-error fallback answer" });
   });
 
-  it.each(["unauthorized", "not_configured", "invalid_response"] as const)("does not mask primary %s health as offline fallback", async health => {
+  it.each(["unauthorized", "not_configured", "invalid_response"] as const)("falls back when primary health is %s", async health => {
     const online = provider("freellmapi", health, "unused");
-    const local = provider("koboldcpp", "connected", "must not be used");
-    await expect(new HybridInferenceRouter(online, local).complete({ system: "text only", user: "hello" })).rejects.toBeInstanceOf(HybridInferenceRoutingError);
-    expect(local.health).not.toHaveBeenCalled();
+    const local = provider("koboldcpp", "connected", `${health} fallback answer`);
+    await expect(new HybridInferenceRouter(online, local).complete({ system: "text only", user: "hello" })).resolves.toMatchObject({ providerId: "koboldcpp", text: `${health} fallback answer` });
+    expect(local.completeStructured).toHaveBeenCalledTimes(1);
   });
 
   it("reports local-runtime failure and never retries the online call indefinitely", async () => {
